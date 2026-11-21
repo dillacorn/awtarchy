@@ -8,3 +8,8 @@ files = [
   "awtarchy/capture-rules.toml",
   "awtarchy/floating-rules.toml",
 ]
+
+# Scale overrides are personal state, separate from the generated monitor
+# profile. An optional include lets first installs start without this file.
+[include.optional]
+files = ["awtarchy/display-scales.toml"]
