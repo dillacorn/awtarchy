@@ -60,6 +60,65 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl show ly.service --no-pager -p ActiveState -p ActiveEnterTimestamp 2>&1 || true
 fi
 
+printf '\n=== UMBRIEL MANAGED SESSION ===\n'
+managed="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy"
+for script in session.sh quickshell.sh mode-control.py workspace-events.py; do
+    path="$managed/$script"
+    if [[ -f "$path" && ! -L "$path" ]]; then
+        printf 'Present: %s\n' "$path"
+    else
+        printf 'Missing or unsafe: %s\n' "$path"
+    fi
+done
+shell_file="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/awtarchy-umbriel/shell.qml"
+if [[ -f "$shell_file" && ! -L "$shell_file" ]]; then
+    printf 'Present: %s\n' "$shell_file"
+else
+    printf 'Missing or unsafe: %s\n' "$shell_file"
+fi
+
+printf '\n=== UMBRIEL CONFIG VALIDATION ===\n'
+if command -v umbriel >/dev/null 2>&1; then
+    timeout 8 umbriel --version 2>&1 || true
+    timeout 8 umbriel config validate --json 2>&1 || true
+    if [[ "${XDG_CURRENT_DESKTOP,,}" == umbriel && -n "${WAYLAND_DISPLAY:-}" ]]; then
+        printf 'Umbriel live IPC (session available):\n'
+        timeout 8 umbriel outputs --json 2>&1 || true
+        timeout 8 umbriel submap --json 2>&1 || true
+    else
+        printf 'No active Umbriel environment; live IPC is not checked.\n'
+    fi
+fi
+
+printf '\n=== NVIDIA / DRM STATUS (READ ONLY) ===\n'
+if command -v nvidia-smi >/dev/null 2>&1; then
+    timeout 8 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>&1 || true
+fi
+if [[ -r /sys/module/nvidia_drm/parameters/modeset ]]; then
+    printf 'nvidia_drm.modeset='
+    cat /sys/module/nvidia_drm/parameters/modeset
+fi
+if [[ -d /dev/dri/by-path ]]; then
+    ls -l /dev/dri/by-path 2>&1 || true
+fi
+
+printf '\n=== STARTUP LOGS ===\n'
+cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+for log in "$cache/umbriel/umbriel.log" \
+           "$cache/umbriel/umbriel-stderr.log" \
+           "$cache/awtarchy/quickshell-umbriel.log"; do
+    if [[ -f "$log" && ! -L "$log" ]]; then
+        printf '\n--- %s (last 60 lines) ---\n' "$log"
+        tail -n 60 -- "$log"
+    else
+        printf 'Unavailable: %s\n' "$log"
+    fi
+done
+if command -v journalctl >/dev/null 2>&1; then
+    printf '\n--- umbriel.service (last 40 lines, current boot) ---\n'
+    journalctl --user -b -u umbriel.service -n 40 --no-pager 2>&1 || true
+fi
+
 printf '\n=== CONCLUSION BOUNDARY ===\n'
 printf 'Ly loads session directories when its interface initializes.\n'
 printf 'This report does not prove the running Ly process has re-scanned them.\n'
