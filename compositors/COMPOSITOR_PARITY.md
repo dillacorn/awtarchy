@@ -58,7 +58,8 @@ These are source-contract findings, not proof of personalized live binds.
 | Default/noalt/mouse/vm modes | Native Sway modes; Alt-mouse still required in mouse mode | Native Umbriel submaps; Alt-mouse still required in mouse mode |
 | Media keys | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority |
 | Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
-| Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | Quickshell power menu; exact raw-key sequence unverified |
+| Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |
+| Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams inhibitors; runtime verify | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind guards; GPU runtime verify |
 
 Retired Fuzzel is deliberately excluded from the Sway/Umbriel installer
 package lists, setup prerequisites and keybindings. Historical cleanup
