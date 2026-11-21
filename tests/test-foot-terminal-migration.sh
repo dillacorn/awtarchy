@@ -18,10 +18,10 @@ require() {
 
 [[ -f "$CONFIG" ]] || { printf 'FAIL: Foot profile is missing\n' >&2; exit 1; }
 require "$RUNTIME" 'Terminal Apps:foot '
-require "$RUNTIME" 'config_dirs=(hypr quickshell foot '
+require "$RUNTIME" 'config_dirs=(awtarchy hypr quickshell foot '
 require "$RUNTIME" '.config/foot/*'
 require "$RUNTIME" '"alacritty", "foot",'
-require "$HYPR" 'local terminal = "python3 ~/.config/hypr/scripts/default_applications.py launch terminal"'
+require "$HYPR" 'local terminal = "python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"'
 grep -Fxq -- "local yazi = \"foot -f 'JetBrainsMono Nerd Font Mono:size=12' yazi\"" "$HYPR" || {
     printf '%s\n' 'FAIL: the Foot Yazi command is malformed' >&2
     exit 1
