@@ -6,7 +6,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 
 | Function | Sway | Umbriel |
 | --- | --- | --- |
-| Optional session/install | Adapted | Adapted; experimental |
+| Optional session/install | Adapted | Adapted; experimental; preserve-first setup repair is available for installed packages |
 | Default/noalt/mouse/vm shortcuts | Native modes, adapted | Native submaps, adapted |
 | Alt/Super+Ctrl window resize (arrows/hjkl) | Native 30px width/height shrink-grows in default/noalt modes; runtime verify | Dwindle uses live IPC to move an adjacent divider in the physical arrow direction from either side; floats and other layouts retain ±3% primary/secondary extent; runtime verify |
 | btop, Wiremix and wdisplays floating/toggle | Sway IPC; runtime verify | Umbriel IPC; fixed imported-chord collision; runtime verify |
@@ -25,6 +25,14 @@ Entries below distinguish implementation from hardware/session confirmation.
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
 | Window placement preview tint | Native Sway behavior | `colors.insert_hint` follows selected active border, 50% alpha; runtime verify |
 | Personal file/config preservation | Managed | Managed checksum |
+
+Umbriel's explicit **Repair Umbriel setup** menu action handles an installed
+compositor whose managed configuration or baseline is missing after an
+interrupted first installation. It reruns the verified installation/staging
+path without reinstalling an existing compositor package. Exact managed
+contents can be adopted; personal files remain preserved. The general config
+updater deliberately does not adopt an Umbriel installation with no managed
+baseline without this explicit repair action.
 
 ## Keyboard shortcut parity audit
 
