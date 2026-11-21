@@ -170,6 +170,26 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-migration-") as d:
         "output DP-1 mode 1920x1080@400.002014Hz position 0 1080 scale 1\n"
         "output DP-3 mode 1920x1080@239.761002Hz position 0 0 scale 1\n"
         "output DP-3 adaptive_sync on\n")
+    # Regression from a real repair failure: Sway exports uppercase letter
+    # keysyms, while Awtarchy's native Umbriel config spells H/J/K/L lowercase.
+    # Umbriel matches both spellings as the same physical binding and rejects
+    # the merged config when these aliases leak into migrated.toml.
+    with sway.open("a", encoding="utf-8") as fixture:
+        for mod in ("Mod1", "Mod4"):
+            for key, direction in (("h", "left"), ("j", "down"),
+                                   ("k", "up"), ("l", "right")):
+                fixture.write(f"bindsym {mod}+{key} focus {direction}\\n".replace("\\n", "\n"))
+                fixture.write(
+                    f"bindsym {mod}+Shift+{key} move {direction}\\n".replace("\\n", "\n"))
+        # This non-conflicting shortcut must still migrate.
+        fixture.write("bindsym Mod1+Control+Shift+h focus left\\n".replace("\\n", "\n"))
+    assert module.sway_bindings(home)["Alt+H"] == "window-focus-left"
+    assert module.keybind_identity("Alt+h") == module.keybind_identity("Alt+H")
+    assert module.keybind_identity("Alt+Ctrl+Shift+H") == (
+        module.keybind_identity("Shift+Control+Alt+h"))
+    assert module.keybind_identity("submap[noalt],Super+h") != (
+        module.keybind_identity("Super+H"))
+
     # A saved Sway Fuzzel shortcut migrates to the supported Quickshell
     # launcher, never to a package the Awtarchy updater retires.
     assert module.sway_bindings(home)["Super+Shift+Space"] == module.COMMANDS["app_launcher"]
@@ -184,6 +204,16 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-migration-") as d:
     assert effective["Super+D"].endswith("launcher toggle")
     assert effective["Alt+1"] == "workspace-switch --name 1"
     assert "Alt+Tab" not in profile.get("keybinds", {})  # Sway-specific focus-cycle utility
+    imported_binds = profile.get("keybinds", {})
+    native_identities = {module.keybind_identity(chord) for chord in native_binds}
+    imported_identities = {module.keybind_identity(chord) for chord in imported_binds}
+    assert not (native_identities & imported_identities), (
+        "Umbriel would reject duplicate effective keybinds", imported_binds)
+    for mod in ("Alt", "Super"):
+        for key in "HJKL":
+            for prefix in ("", "Shift+"):
+                assert f"{mod}+{prefix}{key}" not in imported_binds
+    assert imported_binds["Alt+Ctrl+Shift+H"] == "window-focus-left"
 
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel"}):
         _, report = module.migrate(home, connected=connected)
