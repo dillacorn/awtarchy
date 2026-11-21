@@ -12,4 +12,3 @@ files = [
 # Display editor changes belong to the user, not the generated migration.
 [include.optional]
 files = ["awtarchy/display-settings.toml"]
-
