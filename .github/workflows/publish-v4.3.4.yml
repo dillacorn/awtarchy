@@ -56,7 +56,7 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ -f "RELEASE_NOTES/v4.3.4.md" ]]
-          grep -Fqx '# Awtarchy v4.3.4: Installer Reliability Fixes' RELEASE_NOTES/v4.3.4.md
+          grep -Fqx '# Awtarchy v4.3.4: Umbriel Session Startup Fixes' RELEASE_NOTES/v4.3.4.md
           for attempt in $(seq 1 90); do
             main_head="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
             if [[ "$main_head" != "$RELEASE_SHA" ]]; then
@@ -123,13 +123,13 @@ jobs:
           gh release view v4.3.3 --repo "$GITHUB_REPOSITORY" --json body --jq ".body" >"$RUNNER_TEMP/previous-release-notes.md"
           python3 .github/scripts/validate-stable-release-notes.py \
             --version v4.3.4 \
-            --title "Awtarchy v4.3.4: Installer Reliability Fixes" \
+            --title "Awtarchy v4.3.4: Umbriel Session Startup Fixes" \
             --notes RELEASE_NOTES/v4.3.4.md \
             --previous "$RUNNER_TEMP/previous-release-notes.md"
           gh release create v4.3.4 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
-            --title "Awtarchy v4.3.4: Installer Reliability Fixes" \
+            --title "Awtarchy v4.3.4: Umbriel Session Startup Fixes" \
             --notes-file RELEASE_NOTES/v4.3.4.md
           actual_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v4.3.4" --jq '.object.sha')"
           [[ "$actual_sha" == "$RELEASE_SHA" ]] || {
@@ -139,7 +139,7 @@ jobs:
           gh release view v4.3.4 --repo "$GITHUB_REPOSITORY" --json body --jq ".body" >"$RUNNER_TEMP/published-release-notes.md"
           python3 .github/scripts/validate-stable-release-notes.py \
             --version v4.3.4 \
-            --title "Awtarchy v4.3.4: Installer Reliability Fixes" \
+            --title "Awtarchy v4.3.4: Umbriel Session Startup Fixes" \
             --notes "$RUNNER_TEMP/published-release-notes.md" \
             --previous "$RUNNER_TEMP/previous-release-notes.md"
           gh release view v4.3.4 --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease,targetCommitish
