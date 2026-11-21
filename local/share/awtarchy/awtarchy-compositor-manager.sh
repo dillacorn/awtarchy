@@ -16,11 +16,24 @@ fail() { printf 'Awtarchy compositor: %s\n' "$*" >&2; return 1; }
 installed() { pacman -Qq "$1" >/dev/null 2>&1; }
 owned() { [[ -f "$ledger" && ! -L "$ledger" ]] && grep -Fxq -- "$1" "$ledger"; }
 status() {
-  for pkg in hyprland sway umbriel-git; do
+  for pkg in hyprland sway; do
     if installed "$pkg"; then printf '%s: installed\n' "$pkg"; else printf '%s: absent\n' "$pkg"; fi
   done
-  if [[ -f /usr/share/wayland-sessions/umbriel.desktop ]]; then
-    printf 'Umbriel Ly entry: native package session\n'
+  if installed umbriel-git; then
+    printf 'Umbriel: installed (umbriel-git)\n'
+  elif installed umbriel; then
+    printf 'Umbriel: installed (umbriel)\n'
+  else
+    printf 'Umbriel: absent\n'
+  fi
+  local entry=/usr/share/wayland-sessions/umbriel.desktop owner=""
+  if [[ -f "$entry" && ! -L "$entry" ]]; then
+    owner="$(pacman -Qqo -- "$entry" 2>/dev/null || true)"
+    if [[ "$owner" == umbriel-git || "$owner" == umbriel ]]; then
+      printf 'Umbriel Ly entry: native package session\n'
+    else
+      printf 'Umbriel Ly entry: present but not verified as Umbriel package-owned\n'
+    fi
   fi
   if [[ -f /usr/share/wayland-sessions/sway.desktop ]]; then
     printf 'Sway Ly entry: native (one session)\n'
