@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
         "output DP-1 adaptive_sync on\n")
     (sway / "config").write_text("bindsym Mod1+h kill\n")
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
-        raw, report = module.migrate(home, connected)
+        raw, report = module.migrate(home, connected=connected)
     data = tomllib.loads(raw.decode())
     assert report["source"] == "sway"
     assert data["output"]["DP-1"]["mode"] == "1920x1080@144"
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     marker.parent.mkdir(parents=True)
     marker.write_text("sway\n")
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel"}):
-        raw, report = module.migrate(home, connected)
+        raw, report = module.migrate(home, connected=connected)
     assert report["source"] == "sway"
     assert "keybinds" not in tomllib.loads(raw.decode())
     # No source display and no previous compositor means native defaults.
