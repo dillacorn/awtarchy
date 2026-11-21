@@ -48,7 +48,7 @@ refresh_outputs() {
     # Query only active outputs; do not try Hyprland IPC in Umbriel.
     # jq -e's exit code is retained rather than hidden by process substitution.
     local discovered
-    discovered="$(umbriel outputs --json | jq -er '[.[] | select(.enabled == true) | .name] | if length > 0 then .[] else error("no active outputs") end')" || {
+    discovered="$(umbriel outputs --json | jq -er 'if type == "object" then (.ok // .outputs) else . end | [.[] | select(.enabled == true) | .name] | if length > 0 then .[] else error("no active outputs") end')" || {
         fail 'Could not list active Umbriel outputs.'
         return 1
     }
