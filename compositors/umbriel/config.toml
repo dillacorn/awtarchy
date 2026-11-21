@@ -2,6 +2,7 @@
 # pre-existing ~/.config/umbriel/config.toml. Never change other compositors.
 # Outputs (mode, position, VRR, HDR, tearing) remain at upstream defaults until
 # tested on this exact GPU/display combination.
+# ===== General / session =====
 [general]
 autostart = ["bash ~/.config/umbriel/awtarchy/session.sh"]
 show_cheatsheet = false
@@ -9,11 +10,13 @@ show_cheatsheet = false
 # Use Alt for both drags; bind desktop keyboard actions explicitly to Super.
 mod_key = "Alt"
 
+# ===== Layout =====
 [layout]
 mode = "dwindle"
 gap = 6
 
 # Match Awtarchy Hyprland's square, thin window borders.
+# ===== Appearance =====
 [appearance]
 border_width = 1
 outer_border_width = 0
@@ -32,6 +35,7 @@ enabled = false
 # Umbriel supports different timing primitives from Hyprland. These are a
 # conservative translation of Awtarchy's fast pop-in, fade and window motion
 # profile; no heavy animation effects or forced workspace slide.
+# ===== Animations =====
 [animation]
 enabled = true
 duration_ms = 160
@@ -75,6 +79,7 @@ enabled = true
 duration_ms = 130
 curve = "0.4,0.1,0.2,1.0"
 
+# ===== Input / pointer / focus / keyboard =====
 [input.mouse]
 # Match Awtarchy Hyprland/Sway: no libinput acceleration or speed offset.
 accel_profile = "flat"
@@ -88,7 +93,9 @@ hover_raises = false
 [input.keyboard]
 numlock_toggle = true
 
+# ===== Native keyboard bindings / submaps =====
 [keybinds]
+# ===== Quickshell controls and apps =====
 # Bar hotkeys dispatch to the same Quickshell state owner as Quick Settings.
 "Super+Alt+B" = "spawn qs -c awtarchy-umbriel ipc call control rotateBarFocused"
 "Super+Ctrl+B" = "spawn qs -c awtarchy-umbriel ipc call control flipBarFocused"
@@ -144,6 +151,7 @@ numlock_toggle = true
 "Super+F" = "window-toggle-floating"
 "Alt+F" = "window-toggle-floating"
 "Super+Ctrl+F" = "window-toggle-fullscreen"
+# ===== Window management =====
 # Umbriel can toggle Dwindle split orientation but cannot exactly swap
 # the two children of the focused Hyprland split with a single native action.
 "Alt+Shift+R" = "layout-toggle-split"
@@ -152,6 +160,7 @@ numlock_toggle = true
 "Super+Y" = "window-toggle-pinned"
 "Super+X" = "scratchpad-toggle"
 "Super+Ctrl+X" = "window-toggle-scratchpad"
+# ===== Directional focus and workspaces =====
 # H/J/K/L aliases match Hyprland's generated directional movement tables.
 "Alt+h" = "window-focus-left"
 "Alt+Shift+h" = "window-move-left"
@@ -169,6 +178,7 @@ numlock_toggle = true
 "Alt+Shift+l" = "window-move-right"
 "Super+l" = "window-focus-right"
 "Super+Shift+l" = "window-move-right"
+# ===== Notifications and gestures =====
 # Dismiss the first notification popup; do not substitute the launcher.
 "Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
 "Alt+Ctrl+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
@@ -203,6 +213,7 @@ numlock_toggle = true
 "Alt+Shift+Down" = "window-move-down"
 "Super+Ctrl+Shift+Down" = "workspace-move-to-output-down"
 "Alt+Ctrl+Shift+Down" = "workspace-move-to-output-down"
+# ===== Window resizing and transfers =====
 # Move the actual Dwindle divider in the arrow's screen direction,
 # regardless of whether the focused tile is left/right or above/below it.
 # The isolated helper checks real Umbriel IPC geometry and refuses unsafe
@@ -417,6 +428,7 @@ numlock_toggle = true
 "submap[noalt],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle vm"
 "submap[mouse],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle vm"
 "submap[vm],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle vm"
+# ===== Submaps =====
 # Leave bare Escape to focused applications and Quickshell popups.
 # Submaps are changed only by the explicit Super+Alt+N/M/V toggles.
 "submap[vm],Super+Alt+Q" = "window-close"
@@ -452,6 +464,7 @@ numlock_toggle = true
 "submap[vm],Super+Alt+0" = "workspace-switch --name 10"
 "submap[vm],Super+Alt+Shift+0" = "window-move-to-workspace --name 10"
 
+# ===== Native window rules and floating utilities =====
 [[window_rule]]
 match.app_id = "^(btop)$"
 default_floating = true

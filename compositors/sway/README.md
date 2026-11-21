@@ -17,6 +17,20 @@ Jay failed these checks; Mango tags did not match expected workspaces.
 ## Isolated installation
 
 - Sway config (retained legacy path): ~/.config/sway/awtarchy-trial/config
+
+### Config map
+
+| Setting | Where to edit |
+| --- | --- |
+| Native Sway keybindings, startup, window rules and input | `~/.config/sway/awtarchy-trial/config` |
+| Display geometry and VRR | `~/.config/sway/awtarchy-trial/outputs`, saved by `nwg-displays` |
+| Workspace/output assignments | `~/.config/sway/workspaces` |
+| Ly native entrypoint | `~/.config/sway/config`, includes the Awtarchy Sway profile unless customized |
+| Quickshell layout | Shared Awtarchy Quickshell state where supported |
+
+The legacy `awtarchy-trial` directory is retained for upgrade compatibility.
+#354 will reorganize `config/scripts/assets` through a preservation-first
+transition; this change does not move installed files.
 - Generated shell: ~/.config/quickshell/awtarchy-sway
 - Ly session: exactly **Sway**, using Arch's package-owned `sway.desktop` and a managed `~/.config/sway/config` include (only created when absent). The obsolete `Sway (Awtarchy)` entry is removed only when the file is byte-for-byte the historical Awtarchy version; custom files block automatic cleanup rather than being overwritten.
 - System session launcher (used internally by Ly and TTY): /usr/local/bin/awtarchy-sway-session

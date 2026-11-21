@@ -1,10 +1,12 @@
 # Awtarchy Sway dual-compositor trial. Does not touch Hyprland.
 # Generated from audited Awtarchy Hyprland defaults; not a drop-in parity claim.
 # In particular, shaders/digital vibrance and Screen Share Guard have no port.
+# ===== Variables / session =====
 set $alt Mod1
 set $super Mod4
 set $trial $HOME/.config/sway/awtarchy-trial
 
+# ===== Appearance / gaps / borders =====
 # Core look/feel: Hyprland gaps_in=6, gaps_out=9, border_size=1, rounding=0.
 default_border pixel 1
 default_floating_border pixel 1
@@ -14,6 +16,7 @@ smart_gaps off
 hide_edge_borders none
 font pango:monospace 10
 
+# ===== Input / pointer / touchpad =====
 # Cursor: explicit XCursor theme instead of the unverified Jay rendering path.
 seat seat0 xcursor_theme Bibata-Modern-Ice 24
 seat seat0 hide_cursor 0
@@ -41,6 +44,7 @@ xwayland enable
 # Do not define a swaybar. The Awtarchy Quickshell bar owns all panels.
 # A failed Quickshell start must never enable a second desktop bar.
 
+# ===== Displays / Sway output state =====
 # AWTARCHY-SWAY-OUTPUTS-BEGIN
 # Imported from active Hyprland by import-hypr-monitors.py, one time only.
 # AWTARCHY-SWAY-OUTPUTS-END
@@ -65,6 +69,7 @@ output * allow_tearing yes
 output * max_render_time off
 # output DP-1 adaptive_sync on
 
+# ===== Session startup =====
 # Spawn the separate Sway shell once; never invoke Hyprland autostart.
 exec bash $trial/session.sh
 # Reapply the selected border palette after every Sway config reload.
@@ -73,11 +78,13 @@ exec_always bash $trial/mode-state.sh sync
 # One validated swayidle per Sway socket; no session logout/restart required.
 exec_always python3 $trial/idle-manager.py start
 
+# ===== Quickshell controls =====
 # Bar controls use the same state owner as the Quickshell UI.
 bindsym Mod4+Mod1+b exec qs -c awtarchy-sway ipc call control rotateBarFocused
 bindsym Mod4+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
 bindsym Mod4+Mod1+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
 
+# ===== Application shortcuts =====
 # App shortcuts (match the existing Hyprland combinations).
 bindsym Mod1+p exec bash $trial/ipc.sh launcher toggle
 bindsym Mod4+d exec bash $trial/ipc.sh launcher toggle
@@ -124,11 +131,13 @@ bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle
 bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
 bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
 
+# ===== Mode shortcuts =====
 # Native Sway modes (Super+Alt+N/M/V).
 bindsym --inhibited Mod4+Mod1+n exec bash $trial/mode-control.sh toggle noalt
 bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse
 bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
 
+# ===== Window management =====
 # Cycle actual application toplevels in the focused workspace, across
 # Sway's separate tiling and floating container trees.
 bindsym Mod1+Tab exec python3 $trial/focus-cycle.py next
@@ -154,6 +163,7 @@ bindsym Mod4+x scratchpad show
 bindsym Mod4+Control+x move scratchpad
 bindsym Mod4+y sticky toggle
 
+# ===== Focus / move navigation =====
 # Focus and directional movement. ALT/SUPER are both valid in default mode.
 bindsym Mod1+Left focus left
 bindsym Mod1+h focus left
@@ -196,6 +206,7 @@ bindsym Mod4+Shift+Right move right
 bindsym Mod4+Shift+l move right
 bindsym Mod4+Control+Shift+Right move workspace to output right
 
+# ===== Window resizing =====
 # Hyprland-compatible manual resizing, including directional and quick resize.
 bindsym Mod1+y resize shrink width 30 px
 bindsym Mod1+o resize grow width 30 px
@@ -218,6 +229,7 @@ bindsym Mod4+Control+k resize shrink height 30 px
 bindsym Mod1+Control+j resize grow height 30 px
 bindsym Mod4+Control+j resize grow height 30 px
 
+# ===== Numbered workspaces =====
 # Global numbered workspaces, independent of output/tag.
 bindsym Mod1+1 workspace number 1
 bindsym Mod1+Shift+1 move container to workspace number 1
@@ -270,6 +282,7 @@ bindsym Mod1+Control+Shift+bracketright move workspace to output right
 bindsym Mod4+Control+Shift+bracketleft move workspace to output left
 bindsym Mod4+Control+Shift+bracketright move workspace to output right
 
+# ===== Audio / keyboard =====
 # Keyboard layouts, microphone and audio.
 bindsym Mod4+m exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
 bindsym XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
@@ -282,6 +295,7 @@ bindsym XF86AudioPlay exec playerctl play-pause
 bindsym XF86AudioNext exec playerctl next
 bindsym XF86AudioPrev exec playerctl previous
 
+# ===== Screen capture =====
 # Capturing remains available; capture hiding is NOT implemented.
 # Exact existing screenshot keys; window-only capture awaits a safe dedicated
 # implementation and therefore is not mapped to a misleading full display.
@@ -291,6 +305,7 @@ bindsym Mod4+Shift+x exec bash $trial/capture.sh area
 bindsym Mod4+Shift+s exec bash $trial/capture.sh window
 bindsym Print exec bash $trial/capture.sh output
 
+# ===== Sway window rules =====
 # Mirror Hyprland's explicitly floating utilities. Native Wayland applications
 # expose app_id; XWayland windows expose WM_CLASS instead. Match both without
 # enabling floating for unrelated windows (especially fullscreen games).
@@ -387,6 +402,7 @@ for_window [class="(?i)^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|pla
 for_window [app_id="^(gamescope|steam_app_.*)$"] inhibit_idle fullscreen
 
 
+# ===== Native submaps =====
 # Native Sway modes deliberately do not modify the Hyprland configuration.
 # Keep toggles accessible in every mode, even behind a keyboard inhibitor.
 mode "noalt" {
