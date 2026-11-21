@@ -104,7 +104,9 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("/usr/bin/systemctl --user restart awtarchy-polkit-agent.service")
 
     -- hl.exec_cmd("~/.config/hypr/scripts/last_to_load_recorder.sh &")
-    hl.exec_cmd("~/.config/hypr/scripts/quickshell.sh start &")
+    -- Restore the selected Foot/Micro/Quickshell palette before opening the shell.
+    -- The login path must not reload Hyprland or restart the PolicyKit agent.
+    hl.exec_cmd("sh -c 'bash \"$HOME/.config/hypr/scripts/quickshell_theme_restore.sh\"; bash \"$HOME/.config/hypr/scripts/quickshell.sh\" start' &")
     hl.exec_cmd("~/.config/hypr/scripts/quickshell_ready_sound.sh &")
     -- One-time resume only when an approved Hyprland upgrade deferred configs.
     hl.exec_cmd("sh -lc 'if [ -f \"$HOME/.local/state/awtarchy/hyprland-update-resume-pending\" ]; then sleep 4; \"$HOME/.local/bin/awtarchy\" resume-update; fi' &")
