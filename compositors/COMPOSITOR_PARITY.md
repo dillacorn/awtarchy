@@ -10,6 +10,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Default/noalt/mouse/vm shortcuts | Native modes, adapted | Native submaps, adapted |
 | Alt/Super+Ctrl window resize (arrows/hjkl) | Native 30px width/height shrink-grows in default/noalt modes; runtime verify | Dwindle uses live IPC to move an adjacent divider in the physical arrow direction from either side; floats and other layouts retain ±3% primary/secondary extent; runtime verify |
 | btop, Wiremix and wdisplays floating/toggle | Sway IPC; runtime verify | Umbriel IPC; fixed imported-chord collision; runtime verify |
+| Per-compositor display editor persistence | `nwg-displays` saves private Sway `outputs` and `workspaces` includes; runtime verify | `wdisplays` launched by Awtarchy saves changed output fields into a late, user-owned TOML include; reload/login runtime verify |
 | Bar rotate/flip/autohide shortcuts | Quickshell control IPC; verify | Quickshell control IPC; verify |
 | Bar Alt+left drag | Layer-shell; no continuous lift | Layer-shell, visual press feedback; verify |
 | Launcher/clipboard/network/Bluetooth resize | Layer-shell, staged | Layer-shell, live; verify |
@@ -57,7 +58,8 @@ These are source-contract findings, not proof of personalized live binds.
 | Default/noalt/mouse/vm modes | Native Sway modes; Alt-mouse still required in mouse mode | Native Umbriel submaps; Alt-mouse still required in mouse mode |
 | Media keys | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority |
 | Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
-| Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | Quickshell power menu; exact raw-key sequence unverified |
+| Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |
+| Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams inhibitors; runtime verify | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind guards; GPU runtime verify |
 
 Retired Fuzzel is deliberately excluded from the Sway/Umbriel installer
 package lists, setup prerequisites and keybindings. Historical cleanup

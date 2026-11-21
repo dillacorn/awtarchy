@@ -8,3 +8,7 @@ files = [
   "awtarchy/capture-rules.toml",
   "awtarchy/floating-rules.toml",
 ]
+
+# Display editor changes belong to the user, not the generated migration.
+[include.optional]
+files = ["awtarchy/display-settings.toml"]

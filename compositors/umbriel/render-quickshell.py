@@ -208,6 +208,16 @@ def render(repo: Path, destination: Path):
                             raise ValueError("Umbriel global floating state path changed")
                         text = text.replace(original_state,
                             "/awtarchy-umbriel-floating-windows-state")
+                    if source.name == "PowerMenu.qml":
+                        # An Umbriel-specific logout must not depend on a
+                        # logind session ID being exported into Quickshell.
+                        # The Power Menu itself already asks for the action.
+                        logout = r'command: "loginctl kill-session \"$XDG_SESSION_ID\""'
+                        if text.count(logout) != 1:
+                            raise ValueError("Umbriel power menu logout source changed")
+                        text = text.replace(
+                            logout,
+                            'command: "umbriel msg session-quit skip-confirmation"', 1)
                     if source.name == "ScreenshotSoundSettings.qml":
                         # Both the inherited Sway and Hyprland preference paths
                         # must read the same shared file during an Umbriel login.

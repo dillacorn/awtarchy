@@ -40,7 +40,8 @@ assert mod.UTILITIES["wiremix"][1][-5:] == (
 assert mod.UTILITIES["btop"][2] is True
 assert mod.UTILITIES["wiremix"][2] is True
 assert mod.UTILITIES["displays"] == (
-    ("wdisplays", "network.cycles.wdisplays"), ("wdisplays",), True)
+    ("wdisplays", "network.cycles.wdisplays"),
+    ("python3", str(mod.CONFIG / "umbriel/awtarchy/display-settings.py"), "run"), True)
 assert mod.classify(tiled, focused, ("btop",), True) == ((), False)
 assert mod.matches_identity(window("wd", identity="network.cycles.wdisplays"),
                             {"wdisplays", "network.cycles.wdisplays"})

@@ -54,6 +54,11 @@ if (( quickshell_ready == 0 )); then
              --title 'Awtarchy Umbriel recovery' >/dev/null 2>&1 &
     fi
 fi
+idle_manager="$trial/idle-manager.py"
+if [[ -f "$idle_manager" && ! -L "$idle_manager" ]]; then
+    python3 "$idle_manager" start ||
+        printf 'Umbriel idle policy failed to start; see ~/.cache/awtarchy/swayidle-umbriel.log\n' >&2
+fi
 if command -v wl-paste >/dev/null && command -v cliphist >/dev/null; then
     wl-paste --type text --watch cliphist store >/dev/null 2>&1 &
     wl-paste --type image --watch cliphist store >/dev/null 2>&1 &
