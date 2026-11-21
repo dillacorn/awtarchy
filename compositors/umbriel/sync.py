@@ -138,7 +138,7 @@ def display_only_from_legacy(data: bytes) -> bytes:
                 raise ValueError("Invalid historical Umbriel output value") from exc
             lines.append(key + " = " + encoded)
         lines.append("")
-    result = ("\\n".join(lines) + "\\n").encode("utf-8")
+    result = ("\n".join(lines) + "\n").encode("utf-8")
     tomllib.loads(result.decode("utf-8"))
     return result
 
@@ -168,7 +168,7 @@ def display_profile(repo: Path, home: Path, target: Path) -> tuple[bytes, str]:
     if (native.exists() or target.exists()
             or (state / "umbriel-managed-baseline.json").exists()
             or (state / "umbriel-trial-baseline.json").exists()):
-        return b"# No saved Umbriel output rules; native defaults apply.\\n", "existing Umbriel install"
+        return b"# No saved Umbriel output rules; native defaults apply.\n", "existing Umbriel install"
     src = repo / "compositors/umbriel"
     spec = importlib.util.spec_from_file_location("awtarchy_umbriel_display", src / "migrate.py")
     migrator = importlib.util.module_from_spec(spec)

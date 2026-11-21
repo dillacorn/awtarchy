@@ -348,9 +348,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (display.parent / "migrated.toml").exists()
         # A saved display profile, including personal edits, never reimports
         # settings from another installed compositor on routine updates.
-        display.write_text('[output."DP-1"]\\nscale = 1.0\\n')
+        display.write_text('[output."DP-1"]\nscale = 1.0\n')
         sync.reconcile(ROOT, home, "apply")
-        assert display.read_text() == '[output."DP-1"]\\nscale = 1.0\\n'
+        assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
         assert "keybinds" not in tomllib.loads(display.read_text())
         assert (home / ".config/umbriel/awtarchy/diagnose-session.sh").read_bytes() == (
             TRIAL / "diagnose-session.sh").read_bytes()
@@ -430,8 +430,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert native.read_bytes() == (TRIAL / "native-config.toml").read_bytes()
         # Older managed profiles included a mixed display+keybinding fragment.
         # The old file remains untouched while only displays become active.
-        old_data = ('[output."DP-3"]\\nscale = 1.0\\n'
-                    '[keybinds]\\n"Alt+H" = "window-close"\\n')
+        old_data = ('[output."DP-3"]\nscale = 1.0\n'
+                    '[keybinds]\n"Alt+H" = "window-close"\n')
         legacy = display.parent / "migrated.toml"
         legacy.write_text(old_data)
         display.unlink()

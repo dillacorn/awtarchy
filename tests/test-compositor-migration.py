@@ -19,9 +19,9 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     hypr = home / ".config/hypr/hyprland.lua"
     hypr.parent.mkdir(parents=True)
     hypr.write_text(
-        'hl.monitor({ output = "DP-1", mode = "1920x1080@240.001", position = "0x0", scale = 1.25, vrr = 1 })\\n'
-        'hl.bind("ALT + H", hl.dsp.window.close(), {})\\n'
-        'hl.bind("SUPER + ALT + F12", hl.dsp.exec_cmd("danger"), {})\\n')
+        'hl.monitor({ output = "DP-1", mode = "1920x1080@240.001", position = "0x0", scale = 1.25, vrr = 1 })\n'
+        'hl.bind("ALT + H", hl.dsp.window.close(), {})\n'
+        'hl.bind("SUPER + ALT + F12", hl.dsp.exec_cmd("danger"), {})\n')
     connected = {"DP-1"}
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel"}):
         raw, report = module.migrate(home, "hyprland", connected)
@@ -38,9 +38,9 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     sway = home / ".config/sway/awtarchy-trial"
     sway.mkdir(parents=True)
     (sway / "outputs").write_text(
-        "output DP-1 mode 1920x1080@144Hz position 0 0 scale 1\\n"
-        "output DP-1 adaptive_sync on\\n")
-    (sway / "config").write_text("bindsym Mod1+h kill\\n")
+        "output DP-1 mode 1920x1080@144Hz position 0 0 scale 1\n"
+        "output DP-1 adaptive_sync on\n")
+    (sway / "config").write_text("bindsym Mod1+h kill\n")
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
         raw, report = module.migrate(home, connected)
     data = tomllib.loads(raw.decode())
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     # The reported last desktop selects a display source only.
     marker = home / ".local/state/awtarchy/last-compositor"
     marker.parent.mkdir(parents=True)
-    marker.write_text("sway\\n")
+    marker.write_text("sway\n")
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel"}):
         raw, report = module.migrate(home, connected)
     assert report["source"] == "sway"
