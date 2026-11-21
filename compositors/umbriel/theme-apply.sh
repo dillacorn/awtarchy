@@ -3,7 +3,13 @@
 
 set -euo pipefail
 
-name="${1:-}"
+login_restore=0
+if [[ "${1:-}" == --login-restore ]]; then
+    login_restore=1
+    shift
+fi
+[[ $# -eq 1 ]] || exit 2
+name="$1"
 [[ -n "$name" && "$name" != */* && "$name" != .* ]] || exit 2
 
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -180,6 +186,7 @@ THEME_HELPER="$CONFIG_HOME/umbriel/awtarchy/theme-colors.py"
 }
 python3 "$THEME_HELPER" "$name"
 
+if (( login_restore == 0 )); then
 # The PolicyKit terminal uses a trusted root-owned base config plus sanitized
 # visual overrides from the user's current Foot config. Restart the hidden
 # agent after a theme change so its next prompt reflects the new theme.
@@ -187,4 +194,5 @@ if command -v systemctl >/dev/null 2>&1 \
     && systemctl --user is-active --quiet awtarchy-polkit-agent.service 2>/dev/null;
 then
     systemctl --user try-restart awtarchy-polkit-agent.service >/dev/null 2>&1 || true
+fi
 fi
