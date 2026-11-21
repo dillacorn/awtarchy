@@ -7,7 +7,7 @@ command -v umbriel >/dev/null 2>&1 || { printf 'Umbriel binary missing\n' >&2; f
 # failure must not skip the entire desktop shell on a slow GPU initialization.
 ipc_ready=0
 for _ in 1 2 3 4 5; do
-    if umbriel outputs --json >/dev/null 2>&1; then
+    if timeout 2 umbriel outputs --json >/dev/null 2>&1; then
         ipc_ready=1
         break
     fi
