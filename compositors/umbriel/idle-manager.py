@@ -17,7 +17,7 @@ CONFIG = TRIAL / "swayidle.conf"
 
 def session_identity():
     if (os.environ.get("XDG_CURRENT_DESKTOP", "").lower() != "umbriel"
-            or not os.environ.get("WAYLAND_DISPLAY"):
+            or not os.environ.get("WAYLAND_DISPLAY")):
         raise ValueError("Active Umbriel session required")
     response = subprocess.run(["umbriel", "outputs", "--json"],
                               capture_output=True, text=True, timeout=8)
