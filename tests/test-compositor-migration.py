@@ -178,11 +178,11 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-migration-") as d:
         for mod in ("Mod1", "Mod4"):
             for key, direction in (("h", "left"), ("j", "down"),
                                    ("k", "up"), ("l", "right")):
-                fixture.write(f"bindsym {mod}+{key} focus {direction}\\n".replace("\\n", "\n"))
+                fixture.write(f"bindsym {mod}+{key} focus {direction}\n")
                 fixture.write(
-                    f"bindsym {mod}+Shift+{key} move {direction}\\n".replace("\\n", "\n"))
+                    f"bindsym {mod}+Shift+{key} move {direction}\n")
         # This non-conflicting shortcut must still migrate.
-        fixture.write("bindsym Mod1+Control+Shift+h focus left\\n".replace("\\n", "\n"))
+        fixture.write("bindsym Mod1+Control+Shift+h focus left\n")
     assert module.sway_bindings(home)["Alt+H"] == "window-focus-left"
     assert module.keybind_identity("Alt+h") == module.keybind_identity("Alt+H")
     assert module.keybind_identity("Alt+Ctrl+Shift+H") == (
