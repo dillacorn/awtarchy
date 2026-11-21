@@ -2,6 +2,7 @@
 """Offline Umbriel installation, Quickshell bridge, and preservation contracts."""
 from __future__ import annotations
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,11 +22,32 @@ for script in (TRIAL / "session.sh", TRIAL / "awtwall.sh", TRIAL / "ipc.sh",
                ROOT / "local/bin/awtarchy"):
     subprocess.run(["bash", "-n", str(script)], check=True)
 config = tomllib.loads((TRIAL / "config.toml").read_text())
+native_includes = tomllib.loads((TRIAL / "native-config.toml").read_text())["include"]
+assert "awtarchy/migrated.toml" not in native_includes["files"]
+assert native_includes["optional"]["files"] == ["outputs.toml", "workspaces.toml"]
+assert "migrate.py" not in (TRIAL / "sync.py").read_text()
+assert [w["name"] for w in config["workspace"]] == [str(i) for i in range(1, 11)]
+assert all("output" not in w for w in config["workspace"])
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key. Bind it to
 # Alt while retaining Awtarchy's Super keyboard navigation explicitly.
 assert config["general"]["mod_key"] == "Alt"
 keybinds = config["keybinds"]
+# Umbriel normalizes modifier aliases/order and letter keysym case. The
+# complete native profile must contain no effective duplicate, including the
+# previously reported Alt/Super H/J/K/L collisions.
+def effective_key(chord):
+    submap = ""
+    if chord.startswith("submap["):
+        submap, chord = chord.split("],", 1)
+    parts = chord.split("+")
+    aliases = {"control": "ctrl", "logo": "super", "win": "super"}
+    modifiers = tuple(sorted(aliases.get(m.casefold(), m.casefold())
+                             for m in parts[:-1]))
+    return submap, modifiers, parts[-1].casefold()
+
+identities = [effective_key(chord) for chord in keybinds]
+assert len(identities) == len(set(identities)), "Duplicate native Umbriel keybind"
 assert keybinds["Super+1"] == "workspace-switch --name 1"
 assert keybinds["Super+F"] == "window-toggle-floating"
 assert keybinds["Super+Alt+A"].endswith("toggle-utility.py default-apps")
@@ -340,6 +362,19 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        profile = home / ".config/umbriel/awtarchy/config.toml"
+        assert not (profile.parent / "migrated.toml").exists()
+        assert not (profile.parent / "workspace-home").exists()
+        with tempfile.TemporaryDirectory(prefix="umbriel-no-source-") as empty:
+            clean_home = Path(empty) / "home"
+            clean_home.mkdir()
+            with patch.dict(os.environ, {"AWTARCHY_MIGRATE_FROM": "sway"}):
+                sync.reconcile(ROOT, clean_home, "apply")
+            assert (clean_home / ".config/umbriel/config.toml").read_bytes() == (
+                home / ".config/umbriel/config.toml").read_bytes()
+            assert (clean_home / ".config/umbriel/awtarchy/config.toml").read_bytes() == (
+                profile.read_bytes())
+            assert not (clean_home / ".config/umbriel/awtarchy/migrated.toml").exists()
         assert (home / ".config/umbriel/awtarchy/diagnose-session.sh").read_bytes() == (
             TRIAL / "diagnose-session.sh").read_bytes()
         awtwall_launcher = home / ".config/umbriel/awtarchy/awtwall.sh"
@@ -416,6 +451,47 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert personal.read_text() == "personal Umbriel bar; do not overwrite"
         native = home / ".config/umbriel/config.toml"
         assert native.read_bytes() == (TRIAL / "native-config.toml").read_bytes()
+        # Transition an already-managed pre-#347 include while retaining a
+        # personalized historical migration file and all machine overrides.
+        retired = sound / "migrated.toml"
+        retired.write_text('[keybinds]\n"Alt+H" = "window-close"\n')
+        old_native = native.read_bytes().replace(
+            b'  "awtarchy/theme.toml",\n',
+            b'  "awtarchy/theme.toml",\n  "awtarchy/migrated.toml",\n')
+        assert old_native != native.read_bytes()
+        native.write_bytes(old_native)
+        manifest = json.loads(initial_baseline.read_text())
+        manifest["hashes"][".config/umbriel/config.toml"] = hashlib.sha256(old_native).hexdigest()
+        manifest["hashes"][".config/umbriel/awtarchy/migrated.toml"] = hashlib.sha256(
+            b'# previous generated content\n').hexdigest()
+        initial_baseline.write_text(json.dumps(manifest) + "\n")
+        outputs = native.parent / "outputs.toml"
+        workspaces = native.parent / "workspaces.toml"
+        outputs.write_text('[output."DP-1"]\nscale = 1.0\n')
+        workspaces.write_text('[output."DP-1"]\nworkspaces = ["1", "2"]\n')
+        validator_bin = root / "validator-bin"
+        validator_bin.mkdir()
+        fake_validator = validator_bin / "umbriel"
+        fake_validator.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, sys, tomllib\n"
+            "from pathlib import Path\n"
+            "assert sys.argv[1:] == ['config', 'validate']\n"
+            "root = Path(os.environ['XDG_CONFIG_HOME']) / 'umbriel'\n"
+            "config = tomllib.loads((root / 'config.toml').read_text())\n"
+            "assert 'awtarchy/migrated.toml' not in config['include']['files']\n"
+            "for name in config['include']['files'] + config['include']['optional']['files']:\n"
+            "    tomllib.loads((root / name).read_text())\n")
+        fake_validator.chmod(0o755)
+        with patch.dict(os.environ, {"PATH": str(validator_bin) + os.pathsep + os.environ["PATH"]}):
+            sync.reconcile(ROOT, home, "apply")
+        assert native.read_bytes() == (TRIAL / "native-config.toml").read_bytes()
+        assert retired.read_text() == '[keybinds]\n"Alt+H" = "window-close"\n'
+        assert outputs.read_text() == '[output."DP-1"]\nscale = 1.0\n'
+        assert workspaces.read_text() == '[output."DP-1"]\nworkspaces = ["1", "2"]\n'
+        assert any(b.read_bytes() == old_native for b in native.parent.glob("config.toml.backup-*"))
+        assert manifest["hashes"][".config/umbriel/awtarchy/migrated.toml"] == (
+            json.loads(initial_baseline.read_text())["hashes"][".config/umbriel/awtarchy/migrated.toml"])
         for path, value in ((hypr, "original hyprland"),
                             (sway, "original sway"),
                             (mango, "MangoWM_Migration_Trial_Investigation")):

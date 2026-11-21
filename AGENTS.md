@@ -134,6 +134,10 @@ Do not assume old Awtarchy architecture still exists. Inspect these current entr
   `~/.config/hypr/`, `~/.config/sway/`, or `~/.config/umbriel/`.
 - Existing installed `awtarchy-trial` state directories remain supported
   until an explicit preservation-first migration is implemented and verified.
+- Umbriel's managed native profile never imports Hyprland/Sway configuration.
+  Its optional `~/.config/umbriel/outputs.toml` and `workspaces.toml` are
+  user-owned; old `awtarchy/migrated.toml` and `workspace-home` files are
+  preserved but excluded from the active managed include stack.
 
 ### Mandatory compositor-parity integration contract
 

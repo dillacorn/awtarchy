@@ -4,7 +4,14 @@
 files = [
   "awtarchy/config.toml",
   "awtarchy/theme.toml",
-  "awtarchy/migrated.toml",
   "awtarchy/capture-rules.toml",
   "awtarchy/floating-rules.toml",
+]
+
+# Optional machine-specific configuration belongs to the user, not Awtarchy.
+# No Hyprland/Sway settings are ever copied into these files.
+[include.optional]
+files = [
+  "outputs.toml",
+  "workspaces.toml",
 ]

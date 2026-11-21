@@ -117,25 +117,9 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         config / "umbriel/config.toml": src / "native-config.toml",
         target / "config.toml": src / "config.toml",
     }
-    # Keep the generated migration in Umbriel's private include. It is
-    # regenerated from the selected source, never executed as Lua/Sway shell.
-    spec = importlib.util.spec_from_file_location("awtarchy_umbriel_migrate", src / "migrate.py")
-    migrator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migrator)
-    override = os.environ.get("AWTARCHY_MIGRATE_FROM", "auto")
-    migrated, info = migrator.migrate(home, override)
-    print("MIGRATION: " + info["source"] + " (" + info["selection"] +
-          "), displays=" + str(info["outputs"]) +
-          ", shortcuts=" + str(info["keybinds"]))
-    if info["outputs"] == 0:
-        print("MIGRATION: no verified explicit display rules; defaults retained")
-    result = {target / "migrated.toml": migrated}
-    if info["workspace_home"]:
-        # Retain the chosen global workspace home across compositor restarts,
-        # focus changes, and future incremental Awtarchy updates.
-        result[target / "workspace-home"] = (info["workspace_home"] + "\n").encode()
-        print("MIGRATION: global workspaces 1-10 initially on " +
-              info["workspace_home"] + " (native named workspaces)")
+    # Only the native Umbriel profile is staged. Historical migrated.toml
+    # and workspace-home files are user data: never regenerate or remove them.
+    result = {}
     guard_spec = importlib.util.spec_from_file_location(
         "awtarchy_umbriel_capture_guard", src / "screenshare-guard.py")
     guard_module = importlib.util.module_from_spec(guard_spec)
@@ -223,7 +207,20 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         result[dst] = origin.read_bytes()
     tomllib.loads(result[target / "config.toml"].decode())
     tomllib.loads(result[config / "umbriel/config.toml"].decode())
-    # Validate the full include stack before staging any live user config.
+    # Validate user-owned machine settings without managing or overwriting them.
+    # Optional includes are read from Umbriel only, never Hyprland or Sway.
+    optional = {}
+    for name in ("outputs.toml", "workspaces.toml"):
+        candidate = config / "umbriel" / name
+        if candidate.is_symlink() or (candidate.exists() and (
+                not candidate.is_file() or candidate.stat().st_uid != os.geteuid()
+                or candidate.stat().st_size > 1024 * 1024)):
+            raise ValueError("Unsafe Umbriel user override: " + str(candidate))
+        if candidate.is_file():
+            content = candidate.read_bytes()
+            tomllib.loads(content.decode("utf-8"))
+            optional[name] = content
+    # Validate the full native include stack before staging any live user config.
     # An invalid native config must not be installed or activated.
     if shutil.which("umbriel") is not None:
         testroot = stage / "validate/umbriel"
@@ -231,7 +228,6 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         for name, data in (
             ("config.toml", result[config / "umbriel/config.toml"]),
             ("awtarchy/config.toml", result[target / "config.toml"]),
-            ("awtarchy/migrated.toml", result[target / "migrated.toml"]),
             ("awtarchy/theme.toml", result[target / "theme.toml"]),
             ("awtarchy/capture-rules.toml",
              result[target / "capture-rules.toml"]),
@@ -241,12 +237,14 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
             dest = testroot / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
+        for name, data in optional.items():
+            (testroot / name).write_bytes(data)
         env = dict(os.environ)
         env["XDG_CONFIG_HOME"] = str(testroot.parent)
         check = subprocess.run(["umbriel", "config", "validate"], env=env,
                                capture_output=True, text=True, timeout=12)
         if check.returncode:
-            raise ValueError("Umbriel rejected migrated config: " +
+            raise ValueError("Umbriel rejected native config: " +
                              (check.stderr or check.stdout).strip()[:2500])
 
     rendered = stage / "awtarchy-umbriel"

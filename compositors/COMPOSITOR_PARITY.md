@@ -9,7 +9,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Optional session/install | Adapted | Adapted; experimental; preserve-first setup repair is available for installed packages |
 | Default/noalt/mouse/vm shortcuts | Native modes, adapted | Native submaps, adapted |
 | Alt/Super+Ctrl window resize (arrows/hjkl) | Native 30px width/height shrink-grows in default/noalt modes; runtime verify | Dwindle uses live IPC to move an adjacent divider in the physical arrow direction from either side; floats and other layouts retain ±3% primary/secondary extent; runtime verify |
-| btop, Wiremix and wdisplays floating/toggle | Sway IPC; runtime verify | Umbriel IPC; fixed imported-chord collision; runtime verify |
+| btop, Wiremix and wdisplays floating/toggle | Sway IPC; runtime verify | Native Umbriel IPC and managed binds; no imported-chord collision; runtime verify |
 | Bar rotate/flip/autohide shortcuts | Quickshell control IPC; verify | Quickshell control IPC; verify |
 | Bar Alt+left drag | Layer-shell; no continuous lift | Layer-shell, visual press feedback; verify |
 | Launcher/clipboard/network/Bluetooth resize | Layer-shell, staged | Layer-shell, live; verify |
@@ -38,8 +38,11 @@ baseline without this explicit repair action.
 
 Audited against `config/hypr/hyprland.lua` on this branch. Native-key
 equivalence is separate from tested runtime success. Sway's `outputs` and
-`../workspaces` includes can be user-modified; Umbriel's generated
-`migrated.toml` loads after its native profile, but skips reserved keys.
+`../workspaces` includes can be user-modified. Umbriel always loads its
+standalone Awtarchy profile and never imports Hyprland/Sway keybinds,
+monitors, or workspaces. Optional user-owned `outputs.toml` and
+`workspaces.toml` files configure that machine independently. Historical
+`migrated.toml` is preserved on disk but excluded from managed includes.
 These are source-contract findings, not proof of personalized live binds.
 
 | Hyprland shortcut family | Sway | Umbriel |
@@ -66,5 +69,7 @@ repeats, mode transitions, display-targeted DDC and effective includes.
 
 Before any new compositor release, audit all Hyprland-generated bindings,
 include order, UI controls and compositor-specific limitations per `AGENTS.md`.
-Umbriel's `migrated.toml` is read AFTER `config.toml`; imported shortcuts
-must not replace the native Awtarchy-owned hotkeys.
+Umbriel's 1-10 named workspace rules are native and per dynamic output.
+A unique home output requires explicit user-owned output/workspace settings;
+Awtarchy does not guess one from another compositor. Native bindings must
+remain collision-free under Umbriel's case-insensitive keysym matching.

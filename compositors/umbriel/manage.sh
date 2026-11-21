@@ -134,22 +134,9 @@ entry=/usr/share/wayland-sessions/umbriel.desktop
         printf 'Umbriel package-owned Ly entry missing. No duplicate will be installed.\n' >&2
         false
     }
-# Validate the exact TOML include under a private XDG_CONFIG_HOME first,
-# rather than applying config and hoping Umbriel will parse it at login.
-check="$(mktemp -d)"
-trap 'rm -rf -- "$check"' EXIT
-mkdir -p "$check/umbriel/awtarchy"
-cp -- "$repo/compositors/umbriel/native-config.toml" "$check/umbriel/config.toml"
-cp -- "$repo/compositors/umbriel/config.toml" "$check/umbriel/awtarchy/config.toml"
-# Validate all included TOML paths, not just the main config. Other source
-# profiles are tested by sync.py; these stubs only let native parsing proceed.
-for include in theme.toml migrated.toml capture-rules.toml floating-rules.toml; do
-    : >"$check/umbriel/awtarchy/$include"
-done
-if ! XDG_CONFIG_HOME="$check" umbriel config validate; then
-    printf 'Umbriel rejected the managed config. No user config applied.\n' >&2
-    false
-fi
+# sync.py validates the complete generated native include stack (including
+# any user-owned optional overrides) before writing into the live config.
+# Do not validate empty placeholders that hide malformed generated content.
 python3 "$repo/compositors/umbriel/sync.py" apply --repo "$repo"
 # Ly may use Awtarchy's curated session directory instead of the package
 # directory. Register only the Umbriel package entry; never edit Ly config,

@@ -88,6 +88,39 @@ hover_raises = false
 [input.keyboard]
 numlock_toggle = true
 
+# Named workspaces 1-10 are native Umbriel defaults on each dynamic output.
+# Awtarchy never selects a hardware-specific workspace home from another WM.
+# Use the optional workspaces.toml for machine-specific fixed inventories.
+[[workspace]]
+name = "1"
+
+[[workspace]]
+name = "2"
+
+[[workspace]]
+name = "3"
+
+[[workspace]]
+name = "4"
+
+[[workspace]]
+name = "5"
+
+[[workspace]]
+name = "6"
+
+[[workspace]]
+name = "7"
+
+[[workspace]]
+name = "8"
+
+[[workspace]]
+name = "9"
+
+[[workspace]]
+name = "10"
+
 [keybinds]
 # Bar hotkeys dispatch to the same Quickshell state owner as Quick Settings.
 "Super+Alt+B" = "spawn qs -c awtarchy-umbriel ipc call control rotateBarFocused"
@@ -522,7 +555,7 @@ default_floating_size = { width = 0.45, height = 0.50 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
 # A fullscreen game can request asynchronous presentation only on an output
-# explicitly configured for tearing in the machine-specific migrated include.
+# explicitly configured for tearing in the user-owned outputs.toml include.
 [[window_rule]]
 match.app_id = "^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|.*[.]exe)$"
 tearing = true

@@ -10,11 +10,35 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 
 ## Managed paths
 
-- `~/.config/umbriel/config.toml` includes `~/.config/umbriel/awtarchy/`.
+- `~/.config/umbriel/config.toml` is the Awtarchy-managed native include list.
+- `~/.config/umbriel/awtarchy/config.toml` owns Awtarchy's Umbriel keybinds, animations, workspace rules, and window rules.
+- `~/.config/umbriel/outputs.toml` and `~/.config/umbriel/workspaces.toml` are **optional, user-owned** machine settings. Awtarchy never creates or overwrites them.
 - `~/.config/quickshell/awtarchy-umbriel/` holds the separate Quickshell shell.
 - `~/.local/state/awtarchy/umbriel-managed-baseline.json` records managed hashes.
 
-`awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
+`awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten. Older `awtarchy/migrated.toml` and `awtarchy/workspace-home` files remain untouched for reference, but are not included, regenerated, or used by normal installation, updates, or repair. A customized root `config.toml` is preserved and requires manual review to drop any historical migration include.
+
+## Display and workspace preferences
+
+Umbriel uses its native display modes, positions, scaling, and dynamic workspace behavior. Awtarchy's default profile creates named workspaces `1` through `10` **on each dynamic output** so its existing numeric-name shortcuts and application routing remain usable without another compositor's configuration. Names are output-local, not a guessed machine-wide workspace home.
+
+For a specific monitor, create `~/.config/umbriel/outputs.toml`, for example:
+
+```toml
+[output."DP-1"]
+mode = "1920x1080@144"
+position = [0, 0]
+scale = 1.0
+```
+
+To pin a fixed named inventory to that output, create `~/.config/umbriel/workspaces.toml`:
+
+```toml
+[output."DP-1"]
+workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+```
+
+Replace `DP-1` with a connector reported by `umbriel outputs`. Configure the other outputs' inventories explicitly if unique names across displays are needed. Files are merged by Umbriel in include order; they can be absent on a fresh install. Check the full configuration with `umbriel config validate`. Never place a `[keybinds]` override in an output/workspace file unless intentionally changing native bindings.
 
 ## Differences
 
