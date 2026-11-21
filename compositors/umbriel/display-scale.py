@@ -66,7 +66,7 @@ def decimal_scale(raw: str, width: int, height: int) -> Decimal:
         fail("Display scale must be between 1 and 4")
     if any((Decimal(size) / scale) % 1 for size in (width, height)):
         fail("Display scale is incompatible with the monitor resolution")
-    return scale
+    return scale.normalize()
 
 
 def safe_regular(path: Path, *, required: bool = False) -> None:
@@ -142,12 +142,11 @@ def set_scale(home: Path, name: str, raw: str) -> None:
     scales[name] = scale
     desired = render(scales)
     old = override.read_text(encoding="utf-8") if override.exists() else None
-    if old == desired:
-        umbriel("msg", "config-reload")
-        return
-    atomic_write(override, desired)
+    if old != desired:
+        atomic_write(override, desired)
     try:
-        umbriel("config", "validate")
+        if old != desired:
+            umbriel("config", "validate")
         umbriel("msg", "config-reload")
         for _ in range(10):
             if abs(output_status(name)["scale"] - float(scale)) < 0.001:
