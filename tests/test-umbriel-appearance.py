@@ -60,6 +60,14 @@ with tempfile.TemporaryDirectory(prefix="umbriel-theme-test-") as temporary:
     theme.save_theme(home, "steel")
     assert (home / ".config/umbriel/awtarchy/theme.toml").read_bytes() == rendered
     assert (home / ".local/state/awtarchy/active-theme-umbriel").read_text() == "steel\n"
+    # Updating/reinstalling Umbriel must use its own selected palette, not
+    # the last theme used in Hyprland.
+    shared_state = home / ".local/state/awtarchy/active-theme"
+    shared_state.write_text("catppuccin-frappé\n")
+    assert theme.palette(home)["active_border"] == "2a55ccff"
+    (home / ".local/state/awtarchy/active-theme-umbriel").unlink()
+    assert theme.palette(home)["active_border"] == "aabbccff"
+    theme.save_theme(home, "steel")
     for invalid in ("../steel", ".", "foo/bar", "steel\nbad"):
         try:
             theme.palette(home, invalid)
