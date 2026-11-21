@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Monitor import contract for the first Sway login (read-only)."""
+"""Historical importer safety tests; new Sway installs never invoke it."""
 import importlib.util
 import json
 import os
@@ -15,8 +15,15 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 source = (TRIAL / "config").read_text(encoding="utf-8")
-assert source.count(module.START) == 1
-assert source.count(module.END) == 1
+assert module.START not in source and module.END not in source
+assert source.count("include outputs") == 1
+assert source.count("include ../workspaces") == 1
+# The importer is retired. Keep its historic-only safety checks against
+# a synthetic old managed config, not the new independent default profile.
+legacy_source = source.replace(
+    "include outputs\n",
+    module.START + "\n" + module.END + "\ninclude outputs\n", 1)
+assert legacy_source != source
 monitors = [
     {"name": "DP-1", "width": 1920, "height": 1080,
      "x": 0, "y": 1080, "refreshRate": 400.002, "scale": 1.0},
@@ -38,15 +45,15 @@ assert lines == [
     "output DP-3 mode 1920x1080@239.761Hz position 0 0 scale 1.0",
 ], lines
 
-updated = module.insert_profile(source, lines)
+updated = module.insert_profile(legacy_source, lines)
 assert module.START in updated and module.END in updated
 assert all(line in updated for line in lines)
-assert source.split(module.START)[0] == updated.split(module.START)[0]
-assert source.split(module.END)[1] == updated.split(module.END)[1]
+assert legacy_source.split(module.START)[0] == updated.split(module.START)[0]
+assert legacy_source.split(module.END)[1] == updated.split(module.END)[1]
 
 for source_with_user_settings in (
     updated,
-    source.replace(module.START, module.START + "\noutput DP-1 scale 2"),
+    legacy_source.replace(module.START, module.START + "\noutput DP-1 scale 2"),
 ):
     try:
         module.insert_profile(source_with_user_settings, lines)
@@ -173,4 +180,4 @@ with TemporaryDirectory(prefix="sway-saved-monitors-") as temp:
         else:
             raise AssertionError("Guessed an automatic saved Hyprland monitor mode")
 
-print("PASS: safe live/offline Hyprland monitor import without overwrites")
+print("PASS: independent Sway defaults and retired historical importer safety")
