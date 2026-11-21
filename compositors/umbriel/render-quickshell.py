@@ -61,6 +61,15 @@ def render(repo: Path, destination: Path):
                     shutil.copyfile(source, result / target)
                     continue
                 if source.suffix == ".qml":
+                    if source.name == "DisplayScaleSettings.qml":
+                        # This shell must not call Hyprland's scale helper.
+                        old_script = "/hypr/scripts/quickshell_display_scale.sh"
+                        old_command = '["bash", root.displayScaleScript,'
+                        if text.count(old_script) != 1 or text.count(old_command) != 2:
+                            raise ValueError("Umbriel display-scale UI source changed")
+                        text = text.replace(old_script, "/umbriel/awtarchy/display-scale.py")
+                        text = text.replace(old_command,
+                                            '["python3", root.displayScaleScript,')
                     if source.name == "SwayFlyoutWindow.qml":
                         # Live-resize Umbriel layer-shell panels throughout the
                         # pointer drag. Leave the Sway profile untouched.
