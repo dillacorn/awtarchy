@@ -49,10 +49,20 @@ def palette(home: Path, name: str | None = None) -> dict:
         "dark": "#1a1a1a", "muted": "#4a4a4a",
     }
     if name is None:
-        state = home / ".local/state/awtarchy/active-theme"
-        if state.is_file() and not state.is_symlink() and state.stat().st_uid == os.geteuid():
+        # Prefer Umbriel's saved selection during update/reinstall. A shared
+        # Hyprland selection is only the first-install fallback.
+        for leaf in ("active-theme-umbriel", "active-theme"):
+            state = home / ".local/state/awtarchy" / leaf
+            if not state.exists() and not state.is_symlink():
+                continue
+            if (state.is_symlink() or not state.is_file()
+                    or state.stat().st_uid != os.geteuid()):
+                raise ValueError("Unsafe Umbriel theme state")
             candidate = state.read_text(encoding="utf-8").strip()
-            name = candidate if valid_theme_name(candidate) else None
+            if not valid_theme_name(candidate):
+                raise ValueError("Invalid Umbriel theme state")
+            name = candidate
+            break
     if name is None:
         return colors
     try:
