@@ -183,6 +183,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-migration-") as d:
                     f"bindsym {mod}+Shift+{key} move {direction}\n")
         # This non-conflicting shortcut must still migrate.
         fixture.write("bindsym Mod1+Control+Shift+h focus left\n")
+        fixture.write("bindsym Mod1+Shift+Control+h focus right\n")
     assert module.sway_bindings(home)["Alt+H"] == "window-focus-left"
     assert module.keybind_identity("Alt+h") == module.keybind_identity("Alt+H")
     assert module.keybind_identity("Alt+Ctrl+Shift+H") == (
@@ -214,6 +215,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-migration-") as d:
             for prefix in ("", "Shift+"):
                 assert f"{mod}+{prefix}{key}" not in imported_binds
     assert imported_binds["Alt+Ctrl+Shift+H"] == "window-focus-left"
+    assert "Alt+Shift+Ctrl+H" not in imported_binds
+    assert len(imported_identities) == len(imported_binds)
 
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel"}):
         _, report = module.migrate(home, connected=connected)
