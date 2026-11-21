@@ -340,6 +340,18 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        display = home / ".config/umbriel/awtarchy/display.toml"
+        assert display.is_file()
+        assert "keybinds" not in tomllib.loads(display.read_text())
+        assert "awtarchy/display.toml" in (TRIAL / "native-config.toml").read_text()
+        assert "awtarchy/migrated.toml" not in (TRIAL / "native-config.toml").read_text()
+        assert not (display.parent / "migrated.toml").exists()
+        # A saved display profile, including personal edits, never reimports
+        # settings from another installed compositor on routine updates.
+        display.write_text('[output."DP-1"]\\nscale = 1.0\\n')
+        sync.reconcile(ROOT, home, "apply")
+        assert display.read_text() == '[output."DP-1"]\\nscale = 1.0\\n'
+        assert "keybinds" not in tomllib.loads(display.read_text())
         assert (home / ".config/umbriel/awtarchy/diagnose-session.sh").read_bytes() == (
             TRIAL / "diagnose-session.sh").read_bytes()
         awtwall_launcher = home / ".config/umbriel/awtarchy/awtwall.sh"
@@ -416,6 +428,17 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert personal.read_text() == "personal Umbriel bar; do not overwrite"
         native = home / ".config/umbriel/config.toml"
         assert native.read_bytes() == (TRIAL / "native-config.toml").read_bytes()
+        # Older managed profiles included a mixed display+keybinding fragment.
+        # The old file remains untouched while only displays become active.
+        old_data = ('[output."DP-3"]\\nscale = 1.0\\n'
+                    '[keybinds]\\n"Alt+H" = "window-close"\\n')
+        legacy = display.parent / "migrated.toml"
+        legacy.write_text(old_data)
+        display.unlink()
+        sync.reconcile(ROOT, home, "apply")
+        assert legacy.read_text() == old_data
+        assert tomllib.loads(display.read_text())["output"]["DP-3"]["scale"] == 1.0
+        assert "keybinds" not in tomllib.loads(display.read_text())
         for path, value in ((hypr, "original hyprland"),
                             (sway, "original sway"),
                             (mango, "MangoWM_Migration_Trial_Investigation")):

@@ -4,7 +4,7 @@
 files = [
   "awtarchy/config.toml",
   "awtarchy/theme.toml",
-  "awtarchy/migrated.toml",
+  "awtarchy/display.toml",
   "awtarchy/capture-rules.toml",
   "awtarchy/floating-rules.toml",
 ]

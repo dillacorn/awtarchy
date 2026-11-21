@@ -38,9 +38,11 @@ baseline without this explicit repair action.
 
 Audited against `config/hypr/hyprland.lua` on this branch. Native-key
 equivalence is separate from tested runtime success. Sway's `outputs` and
-`../workspaces` includes can be user-modified; Umbriel's generated
-`migrated.toml` loads after its native profile, but skips reserved keys.
-These are source-contract findings, not proof of personalized live binds.
+`../workspaces` includes can be user-modified. Umbriel's generated
+`display.toml` contains only output settings; the native Umbriel profile
+owns keybindings and window rules. An initial import may use verified
+Hyprland/Sway monitor values, never source keybindings. Existing Umbriel
+display state takes priority. These source checks do not prove live behavior.
 
 | Hyprland shortcut family | Sway | Umbriel |
 | --- | --- | --- |
