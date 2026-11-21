@@ -8,7 +8,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
+import shutil
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -216,6 +218,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     for source in rendered.glob("*.qml"):
         text = source.read_text()
         assert "import Quickshell.I3" not in text, source
+        assert "/umbriel/awtarchy-trial/" not in text, source
         assert 'hyprctl ' not in text and 'swaymsg ' not in text, source
     bar = (rendered / "Bar.qml").read_text()
     assert "UmbrielBridge" in bar
@@ -240,6 +243,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'visible: root.quickSettingsSectionVisible("submap")' in quick
     bridge = (rendered / "UmbrielBridge.qml").read_text()
     assert "workspace-events.py" in bridge and "SplitParser" in bridge
+    assert "/umbriel/awtarchy/workspace-events.py" in bridge
+    assert "/umbriel/awtarchy/toggle-utility.py" in bridge
+    assert "/umbriel/awtarchy-trial/" not in bridge
     assert "interval: 700" not in bridge
     guard = (rendered / "ScreenShareGuardCard.qml").read_text()
     assert "/umbriel/awtarchy/screenshare-guard.sh" in guard
@@ -407,4 +413,54 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
             assert payload[0]["refresh_rate"] == 240
         else:
             assert payload["id"] == 1
+
+# A transient compositor IPC error must not prevent the shell from starting.
+# Mock only the native session entrypoint: never touch real Wayland, systemd,
+# D-Bus, an NVIDIA driver, or a user's desktop in the regression test.
+with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
+    root = Path(temp)
+    home = root / "home"
+    target = home / ".config/umbriel/awtarchy"
+    target.mkdir(parents=True)
+    fakebin = root / "bin"
+    fakebin.mkdir()
+    for binary in ("bash", "sleep"):
+        (fakebin / binary).symlink_to(shutil.which(binary))
+    for name, body in (
+        ("umbriel", "#!/bin/sh\nexit 1\n"),
+        ("dbus-update-activation-environment", "#!/bin/sh\nexit 0\n"),
+        ("foot", "#!/bin/sh\nprintf 'recovery\\n' > \"$UMB_RECOVERY_MARKER\"\n"),
+    ):
+        binary = fakebin / name
+        binary.write_text(body)
+        binary.chmod(0o755)
+    manager = target / "quickshell.sh"
+    manager.write_text("#!/bin/sh\n"
+        "printf 'attempted\\n' > \"$UMB_START_MARKER\"\n"
+        "exit \"${UMB_START_EXIT:-0}\"\n")
+    marker = root / "shell-started"
+    recovery = root / "recovery-terminal"
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+               XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-99",
+               PATH=str(fakebin), UMB_START_MARKER=str(marker),
+               UMB_RECOVERY_MARKER=str(recovery))
+    first = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+                           capture_output=True, text=True, timeout=12)
+    assert first.returncode == 0, first.stderr
+    assert marker.read_text().strip() == "attempted"
+    assert not recovery.exists()
+    assert "IPC unavailable at autostart" in first.stderr
+    marker.unlink()
+    env["UMB_START_EXIT"] = "1"
+    second = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+                            capture_output=True, text=True, timeout=12)
+    assert second.returncode == 0, second.stderr
+    assert marker.read_text().strip() == "attempted"
+    for _ in range(20):
+        if recovery.exists():
+            break
+        time.sleep(0.05)
+    assert recovery.read_text().strip() == "recovery"
+    assert "Quickshell failed" in second.stderr
+
 print("PASS: Umbriel trial renderer, IPC adapters, config preservation and bash syntax")
