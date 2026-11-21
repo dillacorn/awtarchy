@@ -31,8 +31,8 @@ ShellRoot {
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
-    readonly property string captureHelper: configHome
-        + "/hypr/scripts/quickshell_lockscreen_capture.sh"
+    readonly property string captureHelper: Quickshell.env("AWTARCHY_LOCK_CAPTURE_HELPER")
+        || (configHome + "/hypr/scripts/quickshell_lockscreen_capture.sh")
     readonly property string timezoneHelper: configHome
         + "/hypr/scripts/quickshell_lockscreen_timezones.sh"
     readonly property string captureDirectory: normalizedCaptureDirectory(
