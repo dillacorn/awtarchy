@@ -600,8 +600,16 @@ def migrate(home: Path, source: str = "auto",
     # otherwise a generic 'foot btop' shadows the floating toggle helper.
     defaults = tomllib.loads(Path(__file__).with_name("config.toml").read_text(encoding="utf-8"))
     reserved = {keybind_identity(chord) for chord in defaults["keybinds"]}
-    bindings = {chord: action for chord, action in bindings.items()
-                if keybind_identity(chord) not in reserved}
+    # Source layouts can also spell the same effective chord with different
+    # modifier order. Keep one imported action without shadowing stock binds.
+    safe_bindings = {}
+    for chord, action in bindings.items():
+        identity = keybind_identity(chord)
+        if identity in reserved:
+            continue
+        reserved.add(identity)
+        safe_bindings[chord] = action
+    bindings = safe_bindings
     if bindings:
         lines.append("[keybinds]")
         for chord, command in sorted(bindings.items()):
