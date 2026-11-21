@@ -16,6 +16,7 @@ on:
       - 'tests/test-umbriel-trial.py'
       - 'tests/test-umbriel-display-persistence.py'
       - 'tests/test-umbriel-power-menu.py'
+      - 'tests/test-umbriel-idle.py'
       - 'tests/test-umbriel-resize.py'
       - 'tests/test-launcher-pointer-selection.py'
       - 'tests/test-clipboard-pointer-selection.py'
@@ -54,6 +55,7 @@ jobs:
           python3 tests/test-umbriel-trial.py
           python3 tests/test-umbriel-display-persistence.py
           python3 tests/test-umbriel-power-menu.py
+          python3 tests/test-umbriel-idle.py
           python3 tests/test-umbriel-resize.py
           python3 tests/test-umbriel-tty.py
           python3 tests/test-launcher-pointer-selection.py
