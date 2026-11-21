@@ -26,6 +26,7 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 | --- | --- |
 | Native keybindings, submaps, layout, window rules and animations | `~/.config/umbriel/awtarchy/config.toml` |
 | Umbriel display profile | `~/.config/umbriel/awtarchy/migrated.toml` (historical filename; display-only transition tracked in #347) |
+| Saved `wdisplays` changes | `~/.config/umbriel/awtarchy/display-settings.toml` (user-owned; optional late include) |
 | Border and appearance theme | `~/.config/umbriel/awtarchy/theme.toml` |
 | Quickshell layout | Shared Awtarchy Quickshell state, not a source compositor config |
 
@@ -39,7 +40,7 @@ only makes the current configuration easier to navigate.
 
 Umbriel has native window animations, multi-GPU support, VRR/tearing options and a distinct workspace/output API. Awtarchy maps the supported Hyprland shortcuts, sound preferences, themes, floating utilities, and Quickshell controls into Umbriel-native equivalents. Incompatible compositor features are documented in [COMPOSITOR_PARITY.md](../COMPOSITOR_PARITY.md).
 
-Output changes made with `wdisplays` do not automatically save Awtarchy TOML workspace rules. Quickshell layer-shell flyouts are anchored to the bar and are not ordinary movable windows. GPU performance, sched-ext activation and sound playback can vary by host.
+When launched through **Super+Ctrl+M**, `wdisplays` now saves successfully applied output changes on normal close into `awtarchy/display-settings.toml`, without rewriting workspace rules or other compositor settings. The native config loads this user-owned file after the initial display profile. Changes made using an independently launched `wdisplays` process are temporary unless explicitly saved with `python3 ~/.config/umbriel/awtarchy/display-settings.py save`. If you customized the native Umbriel config, include the optional display file yourself; Awtarchy will not overwrite that config. Disconnected monitors, custom saved files, and configuration validation failures are protected. Quickshell layer-shell flyouts are anchored to the bar and are not ordinary movable windows. GPU performance, sched-ext activation and sound playback can vary by host.
 
 ## Upstream
 
