@@ -426,10 +426,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
     target.mkdir(parents=True)
     fakebin = root / "bin"
     fakebin.mkdir()
-    for binary in ("bash", "sleep"):
+    for binary in ("bash", "sleep", "timeout"):
         (fakebin / binary).symlink_to(shutil.which(binary))
     for name, body in (
-        ("umbriel", "#!/bin/sh\nexit 1\n"),
+        ("umbriel", "#!/bin/sh\n"
+         "if [ \"${UMB_IPC_HANG:-0}\" = 1 ]; then sleep 10; fi\n"
+         "exit 1\n"),
         ("dbus-update-activation-environment", "#!/bin/sh\nexit 0\n"),
         ("foot", "#!/bin/sh\nprintf 'recovery\\n' > \"$UMB_RECOVERY_MARKER\"\n"),
     ):
@@ -464,5 +466,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
         time.sleep(0.05)
     assert recovery.read_text().strip() == "recovery"
     assert "Quickshell failed" in second.stderr
+    marker.unlink()
+    env["UMB_START_EXIT"] = "0"
+    env["UMB_IPC_HANG"] = "1"
+    stuck = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+                           capture_output=True, text=True, timeout=12)
+    assert stuck.returncode == 0, stuck.stderr
+    assert marker.read_text().strip() == "attempted"
+    assert "IPC unavailable at autostart" in stuck.stderr
 
 print("PASS: Umbriel trial renderer, IPC adapters, config preservation and bash syntax")
