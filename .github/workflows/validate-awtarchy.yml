@@ -106,6 +106,7 @@ jobs:
           bash -n config/hypr/scripts/quickshell_runtime_rules.sh
           bash -n config/hypr/scripts/quickshell_sensitive_capture.sh
           bash -n config/hypr/scripts/quickshell_theme_apply.sh
+          bash -n config/hypr/scripts/quickshell_theme_restore.sh
           bash -n config/hypr/scripts/quickshell_theme_catalog.sh
           bash -n config/hypr/scripts/quickshell_volume.sh
           bash -n config/hypr/scripts/quickshell_wireguard.sh
@@ -264,6 +265,7 @@ jobs:
             config/hypr/scripts/quickshell_runtime_rules.sh \
             config/hypr/scripts/quickshell_sensitive_capture.sh \
             config/hypr/scripts/quickshell_theme_catalog.sh \
+            config/hypr/scripts/quickshell_theme_restore.sh \
             config/hypr/scripts/quickshell_volume.sh \
             config/hypr/scripts/quickshell_wireguard.sh \
             config/hypr/scripts/usb_refresh_fixer.sh \
@@ -436,6 +438,7 @@ jobs:
           bash tests/test-flyout-runtime-centering.sh
           bash tests/test-launcher-fast-path.sh
           bash tests/test-foot-terminal-migration.sh
+          python3 tests/test-theme-login-restore.py
           bash tests/test-foot-ssh-term.sh
           python3 tests/test-foot-live-theme.py
           bash tests/test-launcher-keyboard-focus.sh
