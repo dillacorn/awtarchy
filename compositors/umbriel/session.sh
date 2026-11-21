@@ -3,10 +3,19 @@
 set -euo pipefail
 [[ -n "${WAYLAND_DISPLAY:-}" ]] || { printf 'Umbriel session requires Wayland\n' >&2; false; }
 command -v umbriel >/dev/null 2>&1 || { printf 'Umbriel binary missing\n' >&2; false; }
-umbriel outputs --json >/dev/null 2>&1 || {
-    printf 'Cannot reach running Umbriel IPC; refusing shell startup\n' >&2
-    false
-}
+# Native Umbriel normally publishes IPC before autostart. A transient query
+# failure must not skip the entire desktop shell on a slow GPU initialization.
+ipc_ready=0
+for _ in 1 2 3 4 5; do
+    if timeout 1 umbriel outputs --json >/dev/null 2>&1; then
+        ipc_ready=1
+        break
+    fi
+    sleep 0.2
+done
+if (( ipc_ready == 0 )); then
+    printf 'Umbriel IPC unavailable at autostart; attempting Quickshell anyway.\n' >&2
+fi
 export QT_QPA_PLATFORMTHEME=qt5ct:qt6ct
 export QT6CT_PLATFORM_PLUGIN=qt6ct
 export GDK_BACKEND=wayland,x11
@@ -23,14 +32,26 @@ if [[ -f "$trial/mode-control.py" && ! -L "$trial/mode-control.py" ]]; then
     python3 "$trial/mode-control.py" sync || \
         printf 'Umbriel input mode state unavailable\n' >&2
 fi
-if [[ ! -L "$trial/quickshell.sh" && -f "$trial/quickshell.sh" ]]; then
-    if bash "$trial/quickshell.sh" start; then
+manager="$trial/quickshell.sh"
+quickshell_ready=0
+if [[ ! -L "$manager" && -f "$manager" ]]; then
+    if bash "$manager" start; then
+        quickshell_ready=1
         # Play once on initial session startup, never on a Quickshell reload.
         if [[ -f "$trial/login-sound.sh" && ! -L "$trial/login-sound.sh" ]]; then
             bash "$trial/login-sound.sh" >/dev/null 2>&1 &
         fi
-    else
-        printf 'Umbriel Quickshell failed; inspect ~/.cache/awtarchy/quickshell-umbriel.log\n' >&2
+    fi
+else
+    printf 'Umbriel Quickshell manager missing or unsafe: %s\n' "$manager" >&2
+fi
+if (( quickshell_ready == 0 )); then
+    printf 'Umbriel Quickshell failed; inspect ~/.cache/awtarchy/quickshell-umbriel.log\n' >&2
+    # Keep a visible terminal available when the shell cannot start. Unlike
+    # a second bar or notifier, this does not compete with the Quickshell UI.
+    if command -v foot >/dev/null 2>&1; then
+        foot --app-id awtarchy-umbriel-recovery \
+             --title 'Awtarchy Umbriel recovery' >/dev/null 2>&1 &
     fi
 fi
 if command -v wl-paste >/dev/null && command -v cliphist >/dev/null; then
