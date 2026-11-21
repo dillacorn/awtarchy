@@ -189,6 +189,11 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         old_state, '/umbriel/awtarchy/quickshell.sh', 1)
     result[target / "application-state.sh"] = state_body.encode()
 
+    # Default applications are a genuinely shared helper, not Hyprland state.
+    shared_app = repo / "config/awtarchy/scripts/default_applications.py"
+    if shared_app.is_symlink() or not shared_app.is_file():
+        raise ValueError("Missing or unsafe shared default-applications helper")
+    result[home / ".config/awtarchy/scripts/default_applications.py"] = shared_app.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"
@@ -277,7 +282,8 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
 
 
 def safe_directories(home: Path):
-    for relative in (".config", ".config/umbriel",
+    for relative in (".config", ".config/awtarchy", ".config/awtarchy/scripts",
+                     ".config/umbriel",
                      ".config/umbriel/awtarchy",
                      ".config/quickshell", ".config/quickshell/awtarchy-umbriel",
                      ".local", ".local/bin", ".local/state", ".local/state/awtarchy"):

@@ -4251,11 +4251,32 @@ copy_awtarchy_configs_stage() {
     retry_command run_as_target chmod 0644 "$dest"
   done
 
-  local -a config_dirs=(hypr quickshell foot gtk-3.0 Kvantum fastfetch pcmanfm-qt yazi xdg-desktop-portal qt5ct qt6ct lsfg-vk wiremix cava micro ddcutil)
+  local -a config_dirs=(awtarchy hypr quickshell foot gtk-3.0 Kvantum fastfetch pcmanfm-qt yazi xdg-desktop-portal qt5ct qt6ct lsfg-vk wiremix cava micro ddcutil)
   local dir
   for dir in "${config_dirs[@]}"; do
     if [[ -d "${REPO_DIR}/config/${dir}" ]]; then
-      if [[ "$dir" == hypr ]] && ! compositor_has_hyprland; then
+      if [[ "$dir" == awtarchy ]]; then
+        # The same helper serves every compositor. Never overwrite a custom
+        # script, or the user-owned default-applications.json in this folder.
+        local shared_src="${REPO_DIR}/config/awtarchy/scripts/default_applications.py"
+        local shared_dest="${HOME_DIR}/.config/awtarchy/scripts/default_applications.py"
+        [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
+          die "Missing safe shared default-applications helper"
+        for directory in "${HOME_DIR}/.config/awtarchy" "${HOME_DIR}/.config/awtarchy/scripts"; do
+          [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] ||
+            die "Unsafe shared Awtarchy directory: $directory"
+          create_directory "$directory"
+        done
+        if [[ -e "$shared_dest" || -L "$shared_dest" ]]; then
+          if [[ -L "$shared_dest" || ! -f "$shared_dest" ]] ||
+             ! run_as_target cmp -s -- "$shared_src" "$shared_dest"; then
+            warn "PRESERVE personalized shared helper: $shared_dest"
+          fi
+        else
+          retry_command run_as_target install -m 0644 -- "$shared_src" "$shared_dest" ||
+            die "Could not install shared default-applications helper"
+        fi
+      elif [[ "$dir" == hypr ]] && ! compositor_has_hyprland; then
         # Sway reuses Awtarchy desktop helpers, but Sway-only must not replace
         # existing Hyprland Lua/idle/privacy compositor configuration.
         log "Sway-only: preserving Hyprland compositor config; copying shared desktop helpers."
@@ -4351,6 +4372,12 @@ EOF
   done
   if [[ -d "${HOME_DIR}/.config/hypr/scripts" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/scripts" -type f -exec chmod +x {} + 2>/dev/null || true
+  fi
+  # Only the installed shared script is executable; preferences stay private.
+  if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" &&
+        ! -L "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ]]; then
+    run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ||
+      die "Could not set shared default-applications helper permissions"
   fi
   if [[ -d "${HOME_DIR}/.config/hypr/themes" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/themes" -type f -exec chmod +x {} + 2>/dev/null || true
@@ -6443,6 +6470,7 @@ copy_target() {
 normalize_managed_executables() {
   local root="$1" rel dir
   for rel in \
+    .config/awtarchy/scripts \
     .config/hypr/scripts \
     .config/hypr/themes \
     .config/waybar/scripts
@@ -7605,7 +7633,7 @@ augment_baseline_from_local_git_history() {
           | awk 'NR == 1 { print $1 }'
       )"
       case "$rel" in
-        .config/hypr/scripts/*|.config/hypr/themes/*|.config/waybar/scripts/*)
+        .config/awtarchy/scripts/*|.config/hypr/scripts/*|.config/hypr/themes/*|.config/waybar/scripts/*)
           chmod 0755 "${augmented_home}/${rel}"
           ;;
         *)

@@ -171,6 +171,10 @@ assert "swaylock" not in sway_manager_install.split()
 assert "mako" not in sway_manager_install.split()
 assert "nwg-displays" in sway_manager_install.split()
 assert 'include outputs' in CONFIG and 'include ../workspaces' in CONFIG
+assert "/awtarchy/scripts/default_applications.py" in CONFIG
+assert "/hypr/scripts/default_applications.py" not in CONFIG
+assert "awtarchy/scripts/default_applications.py" in (TRIAL / "sync.py").read_text()
+assert "awtarchy/scripts/default_applications.py" in (TRIAL / "setup.sh").read_text()
 assert "toggle-utility.py hyprmoncfg" not in CONFIG
 assert 'for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center' in CONFIG
 # Historical, explicitly owned swaylock remains eligible for removal,
