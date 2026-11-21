@@ -176,10 +176,23 @@ assert '"Update Sway"' not in menu
 assert '"Remove Umbriel"' in menu
 assert '"Remove Hyprland" "Remove Sway"' in menu
 assert '"Install Umbriel"' in menu
-assert '"Repair Umbriel setup"' in menu
-assert 'action="Repair"' in menu
-# Repair uses the same idempotent, preserve-first installer as a first install.
-assert menu.count('actions+=("install-umbriel")') == 2
+assert '"Repair Umbriel setup"' not in menu
+assert 'action="Repair"' not in menu
+# A package can be removed and then installed again to retry staging.
+# Do not expose a duplicate Install/Repair action for installed packages.
+assert menu.count('actions+=("install-umbriel")') == 1
+assert menu.count('actions+=("remove-umbriel")') == 1
+assert 'if [[ "$umbriel_state" == "Not installed" ]]; then' in menu
+assert 'if [[ "$umbriel_state" == "Installed" &&' in menu
+assert '( "$hyprland_state" == "Installed" || "$sway_state" == "Installed" )' in menu
+assert 'title="Install Umbriel' in menu
+assert 'title="Remove Umbriel' in menu
+assert 'action="Install"' in menu
+assert 'action="Remove"' in menu
+assert 'python3 "$repo/compositors/umbriel/sync.py" apply' in (
+    TRIAL / "manage.sh").read_text()
+assert 'All configs, Awtarchy preferences, and portal packages remain intact.' in (
+    TRIAL / "manage.sh").read_text()
 assert '"Update configs (preserve personal customizations)"' in launcher
 review = runtime.split('if (( REVIEW_ONLY == 1 )); then', 1)[1].split(
     'log "Review-only mode complete.', 1)[0]
