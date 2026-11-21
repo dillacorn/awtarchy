@@ -10,6 +10,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Default/noalt/mouse/vm shortcuts | Native modes, adapted | Native submaps, adapted |
 | Alt/Super+Ctrl window resize (arrows/hjkl) | Native 30px width/height shrink-grows in default/noalt modes; runtime verify | Dwindle uses live IPC to move an adjacent divider in the physical arrow direction from either side; floats and other layouts retain ±3% primary/secondary extent; runtime verify |
 | btop, Wiremix and wdisplays floating/toggle | Sway IPC; runtime verify | Umbriel IPC; fixed imported-chord collision; runtime verify |
+| Per-compositor display editor persistence | `nwg-displays` saves private Sway `outputs` and `workspaces` includes; runtime verify | `wdisplays` launched by Awtarchy saves changed output fields into a late, user-owned TOML include; reload/login runtime verify |
 | Bar rotate/flip/autohide shortcuts | Quickshell control IPC; verify | Quickshell control IPC; verify |
 | Bar Alt+left drag | Layer-shell; no continuous lift | Layer-shell, visual press feedback; verify |
 | Launcher/clipboard/network/Bluetooth resize | Layer-shell, staged | Layer-shell, live; verify |
