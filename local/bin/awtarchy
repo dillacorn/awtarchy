@@ -1634,11 +1634,6 @@ compositor_menu() {
     if [[ "$umbriel_state" == "Not installed" ]]; then
       options+=("Install Umbriel")
       actions+=("install-umbriel")
-    else
-      # A package may be installed even if staging or Ly registration failed.
-      # Offer an explicit retry; the existing sync preserves personal files.
-      options+=("Repair Umbriel setup")
-      actions+=("install-umbriel")
     fi
     # Never present a removal action that could leave the user without
     # another supported graphical compositor.
@@ -1677,24 +1672,14 @@ Preserve existing Sway and Hyprland configurations.
 Keep Hyprland installed."
         action="Install" ;;
       install-umbriel)
-        if [[ "$umbriel_state" == "Installed" ]]; then
-          title="Repair Umbriel setup
-
-Check the existing Umbriel package and missing dependencies.
-Re-stage missing or Awtarchy-managed files without reinstalling Umbriel.
-Preserve personal Umbriel, Hyprland, Sway and Mango configurations.
-Retry native Umbriel session registration when needed."
-          action="Repair"
-        else
-          title="Install Umbriel
+        title="Install Umbriel
 
 Install existing AUR package umbriel-git when absent.
 Use the native package-owned Umbriel Ly session.
 Render Awtarchy Quickshell in a separate Umbriel profile.
 Preserve Hyprland, Sway, Mango, and personal configurations.
 Keep GPU gaming flags at upstream defaults."
-          action="Install"
-        fi ;;
+        action="Install" ;;
       install-hyprland)
         title="Install Hyprland
 

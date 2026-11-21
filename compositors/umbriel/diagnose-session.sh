@@ -86,7 +86,7 @@ if [[ -f "$managed_baseline" && ! -L "$managed_baseline" ]]; then
 elif [[ -f "$trial_baseline" && ! -L "$trial_baseline" ]]; then
     printf 'Present (legacy): %s\n' "$trial_baseline"
 else
-    printf 'Missing managed baseline. For an incomplete setup, select Repair Umbriel setup from awtarchy compositor management.\n'
+    printf 'Missing managed baseline. With Hyprland or Sway installed, remove and reinstall Umbriel from awtarchy compositor management; personalized files remain preserved.\n'
 fi
 
 printf '\n=== UMBRIEL CONFIG VALIDATION ===\n'

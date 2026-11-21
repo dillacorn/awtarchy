@@ -6,6 +6,12 @@
 
 Open `awtarchy compositor` and select **Install Umbriel**. Awtarchy installs the supported upstream `umbriel-git` package when needed, uses its native Ly session, and stages a dedicated Quickshell profile. It does not replace another compositor or its configuration.
 
+For an incomplete installation, if Hyprland or Sway is also installed, use
+**Remove Umbriel** and then **Install Umbriel**. Removal keeps personal Umbriel
+files and shared dependencies; installation restores missing managed files and
+validates session setup. Incompatible personalized configurations are preserved
+and may need manual review. There is no separate repair menu action.
+
 From a local TTY, type `umbriel` with no arguments to enter the same upstream `start-umbriel` session. The user-local launcher delegates all non-TTY launches and arguments to `/usr/bin/umbriel`, so existing IPC commands retain their meaning. Ly remains optional.
 
 ## Managed paths
