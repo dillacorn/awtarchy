@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-umbriel-power-render-") as dir
         "h": "/umbriel/awtarchy/lock.sh hibernate",
         "r": "systemctl reboot",
         "s": "systemctl poweroff",
-        "o": "loginctl kill-session",
+        "o": "umbriel msg session-quit skip-confirmation",
         "z": "/umbriel/awtarchy/lock.sh suspend"
     }
     for key, cmd in actions.items():
