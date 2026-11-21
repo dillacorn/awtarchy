@@ -39,7 +39,10 @@ baseline without this explicit repair action.
 Audited against `config/hypr/hyprland.lua` on this branch. Native-key
 equivalence is separate from tested runtime success. Sway's `outputs` and
 `../workspaces` includes can be user-modified; Umbriel's generated
-`migrated.toml` loads after its native profile, but skips reserved keys.
+`migrated.toml` loads after its native profile, but skips reserved keys
+using Umbriel's effective key identity (case-folded keysyms, normalized
+modifier aliases and modifier order). Source Sway/Hyprland uppercase letter
+aliases must not duplicate native lowercase bindings such as Alt+h or Super+h.
 These are source-contract findings, not proof of personalized live binds.
 
 | Hyprland shortcut family | Sway | Umbriel |
