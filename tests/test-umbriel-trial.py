@@ -150,6 +150,9 @@ assert "umbriel-git" in (TRIAL / "manage.sh").read_text()
 assert "yay -S --needed umbriel-git" in (TRIAL / "manage.sh").read_text()
 assert "/usr/share/wayland-sessions/umbriel.desktop" in (TRIAL / "manage.sh").read_text()
 assert "Ly visibility is not yet verified" in (TRIAL / "manage.sh").read_text()
+assert "/etc/ly/config.lua" in (TRIAL / "manage.sh").read_text()
+assert "Ly Lua configuration detected; leaving it untouched" in (
+    TRIAL / "manage.sh").read_text()
 diagnostic = (TRIAL / "diagnose-session.sh").read_text()
 assert "systemctl show ly.service --no-pager" in diagnostic
 assert "pacman -Qo --" in diagnostic
