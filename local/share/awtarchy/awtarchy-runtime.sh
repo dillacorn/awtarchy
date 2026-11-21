@@ -4256,6 +4256,7 @@ copy_awtarchy_configs_stage() {
   for dir in "${config_dirs[@]}"; do
     if [[ -d "${REPO_DIR}/config/${dir}" ]]; then
       if [[ "$dir" == awtarchy ]]; then
+        local shared_src shared_dest directory
         # The same helper serves every compositor. Never overwrite a custom
         # script, or the user-owned default-applications.json in this folder.
         local shared_src="${REPO_DIR}/config/awtarchy/scripts/default_applications.py"
@@ -4366,6 +4367,9 @@ EOF
   done
 
   for dir in "${config_dirs[@]}"; do
+    # ~/.config/awtarchy contains private user preferences, including the
+    # default-applications.json file. Never mass-chmod this directory.
+    [[ "$dir" == awtarchy ]] && continue
     [[ -d "${HOME_DIR}/.config/${dir}" ]] || continue
     run_as_target find "${HOME_DIR}/.config/${dir}" -type d -exec chmod 0755 {} + 2>/dev/null || true
     run_as_target find "${HOME_DIR}/.config/${dir}" -type f -exec chmod 0644 {} + 2>/dev/null || true
