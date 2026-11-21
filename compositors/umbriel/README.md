@@ -14,6 +14,19 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 - `~/.config/quickshell/awtarchy-umbriel/` holds the separate Quickshell shell.
 - `~/.local/state/awtarchy/umbriel-managed-baseline.json` records managed hashes.
 
+### Config map
+
+| Setting | Where to edit |
+| --- | --- |
+| Native keybindings, submaps, layout, window rules and animations | `~/.config/umbriel/awtarchy/config.toml` |
+| Umbriel display profile | `~/.config/umbriel/awtarchy/migrated.toml` (historical filename; display-only transition tracked in #347) |
+| Border and appearance theme | `~/.config/umbriel/awtarchy/theme.toml` |
+| Quickshell layout | Shared Awtarchy Quickshell state, not a source compositor config |
+
+`~/.config/umbriel/config.toml` is the native entrypoint. The future
+`config/scripts/assets` reorganization is tracked in #354; this change
+only makes the current configuration easier to navigate.
+
 `awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
 
 ## Differences
