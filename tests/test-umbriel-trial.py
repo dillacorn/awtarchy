@@ -150,6 +150,9 @@ assert "umbriel-git" in (TRIAL / "manage.sh").read_text()
 assert "yay -S --needed umbriel-git" in (TRIAL / "manage.sh").read_text()
 assert "/usr/share/wayland-sessions/umbriel.desktop" in (TRIAL / "manage.sh").read_text()
 assert "Ly visibility is not yet verified" in (TRIAL / "manage.sh").read_text()
+assert "/etc/ly/config.lua" in (TRIAL / "manage.sh").read_text()
+assert "Ly Lua configuration detected; leaving it untouched" in (
+    TRIAL / "manage.sh").read_text()
 diagnostic = (TRIAL / "diagnose-session.sh").read_text()
 assert "systemctl show ly.service --no-pager" in diagnostic
 assert "pacman -Qo --" in diagnostic
@@ -173,6 +176,10 @@ assert '"Update Sway"' not in menu
 assert '"Remove Umbriel"' in menu
 assert '"Remove Hyprland" "Remove Sway"' in menu
 assert '"Install Umbriel"' in menu
+assert '"Repair Umbriel setup"' in menu
+assert 'action="Repair"' in menu
+# Repair uses the same idempotent, preserve-first installer as a first install.
+assert menu.count('actions+=("install-umbriel")') == 2
 assert '"Update configs (preserve personal customizations)"' in launcher
 review = runtime.split('if (( REVIEW_ONLY == 1 )); then', 1)[1].split(
     'log "Review-only mode complete.', 1)[0]
@@ -197,6 +204,58 @@ core = (ROOT / "local/share/awtarchy/awtarchy-compositor-manager.sh").read_text(
 assert "Type %s to authorize" not in core
 assert "sudo pacman -R --noconfirm" in core
 assert "Personal configs are preserved" in core
+assert "installed umbriel-git" in core and "installed umbriel" in core
+assert "Umbriel: installed (umbriel)" in core
+assert "Umbriel: installed (umbriel-git)" in core
+assert "not verified as Umbriel package-owned" in core
+
+# The read-only report must survive a TTY without XDG_CURRENT_DESKTOP set.
+# Mock the Umbriel executable so the session-specific branch is exercised.
+with tempfile.TemporaryDirectory(prefix="umbriel-diagnostic-tty-") as temp:
+    test_home = Path(temp)
+    bin_dir = test_home / "bin"
+    bin_dir.mkdir()
+    umbrella = bin_dir / "umbriel"
+    umbrella.write_text("#!/bin/sh\nprintf 'fake Umbriel IPC\\n'\n")
+    umbrella.chmod(0o755)
+    env = dict(os.environ, HOME=str(test_home),
+               PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
+    env.pop("XDG_CURRENT_DESKTOP", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    report = subprocess.run(["bash", str(TRIAL / "diagnose-session.sh")],
+                            env=env, capture_output=True, text=True, timeout=25)
+    assert report.returncode == 0, report.stderr
+    assert "No active Umbriel environment" in report.stdout
+    assert "Missing managed baseline" in report.stdout
+    env.update(XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-test")
+    live = subprocess.run(["bash", str(TRIAL / "diagnose-session.sh")],
+                          env=env, capture_output=True, text=True, timeout=25)
+    assert live.returncode == 0, live.stderr
+    assert "Umbriel live IPC" in live.stdout
+
+# Status must distinguish the alternative Umbriel package without requiring
+# the user's native Ly session or a compositor-specific release checkout.
+with tempfile.TemporaryDirectory(prefix="umbriel-package-status-") as temp:
+    root_status = Path(temp)
+    fakebin = root_status / "bin"
+    fakebin.mkdir()
+    fake_id = fakebin / "id"
+    fake_id.write_text("#!/bin/sh\nprintf '1000\\n'\n")
+    fake_id.chmod(0o755)
+    fake_pacman = fakebin / "pacman"
+    fake_pacman.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-Qq" ] && [ "$2" = "umbriel" ]; then exit 0; fi\n'
+        "exit 1\n")
+    fake_pacman.chmod(0o755)
+    status_env = dict(os.environ, HOME=str(root_status),
+                      PATH=str(fakebin) + os.pathsep + os.environ["PATH"])
+    response = subprocess.run([
+        "bash", str(ROOT / "local/share/awtarchy/awtarchy-compositor-manager.sh"),
+        "status", "plan", "no"],
+        env=status_env, capture_output=True, text=True, timeout=12)
+    assert response.returncode == 0, response.stderr
+    assert "Umbriel: installed (umbriel)" in response.stdout
 
 with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     root = Path(temp)
@@ -338,7 +397,22 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert "${XDG_CURRENT_DESKTOP,,}" in wrapper.read_text()
         personal = home / ".config/quickshell/awtarchy-umbriel/Bar.qml"
         personal.write_text("personal Umbriel bar; do not overwrite")
+        # Model interruption after files were staged but before the managed
+        # baseline was saved. An explicit re-stage must adopt only exact
+        # managed contents, restore missing files, and preserve the custom bar.
+        initial_baseline = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
+        restored_manager = home / ".config/umbriel/awtarchy/quickshell.sh"
+        expected_manager = restored_manager.read_bytes()
+        initial_baseline.unlink()
+        restored_manager.unlink()
+        sync.reconcile(ROOT, home, "preview")
+        assert not restored_manager.exists() and not initial_baseline.exists()
         sync.reconcile(ROOT, home, "apply")
+        assert restored_manager.read_bytes() == expected_manager
+        assert initial_baseline.is_file()
+        adopted = json.loads(initial_baseline.read_text())["hashes"]
+        assert ".config/umbriel/awtarchy/quickshell.sh" in adopted
+        assert ".config/quickshell/awtarchy-umbriel/Bar.qml" not in adopted
         assert personal.read_text() == "personal Umbriel bar; do not overwrite"
         native = home / ".config/umbriel/config.toml"
         assert native.read_bytes() == (TRIAL / "native-config.toml").read_bytes()

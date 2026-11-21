@@ -77,11 +77,24 @@ else
     printf 'Missing or unsafe: %s\n' "$shell_file"
 fi
 
+printf '\n=== UMBRIEL MANAGED BASELINE ===\n'
+baseline_dir="$HOME/.local/state/awtarchy"
+managed_baseline="$baseline_dir/umbriel-managed-baseline.json"
+trial_baseline="$baseline_dir/umbriel-trial-baseline.json"
+if [[ -f "$managed_baseline" && ! -L "$managed_baseline" ]]; then
+    printf 'Present: %s\n' "$managed_baseline"
+elif [[ -f "$trial_baseline" && ! -L "$trial_baseline" ]]; then
+    printf 'Present (legacy): %s\n' "$trial_baseline"
+else
+    printf 'Missing managed baseline. For an incomplete setup, select Repair Umbriel setup from awtarchy compositor management.\n'
+fi
+
 printf '\n=== UMBRIEL CONFIG VALIDATION ===\n'
 if command -v umbriel >/dev/null 2>&1; then
     timeout 8 umbriel --version 2>&1 || true
     timeout 8 umbriel config validate --json 2>&1 || true
-    if [[ "${XDG_CURRENT_DESKTOP,,}" == umbriel && -n "${WAYLAND_DISPLAY:-}" ]]; then
+    desktop="${XDG_CURRENT_DESKTOP:-}"
+    if [[ "${desktop,,}" == umbriel && -n "${WAYLAND_DISPLAY:-}" ]]; then
         printf 'Umbriel live IPC (session available):\n'
         timeout 8 umbriel outputs --json 2>&1 || true
         timeout 8 umbriel submap --json 2>&1 || true

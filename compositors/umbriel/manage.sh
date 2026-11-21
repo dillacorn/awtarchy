@@ -160,8 +160,13 @@ if [[ -f /etc/ly/config.ini && ! -L /etc/ly/config.ini ]]; then
         printf 'Review safely: bash %s/compositors/umbriel/register-ly-session.sh plan\n' "$repo" >&2
         false
     fi
+elif [[ -f /etc/ly/config.lua && ! -L /etc/ly/config.lua ]]; then
+    # Newer Ly versions use Lua configuration. Do not execute or modify it,
+    # or assume an INI-only custom session directory is active.
+    printf 'Ly Lua configuration detected; leaving it untouched.\n'
+    printf 'Umbriel has a package-owned session entry; verify Ly lists it after reboot.\n'
 else
-    printf 'Ly is not configured; use the Umbriel TTY command instead.\n'
+    printf 'Ly configuration not found; use the Umbriel TTY command instead.\n'
 fi
 printf 'Umbriel managed files staged; Ly visibility is not yet verified.\n'
 printf 'Ly reads session entries when it starts. A reboot may be necessary\n'
