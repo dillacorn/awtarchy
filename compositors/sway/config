@@ -1,50 +1,24 @@
+#  ▄▄▄      ██     █ ▄▄▄█████ ▄▄▄      ██▀███  ▄████▄  ██  ██ ██   ██
+#  ████▄     █  █  █ █  ██  █ ████▄    ██   ██ ██▀ ▀█  ██  ██  ██  ██
+#  ██  ▀█▄  ██  █  ██   ██    ██  ▀█▄  ██  ▄█  ██    ▄ ██▀▀██   ██ ██
+#  ██▄▄▄▄██ ██  █  ██   ██    ██▄▄▄▄██ ██▀▀█▄  ██▄ ▄██ ██  ██    ▐██
+# ███    ██  ███████    ██    ██    ██ ██   ██  ████▀  ██  ██    ██
+#              ███                                              ██
+#                                                               ██
+
 # Awtarchy Sway dual-compositor trial. Does not touch Hyprland.
 # Generated from audited Awtarchy Hyprland defaults; not a drop-in parity claim.
 # In particular, shaders/digital vibrance and Screen Share Guard have no port.
-# ===== Variables / session =====
-set $alt Mod1
-set $super Mod4
-set $trial $HOME/.config/sway/awtarchy-trial
+# github.com/dillacorn/awtarchy/tree/main/compositors/sway
 
-# ===== Appearance / gaps / borders =====
-# Core look/feel: Hyprland gaps_in=6, gaps_out=9, border_size=1, rounding=0.
-default_border pixel 1
-default_floating_border pixel 1
-gaps inner 6
-gaps outer 9
-smart_gaps off
-hide_edge_borders none
-font pango:monospace 10
+# ───────────────────────────────────────────────────────────────────────────────
+# MONITORS
+# ───────────────────────────────────────────────────────────────────────────────
 
-# ===== Input / pointer / touchpad =====
-# Cursor: explicit XCursor theme instead of the unverified Jay rendering path.
-seat seat0 xcursor_theme Bibata-Modern-Ice 24
-seat seat0 hide_cursor 0
-# Match the Hyprland input profile: raw/flat mouse input at zero gain.
-# Maccel, when installed, remains the only intended pointer acceleration.
-input type:pointer {
-    accel_profile flat
-    pointer_accel 0
-}
-# Match Hyprland's touchpad preferences separately; do not accidentally
-# inherit mouse-only settings from the touchpad.
-input type:touchpad {
-    natural_scroll enabled
-    dwt enabled
-    click_method clickfinger
-    scroll_factor 0.5
-}
-floating_modifier Mod1 normal
-focus_follows_mouse yes
-focus_on_window_activation smart
-mouse_warping output
-workspace_auto_back_and_forth no
-xwayland enable
+# List connected outputs: swaymsg -t get_outputs
+# Use Super+Ctrl+M (nwg-displays) for Sway display configuration.
+# The import is one-time; saved Sway output/workspace files take precedence.
 
-# Do not define a swaybar. The Awtarchy Quickshell bar owns all panels.
-# A failed Quickshell start must never enable a second desktop bar.
-
-# ===== Displays / Sway output state =====
 # AWTARCHY-SWAY-OUTPUTS-BEGIN
 # Imported from active Hyprland by import-hypr-monitors.py, one time only.
 # AWTARCHY-SWAY-OUTPUTS-END
@@ -69,7 +43,28 @@ output * allow_tearing yes
 output * max_render_time off
 # output DP-1 adaptive_sync on
 
-# ===== Session startup =====
+# ───────────────────────────────────────────────────────────────────────────────
+# ENV
+# ───────────────────────────────────────────────────────────────────────────────
+
+# XDG, Wayland, GTK and Qt environment variables belong in the Sway session
+# (awtarchy-trial/session.sh), not in Hyprland hl.env commands.
+
+# ───────────────────────────────────────────────────────────────────────────────
+# PERMISSIONS
+# ───────────────────────────────────────────────────────────────────────────────
+
+# Native Sway security and XDG desktop portals manage permissions.
+# Hyprland hl.permission commands have no direct Sway-config equivalent.
+# Screen sharing and capture policy lives in Sway's session/portal setup.
+
+# ───────────────────────────────────────────────────────────────────────────────
+# AUTOSTART
+# ───────────────────────────────────────────────────────────────────────────────
+
+# Native Sway runtime path; defined before startup commands use it.
+set $trial $HOME/.config/sway/awtarchy-trial
+
 # Spawn the separate Sway shell once; never invoke Hyprland autostart.
 exec bash $trial/session.sh
 # Reapply the selected border palette after every Sway config reload.
@@ -78,13 +73,177 @@ exec_always bash $trial/mode-state.sh sync
 # One validated swayidle per Sway socket; no session logout/restart required.
 exec_always python3 $trial/idle-manager.py start
 
-# ===== Quickshell controls =====
+# ───────────────────────────────────────────────────────────────────────────────
+# LOOK & FEEL
+# ───────────────────────────────────────────────────────────────────────────────
+
+# Core look/feel: Hyprland gaps_in=6, gaps_out=9, border_size=1, rounding=0.
+default_border pixel 1
+default_floating_border pixel 1
+gaps inner 6
+gaps outer 9
+smart_gaps off
+hide_edge_borders none
+font pango:monospace 10
+
+# Quickshell owns the bar, flyouts and desktop surfaces; no swaybar.
+
+# ───────────────────────────────────────────────────────────────────────────────
+# INPUT
+# ───────────────────────────────────────────────────────────────────────────────
+
+# Cursor: explicit XCursor theme instead of the unverified Jay rendering path.
+seat seat0 xcursor_theme Bibata-Modern-Ice 24
+seat seat0 hide_cursor 0
+# Match the Hyprland input profile: raw/flat mouse input at zero gain.
+# Maccel, when installed, remains the only intended pointer acceleration.
+input type:pointer {
+    accel_profile flat
+    pointer_accel 0
+}
+# Match Hyprland's touchpad preferences separately; do not accidentally
+# inherit mouse-only settings from the touchpad.
+input type:touchpad {
+    natural_scroll enabled
+    dwt enabled
+    click_method clickfinger
+    scroll_factor 0.5
+}
+focus_follows_mouse yes
+focus_on_window_activation smart
+mouse_warping output
+workspace_auto_back_and_forth no
+xwayland enable
+
+# Do not define a swaybar. The Awtarchy Quickshell bar owns all panels.
+# A failed Quickshell start must never enable a second desktop bar.
+
+# ───────────────────────────────────────────────────────────────────────────────
+# PER-MOUSE OVERRIDES
+# ───────────────────────────────────────────────────────────────────────────────
+
+# The type:pointer input rules above apply to all mice.
+# For a specific device, obtain its real identifier using swaymsg -t get_inputs
+# and add a native input <device-identifier> { ... } block.
+# maccel is separate from scroll-wheel behavior.
+
+# ───────────────────────────────────────────────────────────────────────────────
+# GAME PROFILES / MACCEL
+# ───────────────────────────────────────────────────────────────────────────────
+
+# ──────────────────────────────────────────────────────────────
+# Game profiles @ 400 DPI w/ maccel
+# ──────────────────────────────────────────────────────────────
+
+# CS2 (Tactical - no accel)
+# Sens:                  1.62
+# eDPI:                  648
+# Style:                 Tac shooters where 180-degree flicks / rotations are not a priority.
+# maccel:                No Accel, SENS_MULT 0.40
+
+# The Finals (Arena - with accel)
+# Hardware DPI:          1600
+# Base sens:             35             -- eDPI: ~636
+# Fast sens:             47             -- eDPI: ~855
+# Accel ratio:           47/35 = 1.34   -- fast/base = OutputCap
+
+# maccel dillacorns setup:
+#   - Mode:              Linear
+#   - SENS_MULT:         0.40
+#   - Y/X Ratio:         1.18
+#   - INPUT_DPI:         1600
+#   - Angle Rotation:    -0.8
+#   - Accel:             1000
+#   - Offset:            15
+#   - OutputCap:         1.34
+
+# Stretched resolution Y/X ratio:
+#   Use this when playing a non-16:9 resolution stretched to a 16:9 display.
+#
+#   maccel uses Y/X Ratio.
+#   This multiplies vertical sensitivity relative to horizontal sensitivity.
+#
+#   Simple formula:
+#     Y/X Ratio = display width / stretched resolution width
+#
+#   Common default guide values:
+#   - 16:9 native:       1.00     -- 1920x1080
+#   - 16:10 stretched:   1.11     -- 1728x1080 stretched to 1920x1080
+#   - 4:3 stretched:     1.33     -- 1440x1080 stretched to 1920x1080
+#
+#   dillacorn's preferred 1.18 baseline:
+#   - 16:9 native:       1.18     -- 1920x1080
+#   - 16:10 stretched:   1.31     -- 1728x1080 stretched to 1920x1080
+#   - 4:3 stretched:     1.57     -- 1440x1080 stretched to 1920x1080
+#
+#   4:3 stretched example:
+#     1920 / 1440 = 1.33
+#
+#   16:10 stretched example:
+#     1920 / 1728 = 1.11
+#
+#   This compensates for horizontal stretching so mouse movement feels closer
+#   to native 16:9.
+
+# Angle Rotation:
+#   Sensor rotation matters. Even a small tilted sensor or natural grip angle
+#   can add unwanted Y movement during horizontal flicks.
+#
+#   Test:
+#   - Open paint, Krita, GIMP, Xournal++, or any drawing app.
+#   - Use the pencil/brush tool.
+#   - Flick the mouse left/right in straight horizontal lines.
+#   - Adjust Angle Rotation until the drawn flick lines are close to horizontal.
+#   - Goal: near-zero Y lift/drop at both ends of the flick.
+
+# ──────────────────────────────────────────────────────────────
+# maccel setup guide
+# https://github.com/Gnarus-G/maccel
+#
+# How to calculate your OutputCap: (value varies between all games)
+# 1. Play without accel - find your comfortable "fast" sens (e.g., 47)
+# 2. Find the "slow" sens you want for precision (e.g., 35)
+# 3. Calculate: OutputCap = fast_sens / slow_sens
+#
+# Example:
+#   47 / 35 = 1.34
+#
+# Result:
+#   Fast flicks    = 47 sens
+#   Slow movements = 35 sens
+#
+# Game example:
+#   The Finals
+#
+# ──────────────────────────────────────────────────────────────
+
+# ───────────────────────────────────────────────────────────────────────────────
+# GESTURES
+# ───────────────────────────────────────────────────────────────────────────────
+
+# Hyprland hl.gesture directives are not native Sway commands.
+# Add only gestures supported by the installed Sway version; no unverified
+# automatic translation or synthetic workspace gestures are configured here.
+
+# ───────────────────────────────────────────────────────────────────────────────
+# MODIFIERS
+# ───────────────────────────────────────────────────────────────────────────────
+
+set $alt Mod1
+set $super Mod4
+floating_modifier Mod1 normal
+
+# Alt handles window dragging; Alt and Super shortcuts are listed below.
+
+# ───────────────────────────────────────────────────────────────────────────────
+# LAUNCHERS / COMMANDS
+# ───────────────────────────────────────────────────────────────────────────────
+
 # Bar controls use the same state owner as the Quickshell UI.
 bindsym Mod4+Mod1+b exec qs -c awtarchy-sway ipc call control rotateBarFocused
 bindsym Mod4+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
 bindsym Mod4+Mod1+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
 
-# ===== Application shortcuts =====
 # App shortcuts (match the existing Hyprland combinations).
 bindsym Mod1+p exec bash $trial/ipc.sh launcher toggle
 bindsym Mod4+d exec bash $trial/ipc.sh launcher toggle
@@ -131,13 +290,16 @@ bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle
 bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
 bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
 
-# ===== Mode shortcuts =====
+# ───────────────────────────────────────────────────────────────────────────────
+# DEFAULT MODE (ALT modifier; SUPER app/meta)
+# ───────────────────────────────────────────────────────────────────────────────
+
 # Native Sway modes (Super+Alt+N/M/V).
 bindsym --inhibited Mod4+Mod1+n exec bash $trial/mode-control.sh toggle noalt
 bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse
 bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
 
-# ===== Window management =====
+# Window controls
 # Cycle actual application toplevels in the focused workspace, across
 # Sway's separate tiling and floating container trees.
 bindsym Mod1+Tab exec python3 $trial/focus-cycle.py next
@@ -163,7 +325,7 @@ bindsym Mod4+x scratchpad show
 bindsym Mod4+Control+x move scratchpad
 bindsym Mod4+y sticky toggle
 
-# ===== Focus / move navigation =====
+# Directional focus and movement
 # Focus and directional movement. ALT/SUPER are both valid in default mode.
 bindsym Mod1+Left focus left
 bindsym Mod1+h focus left
@@ -206,7 +368,7 @@ bindsym Mod4+Shift+Right move right
 bindsym Mod4+Shift+l move right
 bindsym Mod4+Control+Shift+Right move workspace to output right
 
-# ===== Window resizing =====
+# Window resizing
 # Hyprland-compatible manual resizing, including directional and quick resize.
 bindsym Mod1+y resize shrink width 30 px
 bindsym Mod1+o resize grow width 30 px
@@ -229,7 +391,7 @@ bindsym Mod4+Control+k resize shrink height 30 px
 bindsym Mod1+Control+j resize grow height 30 px
 bindsym Mod4+Control+j resize grow height 30 px
 
-# ===== Numbered workspaces =====
+# Numbered workspaces
 # Global numbered workspaces, independent of output/tag.
 bindsym Mod1+1 workspace number 1
 bindsym Mod1+Shift+1 move container to workspace number 1
@@ -282,7 +444,7 @@ bindsym Mod1+Control+Shift+bracketright move workspace to output right
 bindsym Mod4+Control+Shift+bracketleft move workspace to output left
 bindsym Mod4+Control+Shift+bracketright move workspace to output right
 
-# ===== Audio / keyboard =====
+# Audio / keyboard
 # Keyboard layouts, microphone and audio.
 bindsym Mod4+m exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
 bindsym XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
@@ -295,7 +457,7 @@ bindsym XF86AudioPlay exec playerctl play-pause
 bindsym XF86AudioNext exec playerctl next
 bindsym XF86AudioPrev exec playerctl previous
 
-# ===== Screen capture =====
+# Screen capture
 # Capturing remains available; capture hiding is NOT implemented.
 # Exact existing screenshot keys; window-only capture awaits a safe dedicated
 # implementation and therefore is not mapped to a misleading full display.
@@ -305,104 +467,10 @@ bindsym Mod4+Shift+x exec bash $trial/capture.sh area
 bindsym Mod4+Shift+s exec bash $trial/capture.sh window
 bindsym Print exec bash $trial/capture.sh output
 
-# ===== Sway window rules =====
-# Mirror Hyprland's explicitly floating utilities. Native Wayland applications
-# expose app_id; XWayland windows expose WM_CLASS instead. Match both without
-# enabling floating for unrelated windows (especially fullscreen games).
-# Sizes use the same per-output percentages as Hyprland.
-for_window [app_id="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
-for_window [class="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
-for_window [app_id="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center
-for_window [class="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center
-for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center
-for_window [class="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center
-for_window [app_id="^smtty$"] floating enable, resize set 50 ppt 65 ppt, move position center
-for_window [class="^smtty$"] floating enable, resize set 50 ppt 65 ppt, move position center
-for_window [app_id="^smtty-O$"] floating enable, resize set 50 ppt 65 ppt, move position center
-for_window [class="^smtty-O$"] floating enable, resize set 50 ppt 65 ppt, move position center
-for_window [app_id="^wallpicker$"] floating enable, resize set 85 ppt 90 ppt, move position center
-for_window [class="^wallpicker$"] floating enable, resize set 85 ppt 90 ppt, move position center
-for_window [app_id="^awtarchy-qalc$"] floating enable, resize set 347 px 510 px, move position center
-for_window [class="^awtarchy-qalc$"] floating enable, resize set 347 px 510 px, move position center
-for_window [app_id="^awtarchy-default-apps$"] floating enable, resize set 540 px 460 px, move position center
-for_window [class="^awtarchy-default-apps$"] floating enable, resize set 540 px 460 px, move position center
-for_window [app_id="^Wiremix$"] floating enable, resize set 65 ppt 70 ppt, move position center
-for_window [class="^Wiremix$"] floating enable, resize set 65 ppt 70 ppt, move position center
-for_window [app_id="^org[.]pulseaudio[.]pavucontrol$"] floating enable, resize set 55 ppt 70 ppt, move position center
-for_window [class="^org[.]pulseaudio[.]pavucontrol$"] floating enable, resize set 55 ppt 70 ppt, move position center
-for_window [app_id="^Pulsemixer$"] floating enable, resize set 55 ppt 70 ppt, move position center
-for_window [class="^Pulsemixer$"] floating enable, resize set 55 ppt 70 ppt, move position center
-for_window [app_id="^hypr_quicksettings$"] floating enable, resize set 70 ppt 50 ppt, move position center
-for_window [class="^hypr_quicksettings$"] floating enable, resize set 70 ppt 50 ppt, move position center
-for_window [app_id="^awtarchy-tips-tui$"] floating enable, resize set 50 ppt 50 ppt, move position center
-for_window [class="^awtarchy-tips-tui$"] floating enable, resize set 50 ppt 50 ppt, move position center
-for_window [app_id="^hyprbars$"] floating enable, resize set 30 ppt 10 ppt, move position center
-for_window [class="^hyprbars$"] floating enable, resize set 30 ppt 10 ppt, move position center
+# ───────────────────────────────────────────────────────────────────────────────
+# noalt SUBMAP
+# ───────────────────────────────────────────────────────────────────────────────
 
-# ProtonUp-Qt: Qt's desktop file ID is net.davidotek.pupgui2. Float every
-# toplevel with this identity, including child dialogs/tool windows; assign
-# the 45% main-window dimensions ONLY to the application's actual main title.
-# Sizing all matching windows would enlarge its dialogs to main-window size.
-for_window [app_id="^(net[.]davidotek[.]pupgui2|pupgui2|ProtonUp-Qt)$"] floating enable
-for_window [class="^(net[.]davidotek[.]pupgui2|pupgui2|ProtonUp-Qt)$"] floating enable
-for_window [title="^ProtonUp-Qt( - Wine/Proton Installer)?$"] floating enable, resize set 45 ppt 45 ppt, move position center
-
-# XWayland dialogs may use a distinct WM_CLASS from their parent. Float the
-# standard dialog roles/types rather than relying on an application's title.
-# Native Wayland xdg_popups are already managed as child surfaces by Sway.
-for_window [window_type="dialog"] floating enable
-for_window [window_role="^(dialog|pop-up|task_dialog)$"] floating enable
-
-# Quickshell FloatingWindow surfaces are regular xdg_toplevels in Sway.
-# Title rules can apply after the first tile. Float known Quickshell app IDs
-# before their titles arrive, then apply precise per-title geometry below.
-# Awtarchy's PanelWindow bars / theme overlays use layer shell, not xdg-toplevel.
-# The exact app ID still needs confirmation from a live Sway get_tree.
-for_window [app_id="(?i)^(quickshell|awtarchy-sway|awtarchy-sway-quickshell)$"] floating enable, border none
-for_window [title="^Awtarchy Application Search$"] floating enable, border pixel 1, resize set 420 px 582 px, move position center
-for_window [title="^Awtarchy Clipboard History$"] floating enable, border pixel 1, resize set 880 px 760 px, move position center
-for_window [title="^Awtarchy Notification Center$"] floating enable, border pixel 1, resize set 520 px 760 px, move position center
-for_window [title="^Awtarchy Quick Settings$"] floating enable, border pixel 1, resize set 860 px 850 px, move position center
-for_window [title="^Awtarchy Network$"] floating enable, border pixel 1, resize set 520 px 600 px, move position center
-for_window [title="^Awtarchy Bluetooth$"] floating enable, border pixel 1, resize set 500 px 600 px, move position center
-for_window [title="^Awtarchy Battery$"] floating enable, border pixel 1, resize set 560 px 560 px, move position center
-# Picture-in-picture and dialogs match Awtarchy's existing window rules.
-for_window [title="(?i)Picture[- ]?in[- ]?Picture.*"] floating enable, sticky enable, resize set 25 ppt 25 ppt, move position center
-for_window [title="^(Open File|Select a File|Choose wallpaper|Open Folder|Save As|Library|File Upload).*"] floating enable, move position center
-
-# Desktop tasks: same workspace numbers as the Hyprland config.
-assign [app_id="^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"] workspace number 1
-assign [class="(?i)^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|.*[.]exe)$"] workspace number 1
-for_window [app_id="^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope)$"] fullscreen enable, inhibit_idle fullscreen
-for_window [class="(?i)^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|.*[.]exe)$"] fullscreen enable, inhibit_idle fullscreen
-assign [app_id="^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"] workspace number 2
-assign [class="(?i)^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"] workspace number 2
-assign [app_id="^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
-assign [class="(?i)^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
-assign [app_id="^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"] workspace number 4
-assign [class="(?i)^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"] workspace number 4
-assign [app_id="^(Spotify|com[.]spotify[.]Client)$"] workspace number 5
-assign [class="(?i)^(Spotify|com[.]spotify[.]Client)$"] workspace number 5
-assign [app_id="^(org[.]telegram[.]desktop|Telegram|Messages)$"] workspace number 6
-assign [class="(?i)^(org[.]telegram[.]desktop|Telegram|Messages)$"] workspace number 6
-assign [app_id="^(Vncviewer|rustdesk)$"] workspace number 7
-assign [class="(?i)^(Vncviewer|rustdesk)$"] workspace number 7
-assign [app_id="^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"] workspace number 8
-assign [class="(?i)^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"] workspace number 8
-assign [app_id="^(kdenlive|org[.]kde[.]kdenlive|org[.]shotcut[.]Shotcut|krita|org[.]kde[.]krita)$"] workspace number 9
-assign [class="(?i)^(kdenlive|org[.]kde[.]kdenlive|org[.]shotcut[.]Shotcut|krita|org[.]kde[.]krita)$"] workspace number 9
-assign [app_id="^(obs|com[.]obsproject[.]Studio|gpu-screen-recorder|gpu-screen-recorder-gtk|gpu-screen-recorder-ui|gsr-ui|com[.]dec05eba[.]gpu_screen_recorder)$"] workspace number 10
-assign [class="(?i)^(obs|com[.]obsproject[.]Studio|gpu-screen-recorder|gpu-screen-recorder-gtk|gpu-screen-recorder-ui|gsr-ui|com[.]dec05eba[.]gpu_screen_recorder)$"] workspace number 10
-
-# Fullscreen gaming: opt into immediate flips for recognized native/Proton
-# game windows; Sway still requires fullscreen and output permission above.
-# Unknown games can request tearing through tearing-control-v1 themselves.
-for_window [app_id="^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"] allow_tearing yes
-for_window [class="(?i)^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|.*[.]exe)$"] allow_tearing yes
-for_window [app_id="^(gamescope|steam_app_.*)$"] inhibit_idle fullscreen
-
-
-# ===== Native submaps =====
 # Native Sway modes deliberately do not modify the Hyprland configuration.
 # Keep toggles accessible in every mode, even behind a keyboard inhibitor.
 mode "noalt" {
@@ -536,6 +604,10 @@ mode "noalt" {
     bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
 }
 
+# ───────────────────────────────────────────────────────────────────────────────
+# MOUSE SUBMAP
+# ───────────────────────────────────────────────────────────────────────────────
+
 # Stock Sway cannot dynamically change floating_modifier per input mode.
 # Unmodified mouse clicks must remain functional; Alt+drag/resize persists.
 mode "mouse" {
@@ -543,6 +615,10 @@ mode "mouse" {
     bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse
     bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
 }
+
+# ───────────────────────────────────────────────────────────────────────────────
+# VIRTUAL MACHINE SUBMAP
+# ───────────────────────────────────────────────────────────────────────────────
 
 # Pass normal Super and Alt shortcuts into VM software; keep host escapes.
 mode "vm" {
@@ -583,6 +659,109 @@ mode "vm" {
     bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
 }
 
+# ───────────────────────────────────────────────────────────────────────────────
+# SESSION CONTROL
+# ───────────────────────────────────────────────────────────────────────────────
+
 # No swaylock shortcut: the secure Awtarchy Quickshell session lock is
 # the only supported lock surface; failure to lock must fail closed.
 bindsym Mod4+Control+Alt+Shift+q exec swaymsg exit
+
+# ───────────────────────────────────────────────────────────────────────────────
+# RULES
+# ───────────────────────────────────────────────────────────────────────────────
+
+# Mirror Hyprland's explicitly floating utilities. Native Wayland applications
+# expose app_id; XWayland windows expose WM_CLASS instead. Match both without
+# enabling floating for unrelated windows (especially fullscreen games).
+# Sizes use the same per-output percentages as Hyprland.
+for_window [app_id="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
+for_window [class="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
+for_window [app_id="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center
+for_window [class="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center
+for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center
+for_window [class="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center
+for_window [app_id="^smtty$"] floating enable, resize set 50 ppt 65 ppt, move position center
+for_window [class="^smtty$"] floating enable, resize set 50 ppt 65 ppt, move position center
+for_window [app_id="^smtty-O$"] floating enable, resize set 50 ppt 65 ppt, move position center
+for_window [class="^smtty-O$"] floating enable, resize set 50 ppt 65 ppt, move position center
+for_window [app_id="^wallpicker$"] floating enable, resize set 85 ppt 90 ppt, move position center
+for_window [class="^wallpicker$"] floating enable, resize set 85 ppt 90 ppt, move position center
+for_window [app_id="^awtarchy-qalc$"] floating enable, resize set 347 px 510 px, move position center
+for_window [class="^awtarchy-qalc$"] floating enable, resize set 347 px 510 px, move position center
+for_window [app_id="^awtarchy-default-apps$"] floating enable, resize set 540 px 460 px, move position center
+for_window [class="^awtarchy-default-apps$"] floating enable, resize set 540 px 460 px, move position center
+for_window [app_id="^Wiremix$"] floating enable, resize set 65 ppt 70 ppt, move position center
+for_window [class="^Wiremix$"] floating enable, resize set 65 ppt 70 ppt, move position center
+for_window [app_id="^org[.]pulseaudio[.]pavucontrol$"] floating enable, resize set 55 ppt 70 ppt, move position center
+for_window [class="^org[.]pulseaudio[.]pavucontrol$"] floating enable, resize set 55 ppt 70 ppt, move position center
+for_window [app_id="^Pulsemixer$"] floating enable, resize set 55 ppt 70 ppt, move position center
+for_window [class="^Pulsemixer$"] floating enable, resize set 55 ppt 70 ppt, move position center
+for_window [app_id="^hypr_quicksettings$"] floating enable, resize set 70 ppt 50 ppt, move position center
+for_window [class="^hypr_quicksettings$"] floating enable, resize set 70 ppt 50 ppt, move position center
+for_window [app_id="^awtarchy-tips-tui$"] floating enable, resize set 50 ppt 50 ppt, move position center
+for_window [class="^awtarchy-tips-tui$"] floating enable, resize set 50 ppt 50 ppt, move position center
+for_window [app_id="^hyprbars$"] floating enable, resize set 30 ppt 10 ppt, move position center
+for_window [class="^hyprbars$"] floating enable, resize set 30 ppt 10 ppt, move position center
+
+# ProtonUp-Qt: Qt's desktop file ID is net.davidotek.pupgui2. Float every
+# toplevel with this identity, including child dialogs/tool windows; assign
+# the 45% main-window dimensions ONLY to the application's actual main title.
+# Sizing all matching windows would enlarge its dialogs to main-window size.
+for_window [app_id="^(net[.]davidotek[.]pupgui2|pupgui2|ProtonUp-Qt)$"] floating enable
+for_window [class="^(net[.]davidotek[.]pupgui2|pupgui2|ProtonUp-Qt)$"] floating enable
+for_window [title="^ProtonUp-Qt( - Wine/Proton Installer)?$"] floating enable, resize set 45 ppt 45 ppt, move position center
+
+# XWayland dialogs may use a distinct WM_CLASS from their parent. Float the
+# standard dialog roles/types rather than relying on an application's title.
+# Native Wayland xdg_popups are already managed as child surfaces by Sway.
+for_window [window_type="dialog"] floating enable
+for_window [window_role="^(dialog|pop-up|task_dialog)$"] floating enable
+
+# Quickshell FloatingWindow surfaces are regular xdg_toplevels in Sway.
+# Title rules can apply after the first tile. Float known Quickshell app IDs
+# before their titles arrive, then apply precise per-title geometry below.
+# Awtarchy's PanelWindow bars / theme overlays use layer shell, not xdg-toplevel.
+# The exact app ID still needs confirmation from a live Sway get_tree.
+for_window [app_id="(?i)^(quickshell|awtarchy-sway|awtarchy-sway-quickshell)$"] floating enable, border none
+for_window [title="^Awtarchy Application Search$"] floating enable, border pixel 1, resize set 420 px 582 px, move position center
+for_window [title="^Awtarchy Clipboard History$"] floating enable, border pixel 1, resize set 880 px 760 px, move position center
+for_window [title="^Awtarchy Notification Center$"] floating enable, border pixel 1, resize set 520 px 760 px, move position center
+for_window [title="^Awtarchy Quick Settings$"] floating enable, border pixel 1, resize set 860 px 850 px, move position center
+for_window [title="^Awtarchy Network$"] floating enable, border pixel 1, resize set 520 px 600 px, move position center
+for_window [title="^Awtarchy Bluetooth$"] floating enable, border pixel 1, resize set 500 px 600 px, move position center
+for_window [title="^Awtarchy Battery$"] floating enable, border pixel 1, resize set 560 px 560 px, move position center
+# Picture-in-picture and dialogs match Awtarchy's existing window rules.
+for_window [title="(?i)Picture[- ]?in[- ]?Picture.*"] floating enable, sticky enable, resize set 25 ppt 25 ppt, move position center
+for_window [title="^(Open File|Select a File|Choose wallpaper|Open Folder|Save As|Library|File Upload).*"] floating enable, move position center
+
+# Desktop tasks: same workspace numbers as the Hyprland config.
+assign [app_id="^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"] workspace number 1
+assign [class="(?i)^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|.*[.]exe)$"] workspace number 1
+for_window [app_id="^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope)$"] fullscreen enable, inhibit_idle fullscreen
+for_window [class="(?i)^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|.*[.]exe)$"] fullscreen enable, inhibit_idle fullscreen
+assign [app_id="^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"] workspace number 2
+assign [class="(?i)^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"] workspace number 2
+assign [app_id="^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
+assign [class="(?i)^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
+assign [app_id="^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"] workspace number 4
+assign [class="(?i)^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"] workspace number 4
+assign [app_id="^(Spotify|com[.]spotify[.]Client)$"] workspace number 5
+assign [class="(?i)^(Spotify|com[.]spotify[.]Client)$"] workspace number 5
+assign [app_id="^(org[.]telegram[.]desktop|Telegram|Messages)$"] workspace number 6
+assign [class="(?i)^(org[.]telegram[.]desktop|Telegram|Messages)$"] workspace number 6
+assign [app_id="^(Vncviewer|rustdesk)$"] workspace number 7
+assign [class="(?i)^(Vncviewer|rustdesk)$"] workspace number 7
+assign [app_id="^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"] workspace number 8
+assign [class="(?i)^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"] workspace number 8
+assign [app_id="^(kdenlive|org[.]kde[.]kdenlive|org[.]shotcut[.]Shotcut|krita|org[.]kde[.]krita)$"] workspace number 9
+assign [class="(?i)^(kdenlive|org[.]kde[.]kdenlive|org[.]shotcut[.]Shotcut|krita|org[.]kde[.]krita)$"] workspace number 9
+assign [app_id="^(obs|com[.]obsproject[.]Studio|gpu-screen-recorder|gpu-screen-recorder-gtk|gpu-screen-recorder-ui|gsr-ui|com[.]dec05eba[.]gpu_screen_recorder)$"] workspace number 10
+assign [class="(?i)^(obs|com[.]obsproject[.]Studio|gpu-screen-recorder|gpu-screen-recorder-gtk|gpu-screen-recorder-ui|gsr-ui|com[.]dec05eba[.]gpu_screen_recorder)$"] workspace number 10
+
+# Fullscreen gaming: opt into immediate flips for recognized native/Proton
+# game windows; Sway still requires fullscreen and output permission above.
+# Unknown games can request tearing through tearing-control-v1 themselves.
+for_window [app_id="^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"] allow_tearing yes
+for_window [class="(?i)^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|.*[.]exe)$"] allow_tearing yes
+for_window [app_id="^(gamescope|steam_app_.*)$"] inhibit_idle fullscreen
