@@ -321,6 +321,27 @@ def normalize_key(raw: str, sway: bool = False) -> str | None:
     return "+".join(modifiers + [key])
 
 
+def keybind_identity(chord: str) -> tuple[str, tuple[str, ...], str]:
+    """Match Umbriel's parsed keybind identity, not its TOML spelling.
+
+    Umbriel lowercases keysyms, canonicalizes modifier names, and treats
+    modifier order as irrelevant. Sway/Hyprland imports normalize single
+    letters to uppercase; stock Umbriel binds may spell those lowercase.
+    A simple string-key lookup therefore misses duplicate effective chords.
+    """
+    submap = ""
+    if chord.startswith("submap["):
+        prefix, separator, rest = chord.partition("],")
+        if not separator:
+            raise ValueError("Invalid Umbriel submap binding " + chord)
+        submap, chord = prefix[len("submap["):], rest
+    tokens = chord.split("+")
+    aliases = {"control": "ctrl", "logo": "super", "win": "super"}
+    modifiers = tuple(sorted(aliases.get(token.casefold(), token.casefold())
+                             for token in tokens[:-1]))
+    return submap, modifiers, tokens[-1].casefold()
+
+
 def hypr_bindings(home: Path) -> dict[str, str]:
     text = safe_read(home / ".config/hypr/hyprland.lua")
     if not text:
@@ -578,9 +599,9 @@ def migrate(home: Path, source: str = "auto",
     # source bindings at chords already owned by native Umbriel handlers:
     # otherwise a generic 'foot btop' shadows the floating toggle helper.
     defaults = tomllib.loads(Path(__file__).with_name("config.toml").read_text(encoding="utf-8"))
-    reserved = set(defaults["keybinds"])
+    reserved = {keybind_identity(chord) for chord in defaults["keybinds"]}
     bindings = {chord: action for chord, action in bindings.items()
-                if chord not in reserved}
+                if keybind_identity(chord) not in reserved}
     if bindings:
         lines.append("[keybinds]")
         for chord, command in sorted(bindings.items()):
