@@ -7,6 +7,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Function | Sway | Umbriel |
 | --- | --- | --- |
 | Optional session/install | Adapted | Adapted; experimental; preserve-first setup repair is available for installed packages |
+| Display scale (Quick Settings) | No native scale control in the Sway overlay; use output manager | Umbriel-only native status and persistent per-output scale override; staged separately from generated monitor profile; runtime verify |
 | Default/noalt/mouse/vm shortcuts | Native modes, adapted | Native submaps, adapted |
 | Alt/Super+Ctrl window resize (arrows/hjkl) | Native 30px width/height shrink-grows in default/noalt modes; runtime verify | Dwindle uses live IPC to move an adjacent divider in the physical arrow direction from either side; floats and other layouts retain ±3% primary/secondary extent; runtime verify |
 | btop, Wiremix and wdisplays floating/toggle | Sway IPC; runtime verify | Umbriel IPC; fixed imported-chord collision; runtime verify |
