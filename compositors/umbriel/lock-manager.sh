@@ -15,6 +15,8 @@ LOG_DIR="${CACHE_HOME}/awtarchy"
 LOG_FILE="${AWTARCHY_LOCK_LOG:-${LOG_DIR}/lockscreen.log}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CAPTURE_HELPER="${SCRIPT_DIR}/lock-capture.sh"
+# Tell the shared WlSessionLock QML which private compositor capture to clean up.
+export AWTARCHY_LOCK_CAPTURE_HELPER="$CAPTURE_HELPER"
 
 usage() {
     cat <<'EOF'
