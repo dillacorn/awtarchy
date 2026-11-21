@@ -266,6 +266,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         capture_output=False, check=True, timeout=90)
     assert (rendered / "shell.qml").is_file()
     assert (rendered / "UmbrielBridge.qml").is_file()
+    scale_qml = (rendered / "DisplayScaleSettings.qml").read_text()
+    assert "/umbriel/awtarchy/display-scale.py" in scale_qml
+    assert "/hypr/scripts/quickshell_display_scale.sh" not in scale_qml
+    assert scale_qml.count('["python3", root.displayScaleScript,') == 2
     assert "native portal" in (rendered / "ScreenSharePicker.qml").read_text()
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
     assert (rendered / "UmbrielFlyoutWindow.qml").is_file()
