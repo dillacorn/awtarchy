@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-diagnostic-tty-") as temp:
     bin_dir = test_home / "bin"
     bin_dir.mkdir()
     umbrella = bin_dir / "umbriel"
-    umbrella.write_text("#!/bin/sh\\nprintf 'fake Umbriel IPC\\\\n'\\n")
+    umbrella.write_text("#!/bin/sh\nprintf 'fake Umbriel IPC\\n'\n")
     umbrella.chmod(0o755)
     env = dict(os.environ, HOME=str(test_home),
                PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
@@ -237,13 +237,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-package-status-") as temp:
     fakebin = root_status / "bin"
     fakebin.mkdir()
     fake_id = fakebin / "id"
-    fake_id.write_text("#!/bin/sh\\nprintf '1000\\\\n'\\n")
+    fake_id.write_text("#!/bin/sh\nprintf '1000\\n'\n")
     fake_id.chmod(0o755)
     fake_pacman = fakebin / "pacman"
     fake_pacman.write_text(
-        "#!/bin/sh\\n"
-        'if [ "$1" = "-Qq" ] && [ "$2" = "umbriel" ]; then return 0; fi\\n'
-        "return 1\\n")
+        "#!/bin/sh\n"
+        'if [ "$1" = "-Qq" ] && [ "$2" = "umbriel" ]; then exit 0; fi\n'
+        "exit 1\n")
     fake_pacman.chmod(0o755)
     status_env = dict(os.environ, HOME=str(root_status),
                       PATH=str(fakebin) + os.pathsep + os.environ["PATH"])
