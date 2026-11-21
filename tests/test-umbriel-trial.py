@@ -281,6 +281,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        assert (home / ".config/umbriel/awtarchy/diagnose-session.sh").read_bytes() == (
+            TRIAL / "diagnose-session.sh").read_bytes()
         awtwall_launcher = home / ".config/umbriel/awtarchy/awtwall.sh"
         assert awtwall_launcher.is_file()
         assert "/usr/bin/awtwall" in awtwall_launcher.read_text()
