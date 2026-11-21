@@ -185,31 +185,6 @@ if [[ "$operation" == install-sway ]]; then
     fi
   done
   bash "$repo/compositors/sway/setup.sh" --install
-  if [[ "${XDG_CURRENT_DESKTOP:-}" == Hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    config="$HOME/.config/sway/awtarchy-trial/config"
-    if python3 - "$config" <<'PY'
-from pathlib import Path
-import sys
-body = Path(sys.argv[1]).read_text(encoding="utf-8")
-start, end = "# AWTARCHY-SWAY-OUTPUTS-BEGIN", "# AWTARCHY-SWAY-OUTPUTS-END"
-assert body.count(start) == 1 and body.count(end) == 1
-between = body.split(start, 1)[1].split(end, 1)[0]
-sys.exit(0 if not any(line.strip() and not line.lstrip().startswith("#")
-                      for line in between.splitlines()) else 2)
-PY
-    then
-      python3 "$repo/compositors/sway/import-hypr-monitors.py" --preview
-      python3 "$repo/compositors/sway/import-hypr-monitors.py" --apply
-    fi
-  else
-    # Outside an active Hyprland session, import only explicit saved Lua
-    # monitor values. Dynamic/auto rules are never evaluated or guessed.
-    if python3 "$repo/compositors/sway/import-hypr-monitors.py" --from-saved --preview; then
-      python3 "$repo/compositors/sway/import-hypr-monitors.py" --from-saved --apply
-    else
-      printf 'No safe saved Hyprland output profile; keeping Sway display settings.\n'
-    fi
-  fi
   sudo install -d -m 0755 /usr/local/bin /usr/share/wayland-sessions
   [[ -e /usr/local/bin/awtarchy-sway-session ]] ||
     sudo install -m 0755 "$repo/compositors/sway/session-launch.sh" /usr/local/bin/awtarchy-sway-session

@@ -4186,20 +4186,8 @@ install_sway_session_stage() {
     || die "Sway session staging failed; Hyprland configuration was not removed."
   bash "${source}/legacy-session-cleanup.sh" apply "$REPO_DIR" \
     || die "Could not safely migrate the old duplicate Sway Ly entry."
-  # Import explicit settings from the saved Hyprland Lua config if possible.
-  # Existing Sway output rules and configs are never replaced.
-  local sway_cfg="${HOME_DIR}/.config/sway/awtarchy-trial/config"
-  if [[ -f "$sway_cfg" && ! -L "$sway_cfg" ]]; then
-    if run_as_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
-        python3 "${source}/import-hypr-monitors.py" --preview --from-saved; then
-      run_as_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
-        python3 "${source}/import-hypr-monitors.py" --apply --from-saved \
-        || die "Saved Hyprland monitor import failed; Sway settings preserved."
-    else
-      log "No safe explicit saved Hyprland monitor layout to import; keeping Sway defaults."
-    fi
-  fi
-  # Record exact managed source hashes and preserve imported Sway outputs.
+  # Sway starts with its own output defaults and keeps Sway-owned settings.
+  # Record exact managed source hashes and preserve personal Sway settings.
   local sync_helper="${source}/sync.py"
   local sync_baseline="${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json"
   if [[ ! -e "$sync_baseline" && ! -L "$sync_baseline" ]]; then

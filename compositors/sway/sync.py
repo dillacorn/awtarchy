@@ -123,21 +123,41 @@ def expected_files(repo, home, temporary):
     return result
 
 def prepare_config_update(old: bytes, new: bytes) -> bytes:
-    """Keep the original Sway output profile byte-for-byte across updates.
+    """Retain established Sway display settings from historical managed installs.
 
-    Called only when the installed config hash still matches Awtarchy's
-    recorded baseline. A user-edited config is preserved without guessing.
+    Fresh Sway profiles have no imported output block. Older managed profiles
+    may contain display rules saved in their Sway config by the retired
+    importer. Keep those installed rules working across subsequent managed
+    updates, without inspecting Hyprland or modifying user-owned output files.
+    Issue #352 will reconcile historical inline rules with separate Sway state.
     """
     start = "# AWTARCHY-SWAY-OUTPUTS-BEGIN"
     end = "# AWTARCHY-SWAY-OUTPUTS-END"
     previous = old.decode("utf-8")
     proposed = new.decode("utf-8")
-    for text in (previous, proposed):
-        if text.count(start) != 1 or text.count(end) != 1:
-            raise ValueError("Sway monitor delimiters changed; refusing config update")
-    imported = previous.split(start, 1)[1].split(end, 1)[0]
-    return (proposed.split(start, 1)[0] + start + imported + end
-            + proposed.split(end, 1)[1]).encode("utf-8")
+    if start in proposed or end in proposed:
+        raise ValueError("New Sway stock config must not embed output imports")
+    if start not in previous and end not in previous:
+        return new
+    if previous.count(start) != 1 or previous.count(end) != 1:
+        raise ValueError("Historical Sway output markers are invalid; refusing update")
+    legacy = previous.split(start, 1)[1].split(end, 1)[0]
+    # The original importer produced only Sway output commands/comments.
+    # Refuse unknown commands rather than perpetuating arbitrary old code.
+    if any(
+        line.strip() and not line.lstrip().startswith(("#", "output "))
+        for line in legacy.splitlines()
+    ):
+        raise ValueError("Unexpected historical Sway output rule; refusing update")
+    if not any(line.strip() and not line.lstrip().startswith("#")
+               for line in legacy.splitlines()):
+        return new
+    anchor = "include outputs\n"
+    if proposed.count(anchor) != 1:
+        raise ValueError("Sway output include changed; refusing legacy update")
+    saved = ("# Preserved Sway display state from an earlier managed installation.\n"
+             + start + legacy + end + "\n")
+    return proposed.replace(anchor, saved + anchor, 1).encode("utf-8")
 
 
 def validate_sway_config(target: Path, content: bytes):
@@ -392,15 +412,13 @@ def main():
         if path.is_file():
             actual[str(path.relative_to(home))] = sha(path.read_bytes())
     if args.mode == "record":
-        # Hyprmoncfg's first-time workspace import (or a user-owned Sway
-        # workspace file) may intentionally differ from our empty stub.
-        # Keep it out of the stock baseline so later updates never take
-        # ownership of those user settings.
+        # Sway-owned output/workspace files may intentionally differ from our
+        # empty stubs. Never adopt customized settings as managed defaults.
         baseline = dict(actual)
         for path, body in desired.items():
             key = str(path.relative_to(home))
             if key == ".config/sway/awtarchy-trial/config":
-                # Includes the one-time imported monitor profile, not base defaults.
+                # Older managed configs may include a historical Sway display block.
                 if key not in actual:
                     raise ValueError("No installed Sway configuration")
             elif key in (".config/sway/workspaces",
@@ -455,9 +473,9 @@ def main():
             counts["unchanged"] += 1
             continue
         if key == ".config/sway/awtarchy-trial/config":
-            # Awtarchy's original installer records the installed config
-            # *after* one-time monitor import. Honor that exact hash as proof
-            # the user has not edited it. Preserve every personal change.
+            # Old stock baselines may contain an inline display profile.
+            # Retain historical Sway state only if the recorded bytes match;
+            # never rewrite a personalized configuration.
             if original.get(key) != current:
                 counts["preserve"] += 1
                 print("PRESERVE user-modified Sway config: " + key)
@@ -469,7 +487,7 @@ def main():
             validate_sway_config(path, candidate)
             counts["update"] += 1
             print(("UPDATE: " if args.mode == "apply" else "WOULD UPDATE: ")
-                  + key + " (preserve imported monitor layout)")
+                  + key + " (retain existing Sway display state)")
             if args.mode == "apply":
                 if sha(path.read_bytes()) != current:
                     raise ValueError("Sway config changed during update; refusing")

@@ -113,8 +113,6 @@ for rule in (
     "seat seat0 xcursor_theme Bibata-Modern-Ice 24",
     "seat seat0 hide_cursor 0",
     "gaps inner 6", "gaps outer 9",
-    "# AWTARCHY-SWAY-OUTPUTS-BEGIN",
-    "# AWTARCHY-SWAY-OUTPUTS-END",
 ):
     assert rule in CONFIG, rule
 # Flat pointer profile must match Hyprland's raw-input default.
@@ -171,6 +169,10 @@ assert "swaylock" not in sway_manager_install.split()
 assert "mako" not in sway_manager_install.split()
 assert "nwg-displays" in sway_manager_install.split()
 assert 'include outputs' in CONFIG and 'include ../workspaces' in CONFIG
+assert "# AWTARCHY-SWAY-OUTPUTS-BEGIN" not in CONFIG
+assert "# AWTARCHY-SWAY-OUTPUTS-END" not in CONFIG
+assert "import-hypr-monitors.py" not in MANAGER
+assert "import-hypr-monitors.py" not in RUNTIME
 assert "toggle-utility.py hyprmoncfg" not in CONFIG
 assert 'for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center' in CONFIG
 # Historical, explicitly owned swaylock remains eligible for removal,

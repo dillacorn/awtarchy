@@ -58,19 +58,23 @@ profile = ("output DP-1 mode 1920x1080@400.00201Hz position 0 1080 scale 1\n"
            "output DP-3 mode 1920x1080@239.761Hz position 0 0 scale 1\n")
 start = b"# AWTARCHY-SWAY-OUTPUTS-BEGIN"
 end = b"# AWTARCHY-SWAY-OUTPUTS-END"
-old = config.replace(start + b"\n", start + b"\n" + profile.encode(), 1)
+assert start not in config and end not in config
+old = config.replace(b"include outputs\n",
+                     start + b"\n" + profile.encode() + end + b"\ninclude outputs\n", 1)
 new = config.replace(b"gaps inner 6", b"gaps inner 7")
 merged = sync.prepare_config_update(old, new)
 assert profile.encode() in merged
 assert b"gaps inner 7" in merged
 assert merged.split(start, 1)[1].split(end, 1)[0] == old.split(start, 1)[1].split(end, 1)[0]
-for invalid in (old.replace(start, b"missing"), new.replace(end, b"missing")):
+assert sync.prepare_config_update(config, new) == new
+assert sync.prepare_config_update(old.replace(profile.encode(), b""), new) == new
+for invalid in (old.replace(start, b"missing"), old.replace(end, b"missing")):
     try:
         sync.prepare_config_update(invalid, new)
     except ValueError:
         pass
     else:
-        raise AssertionError("Invalid compositor output markers accepted")
+        raise AssertionError("Invalid historical Sway output markers accepted")
 
 with tempfile.TemporaryDirectory(prefix="sway-ui-regression-") as directory:
     temp = Path(directory)

@@ -41,12 +41,10 @@ xwayland enable
 # Do not define a swaybar. The Awtarchy Quickshell bar owns all panels.
 # A failed Quickshell start must never enable a second desktop bar.
 
-# AWTARCHY-SWAY-OUTPUTS-BEGIN
-# Imported from active Hyprland by import-hypr-monitors.py, one time only.
-# AWTARCHY-SWAY-OUTPUTS-END
-# Saved Sway-only overrides take precedence over the one-time Hyprland import.
+# No output connector or geometry is assumed. Sway uses its native defaults
+# until the user saves compositor-specific settings with nwg-displays.
 include outputs
-# nwg-displays writes workspace-to-output bindings separately from displays.
+# nwg-displays saves Sway-only workspace-to-output bindings separately.
 include ../workspaces
 # Do not configure "output * bg" here. Sway invokes swaybg for this
 # directive; on a compositor reload its solid-color layer can cover the

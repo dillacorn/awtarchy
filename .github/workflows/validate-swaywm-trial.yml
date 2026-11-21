@@ -121,24 +121,12 @@ jobs:
           : >"$XDG_RUNTIME_DIR/sway/awtarchy-trial/outputs"
           : >"$XDG_RUNTIME_DIR/sway/workspaces"
           "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/config"
-          # Validate the precise two-monitor profile with the real compositor.
-          python - "$XDG_RUNTIME_DIR/sway-monitors.config" <<'PY'
-          import importlib.util
-          from pathlib import Path
-          import sys
-          root = Path.cwd()
-          module_path = root / "compositors/sway/import-hypr-monitors.py"
-          spec = importlib.util.spec_from_file_location("sway_import", module_path)
-          mod = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(mod)
-          base = (root / "compositors/sway/config").read_text(encoding="utf-8")
-          modes = [
-              "output DP-1 mode 1920x1080@400.002Hz position 0 1080 scale 1.0",
-              "output DP-3 mode 1920x1080@239.761Hz position 0 0 scale 1.0",
-          ]
-          Path(sys.argv[1]).write_text(mod.insert_profile(base, modes), encoding="utf-8")
-          PY
-          "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway-monitors.config"
+          # Validate a Sway-owned two-monitor profile without any Hyprland import.
+          cat > "$XDG_RUNTIME_DIR/sway/awtarchy-trial/outputs" <<'SWAY_OUTPUTS'
+          output DP-1 mode 1920x1080@400.002Hz position 0 1080 scale 1.0
+          output DP-3 mode 1920x1080@239.761Hz position 0 0 scale 1.0
+          SWAY_OUTPUTS
+          "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/config"
 
 
   pointer-selection-regression:

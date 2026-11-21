@@ -38,7 +38,9 @@ baseline without this explicit repair action.
 
 Audited against `config/hypr/hyprland.lua` on this branch. Native-key
 equivalence is separate from tested runtime success. Sway's `outputs` and
-`../workspaces` includes can be user-modified; Umbriel's generated
+`../workspaces` are independent, user-modifiable state; historical inline
+Sway display settings are preserved from installed baselines without new
+cross-compositor imports. Umbriel's generated
 `migrated.toml` loads after its native profile, but skips reserved keys.
 These are source-contract findings, not proof of personalized live binds.
 

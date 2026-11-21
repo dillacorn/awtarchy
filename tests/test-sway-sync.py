@@ -97,6 +97,39 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert tty.stat().st_mode & 0o111, "New Sway TTY command must be executable"
     updated = json.loads(manifest.read_text())
     assert updated[str(tty.relative_to(home))] == digest(desired[tty])
+    # Old baselines can contain an inline monitor profile. Preserve that
+    # Sway-owned installed state without consulting another compositor.
+    config_file = home / ".config/sway/awtarchy-trial/config"
+    config_key = str(config_file.relative_to(home))
+    old_profile = b"output DP-1 mode 1920x1080@240Hz position 0 0 scale 1\n"
+    historic = desired[config_file].replace(
+        b"include outputs\n",
+        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\n" + old_profile
+        + b"# AWTARCHY-SWAY-OUTPUTS-END\ninclude outputs\n", 1)
+    assert historic != desired[config_file]
+    config_file.write_bytes(historic)
+    installed_baseline = json.loads(manifest.read_text(encoding="utf-8"))
+    installed_baseline[config_key] = digest(historic)
+    manifest.write_text(json.dumps(installed_baseline) + "\n", encoding="utf-8")
+    with patch.object(sway_sync, "validate_sway_config") as validate:
+        preview = run("review")
+        assert "retain existing Sway display state" in preview
+        assert config_file.read_bytes() == historic
+        assert not list(config_file.parent.glob("config.backup-*"))
+        applied = run("apply")
+        assert "retain existing Sway display state" in applied
+        assert validate.call_count == 2
+    upgraded = config_file.read_bytes()
+    assert old_profile in upgraded
+    assert upgraded != historic
+    assert any(p.read_bytes() == historic for p in
+               config_file.parent.glob("config.backup-*"))
+    assert json.loads(manifest.read_text())[config_key] == digest(upgraded)
+    assert "WOULD UPDATE: " + config_key not in run("review")
+    assert (home / ".config/sway/awtarchy-trial/outputs").read_bytes() == (
+        desired[home / ".config/sway/awtarchy-trial/outputs"])
+    assert (home / ".config/sway/workspaces").read_bytes() == (
+        desired[home / ".config/sway/workspaces"])
     # Native Sway entrypoint customizations are always preserved.
     native.write_text("# personal Sway config\\nset $mod Mod4\\n")
     assert "PRESERVE modified file: .config/sway/config" in run("review")
