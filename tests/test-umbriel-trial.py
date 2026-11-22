@@ -202,6 +202,13 @@ diagnostic = (TRIAL / "diagnose-session.sh").read_text()
 assert "systemctl show ly.service --no-pager" in diagnostic
 assert "pacman -Qo --" in diagnostic
 assert "waylandsessions" in diagnostic
+assert "timeout 8 umbriel outputs --json" in diagnostic
+assert "timeout 8 umbriel color --json" in diagnostic
+assert "One snapshot cannot establish repeated HDR transitions" in diagnostic
+# Awtarchy must not guess HDR support or override a user's output mode.
+assert "hdr = " not in (TRIAL / "config.toml").read_text()
+display_source = (TRIAL / "display-settings.py").read_text()
+assert 'FIELDS = ("enabled", "mode", "position", "scale", "transform", "vrr")' in display_source
 assert "awtarchy-umbriel" in (TRIAL / "render-quickshell.py").read_text()
 assert '"Install Umbriel"' in (ROOT / "local/bin/awtarchy").read_text()
 launcher = (ROOT / "local/bin/awtarchy").read_text()

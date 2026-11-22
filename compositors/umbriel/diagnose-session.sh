@@ -96,7 +96,11 @@ if command -v umbriel >/dev/null 2>&1; then
     desktop="${XDG_CURRENT_DESKTOP:-}"
     if [[ "${desktop,,}" == umbriel && -n "${WAYLAND_DISPLAY:-}" ]]; then
         printf 'Umbriel live IPC (session available):\n'
+        printf '\n=== UMBRIEL CURRENT OUTPUT STATE ===\n'
         timeout 8 umbriel outputs --json 2>&1 || true
+        printf '\n=== UMBRIEL CURRENT HDR / COLOR STATE (READ ONLY) ===\n'
+        timeout 8 umbriel color --json 2>&1 || true
+        printf 'One snapshot cannot establish repeated HDR transitions. Do not change monitor settings from this diagnostic.\n'
         timeout 8 umbriel submap --json 2>&1 || true
     else
         printf 'No active Umbriel environment; live IPC is not checked.\n'
