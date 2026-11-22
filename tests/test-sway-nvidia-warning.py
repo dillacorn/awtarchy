@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="sway-nvidia-contract-") as temporary:
     # The installed launcher is root-owned; test a disposable equivalent with
     # a fake sudo and relaxed ownership check, never the real system location.
     release = root / ("awtarchy-" + "a" * 40)
-    (release / "trials/sway").mkdir(parents=True)
+    (release / "compositors/sway").mkdir(parents=True)
     (release / "config/hypr").mkdir(parents=True)
     (release / "compositors/sway/setup.sh").write_text("# fixture\n")
     (release / "config/hypr/hyprland.lua").write_text("# fixture\n")
