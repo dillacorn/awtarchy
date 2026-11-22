@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline Umbriel noalt persistence and native-mode verification regressions."""
+"""Offline Umbriel all-mode persistence and native-mode verification regressions."""
 import os
 from pathlib import Path
 import subprocess
@@ -54,48 +54,39 @@ else:
     assert live_state.read_text() == ""
     assert not preference.exists()  # mere sync never saves a preference
 
-    result = call("toggle", "noalt")
-    assert result.returncode == 0, result.stderr
-    assert native.read_text() == "noalt"
-    assert live_state.read_text() == "noalt"
-    assert preference.read_text() == "noalt\n"
-    assert preference.stat().st_mode & 0o077 == 0
-
-    native.write_text("default")
-    live_state.unlink()
-    result = call("restore")
-    assert result.returncode == 0, result.stderr
-    assert native.read_text() == "noalt"
-    assert live_state.read_text() == "noalt"
-    assert call("toggle", "noalt").returncode == 0
-    assert native.read_text() == "default"
-    assert preference.read_text() == ""
-    assert call("restore").returncode == 0
-    assert native.read_text() == "default"
-
-    for mode in ("mouse", "vm"):
-        assert call("toggle", mode).returncode == 0
+    # All three native submaps restore from independent user-owned state.
+    for mode in ("noalt", "mouse", "vm"):
+        result = call("toggle", mode)
+        assert result.returncode == 0, (mode, result.stderr)
         assert native.read_text() == mode
         assert live_state.read_text() == mode
-        assert preference.read_text() == ""  # no new persistence contract
+        assert preference.read_text() == mode + "\n"
+        assert preference.stat().st_mode & 0o077 == 0
         native.write_text("default")
+        live_state.unlink(missing_ok=True)
+        result = call("restore")
+        assert result.returncode == 0, (mode, result.stderr)
+        assert native.read_text() == mode
+        assert live_state.read_text() == mode
+        assert call("toggle", mode).returncode == 0
+        assert native.read_text() == "default"
+        assert preference.read_text() == ""
         assert call("restore").returncode == 0
         assert native.read_text() == "default"
-        assert live_state.read_text() == ""
 
     # A native-command rejection must leave the bar at the native mode.
-    preference.write_text("noalt\n")
+    preference.write_text("mouse\n")
     result = call("restore", MOCK_REJECT="1")
     assert result.returncode != 0
     assert native.read_text() == "default"
     assert live_state.read_text() == ""
-    assert preference.read_text() == "noalt\n"
+    assert preference.read_text() == "mouse\n"
     assert call("restore").returncode == 0
-    assert native.read_text() == "noalt"
+    assert native.read_text() == "mouse"
 
     # Missing IPC cannot be interpreted as success or rewrite the preference.
     assert call("sync", MOCK_NO_IPC="1").returncode != 0
-    assert preference.read_text() == "noalt\n"
+    assert preference.read_text() == "mouse\n"
 
     native.write_text("default")
     preference.write_text("corrupt\n")
@@ -121,4 +112,4 @@ else:
     assert live_state.read_text() == "vm"
     assert preference.read_text() == "noalt\n"
 
-print("PASS: Umbriel noalt preference survives login with verified native state")
+print("PASS: Umbriel all native submaps persist across relogin with verified state")
