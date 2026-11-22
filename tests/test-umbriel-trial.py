@@ -231,7 +231,27 @@ public_rules = [r for r in config["window_rule"]
 assert len(public_rules) == 1
 assert public_rules[0]["match"]["title"] == (
     "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|"
-    "network|bluetooth|battery|vpn) Public$")
+    "network|bluetooth|battery|vpn (center|top|bottom|left|right|"
+    "top-center|bottom-center|left-center|right-center)) Public$")
+vpn_initial_positions = {
+    "center": ("center", 0, 0),
+    "top": ("top_right", 8, 0),
+    "bottom": ("bottom_right", 8, 0),
+    "left": ("bottom_left", 0, 8),
+    "right": ("bottom_right", 0, 8),
+    "top-center": ("top", 0, 0),
+    "bottom-center": ("bottom", 0, 0),
+    "left-center": ("left", 0, 0),
+    "right-center": ("right", 0, 0),
+}
+for placement, (anchor, x, y) in vpn_initial_positions.items():
+    native = [r for r in config["window_rule"]
+              if r.get("match", {}) == {
+                  "app_id": "^awtarchy-umbriel-quickshell$",
+                  "title": f"^Awtarchy Flyout vpn {placement} (Protected|Public)$"}]
+    assert len(native) == 1, (placement, native)
+    assert native[0].get("default_position") == {
+        "anchor": anchor, "x": x, "y": y}, placement
 pending_rules = [r for r in config["window_rule"]
                  if r.get("match", {}).get("title", "").endswith(" Pending$")]
 assert len(pending_rules) == 1 and pending_rules[0]["opacity"] == 0.0
@@ -528,9 +548,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'implicitWidth: root.configuredPanelWidth' in network
     assert 'implicitHeight: root.configuredPanelHeight' in network
     assert 'screen: root.activeScreen' in network
-    assert 'id: vpnPositionProcess' in network
-    assert 'root.activeMonitorName, root.placement' in network
-    assert '/umbriel/awtarchy/scripts/vpn-position.py' in network
+    vpn_window = network.split('    FloatingWindow {\n        id: protectedVpnWindow', 1)[1].split('    IpcHandler {', 1)[0]
+    assert 'title: "Awtarchy Flyout vpn " + root.placement + " "' in vpn_window
+    assert 'onVisibleChanged:' not in vpn_window, "VPN must not move after mapping"
+    assert 'vpnPositionProcess' not in vpn_window
+    assert 'vpnPositionReady' not in vpn_window
+    assert 'window-move-to' not in vpn_window
+    assert '/umbriel/awtarchy/scripts/vpn-position.py' not in vpn_window
     assert 'vpnOpen = true;' in network
     assert 'networkWindow.visible = false;' in network
     assert 'networkWindow.visible || protectedVpnWindow.visible' in network
@@ -587,11 +611,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert clipboard.count('readonly property string activeMonitorName:') == 1
     notification = (rendered / "Notifications.qml").read_text()
     assert notification.count('readonly property int effectivePopupLimit:') == 1
-    assert 'title: "Awtarchy Flyout vpn "' in network
-    assert 'vpnPositionReady' in network
+    assert 'title: "Awtarchy Flyout vpn " + root.placement + " "' in network
     assert 'property bool vpnCaptureAllowed: false' in network
     assert 'onClicked: root.vpnCaptureAllowed = !root.vpnCaptureAllowed' in network
-    assert 'root.activeMonitorName, root.placement, "vpn", "-1"' in network
+    assert 'root.vpnCaptureAllowed ? "Public" : "Protected"' in vpn_window
     assert "vpnCaptureAllowed = false;" in network
     panel_settings = (rendered / "FlyoutSettings.qml").read_text()
     assert 'readonly property bool effectiveCaptureAllowed: captureAllowed' in panel_settings
