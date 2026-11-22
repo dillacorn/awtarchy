@@ -463,7 +463,7 @@ def render(source: Path, destination: Path, trial: Path):
                         '"--title", "awtarchy-default-apps", "python3", '
                         '(Quickshell.env("XDG_CONFIG_HOME") || '
                         '(Quickshell.env("HOME") + "/.config")) '
-                        '+ "/hypr/scripts/default_applications.py", "tui"]);\n'
+                        '+ "/awtarchy/scripts/default_applications.py", "tui"]);\n'
                         '        }')
                 if path.name == "Theme.qml":
                     old_theme = '/quickshell/awtarchy/theme.json'

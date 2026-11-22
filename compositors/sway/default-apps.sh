@@ -12,4 +12,4 @@ if command -v qs >/dev/null 2>&1 &&
 fi
 command -v foot >/dev/null 2>&1 || { printf 'Foot unavailable\n' >&2; exit 127; }
 exec foot --app-id awtarchy-default-apps --title awtarchy-default-apps \
-    python3 "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/default_applications.py" tui
+    python3 "${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/default_applications.py" tui

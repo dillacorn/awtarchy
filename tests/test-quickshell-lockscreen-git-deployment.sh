@@ -17,7 +17,7 @@ fail() {
 
 # Fresh installs copy the complete hypr and quickshell config trees, so the
 # dedicated lock config is included without a second installer source of truth.
-grep -Fq 'local -a config_dirs=(hypr quickshell ' "$RUNTIME" \
+grep -Fq 'local -a config_dirs=(awtarchy hypr quickshell ' "$RUNTIME" \
     || fail 'installer config tree no longer includes both hypr and quickshell'
 # The expansions below are intentionally matched as literal runtime source.
 # shellcheck disable=SC2016
