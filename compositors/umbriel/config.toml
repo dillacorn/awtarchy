@@ -767,56 +767,57 @@ block_capture = true
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn center (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "center" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn top (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn top (Pending|Protected|Public)$"
 default_position = { x = 8, y = 0, anchor = "top_right" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn bottom (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn bottom (Pending|Protected|Public)$"
 default_position = { x = 8, y = 0, anchor = "bottom_right" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn left (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn left (Pending|Protected|Public)$"
 default_position = { x = 0, y = 8, anchor = "bottom_left" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn right (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn right (Pending|Protected|Public)$"
 default_position = { x = 0, y = 8, anchor = "bottom_right" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn top-center (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn top-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "top" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn bottom-center (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn bottom-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "bottom" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn left-center (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn left-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "left" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout vpn right-center (Protected|Public)$"
+match.title = "^Awtarchy Flyout vpn right-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "right" }
 
 # Every Umbriel Quickshell flyout starts capture-protected. Public is an
 # explicit opt-in selected by its eye; changing the title refreshes this
 # dynamic rule immediately without remapping or changing global config.
-# Pending windows stay invisible while their XDG position is established.
+# Pending windows stay invisible until placement animation finishes, then
+# Quickshell fades in only the panel contents at their final positions.
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Pending$"
+match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
 opacity = 0.0
 
 [[window_rule]]
