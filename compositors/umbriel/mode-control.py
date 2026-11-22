@@ -59,7 +59,7 @@ def publish(mode: str):
 
 
 def preference_file() -> Path:
-    """Only persist noalt, never a possibly stale Quickshell runtime label."""
+    """Persist the verified native mode, never a stale Quickshell label."""
     base = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
     if not base.is_absolute() or base.is_symlink():
         raise ValueError("Unsafe Umbriel state home")
@@ -85,8 +85,9 @@ def remembered_mode() -> str:
     data = target.read_text(encoding="utf-8")
     if data in ("", "\n"):
         return "default"
-    if data in ("noalt", "noalt\n"):
-        return "noalt"
+    for mode in MODES - {"default"}:
+        if data in (mode, mode + "\n"):
+            return mode
     print("Awtarchy Umbriel submap: ignoring malformed preference",
           file=sys.stderr)
     return "default"
@@ -94,7 +95,9 @@ def remembered_mode() -> str:
 
 def save_preference(mode: str):
     target = preference_file()
-    value = "noalt\n" if mode == "noalt" else ""
+    if mode not in MODES:
+        raise ValueError("Invalid saved native submap")
+    value = mode + "\n" if mode != "default" else ""
     fd, path = tempfile.mkstemp(prefix=".awtarchy-submap-", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
@@ -112,17 +115,17 @@ def restore():
     remembered = remembered_mode()
     current = active()
     # Only restore onto a fresh default session, not a user's native mode.
-    if remembered == "noalt" and current == "default":
+    if remembered != "default" and current == "default":
         try:
-            subprocess.run(["umbriel", "msg", "submap", "noalt"],
+            subprocess.run(["umbriel", "msg", "submap", remembered],
                            check=True, capture_output=True, text=True, timeout=5)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             publish(active())
             raise
         current = active()
         publish(current)
-        if current != "noalt":
-            raise ValueError("Umbriel did not confirm restored noalt mode")
+        if current != remembered:
+            raise ValueError("Umbriel did not confirm restored " + remembered + " mode")
         return
     publish(current)
 
