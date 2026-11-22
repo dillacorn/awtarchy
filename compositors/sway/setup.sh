@@ -83,6 +83,8 @@ shared_idle_source="$repo/config/awtarchy/scripts/idle_inhibitor_global.sh"
 shared_idle_target="$config/awtarchy/scripts/idle_inhibitor_global.sh"
 shared_obs_source="$repo/config/awtarchy/scripts/obs_output_active.sh"
 shared_obs_target="$config/awtarchy/scripts/obs_output_active.sh"
+shared_volume_source="$repo/config/awtarchy/scripts/quickshell_volume.sh"
+shared_volume_target="$config/awtarchy/scripts/quickshell_volume.sh"
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
 [[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
@@ -118,6 +120,11 @@ shared_obs_target="$config/awtarchy/scripts/obs_output_active.sh"
 [[ ! -e "$shared_obs_target" && ! -L "$shared_obs_target" ||
    ( -f "$shared_obs_target" && ! -L "$shared_obs_target" ) ]] ||
     { fail "Unsafe shared OBS guard destination"; exit 1; }
+[[ -f "$shared_volume_source" && ! -L "$shared_volume_source" ]] ||
+    { fail "Missing safe shared volume helper source"; exit 1; }
+[[ ! -e "$shared_volume_target" && ! -L "$shared_volume_target" ||
+   ( -f "$shared_volume_target" && ! -L "$shared_volume_target" ) ]] ||
+    { fail "Unsafe shared volume helper destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
@@ -174,6 +181,8 @@ done
     install -m 0755 -- "$shared_idle_source" "$shared_idle_target"
 [[ -e "$shared_obs_target" ]] ||
     install -m 0755 -- "$shared_obs_source" "$shared_obs_target"
+[[ -e "$shared_volume_target" ]] ||
+    install -m 0755 -- "$shared_volume_source" "$shared_volume_target"
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then

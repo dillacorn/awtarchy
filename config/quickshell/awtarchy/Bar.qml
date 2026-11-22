@@ -79,7 +79,7 @@ PanelWindow {
     readonly property string ddcScript: configHome + "/hypr/scripts/ddc_brightness.sh"
     readonly property string stateScript: configHome + "/hypr/scripts/quickshell_application_state.sh"
     readonly property string wiremixScript: configHome + "/hypr/scripts/wiremix-toggle.sh"
-    readonly property string volumeScript: configHome + "/hypr/scripts/quickshell_volume.sh"
+    readonly property string volumeScript: configHome + "/awtarchy/scripts/quickshell_volume.sh"
     readonly property string mouseSubmapScript: configHome + "/hypr/scripts/toggle_mouse_submap.sh"
 
     function workspaceFullscreenForMonitor(name) {
