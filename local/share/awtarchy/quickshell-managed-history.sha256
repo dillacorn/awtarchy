@@ -1726,3 +1726,6 @@ bb187cdaf3d6448a8b4d078df5098b39f4fd6ff7f8ab8b2417e39f3ab9dbedf3	.config/awtarch
 b448c39220308639be01d4987d4dd5ab2c5483c2b9636f829e9330c92a2adf92	.config/quickshell/awtarchy/AudioLimitState.qml
 eacbd9ee31cdbc78f80fa24646a8fe3603a841c34e16363d1141cf8b6fb71104	.config/awtarchy/scripts/quickshell_volume.sh
 8a57bad80511509ede988865a4637d6d1b59116077057a139dc7d40653184862	.config/hypr/scripts/ddc_brightness.sh
+
+# 2026-11-22 replace duplicate legacy volume backend with checked shared delegation.
+5831438c5af374ecd064a3bcca80e5485c4e5517680bffd5e42c3ee5fe00d48f	.config/hypr/scripts/quickshell_volume.sh
