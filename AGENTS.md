@@ -159,11 +159,17 @@ The compositor-neutral WireGuard backend lives at
 `~/.config/awtarchy/scripts/quickshell_wireguard.sh`. Sway and Umbriel
 Quickshell VPN sections must reference that shared script, not an optional
 Hyprland dotfile. This backend operates the existing `~/vpn/*.conf`
-`wg-quick` workflow rather than NetworkManager. Layer-shell VPN controls
-remain fail-closed until compositor-backed capture exclusion is available;
-the separate Umbriel `awtarchy-vpn-editor` Foot window has its own
-`block_capture` rule. Keep the user-owned VPN profiles and the
-privileged WireGuard helper unchanged.
+`wg-quick` workflow rather than NetworkManager. Sway's layer-shell VPN stays fail-closed. Umbriel's original layer-shell VPN
+view remains permanently unmapped; a separate Quickshell XDG `FloatingWindow`
+with pinned app ID `awtarchy-umbriel-quickshell` is protected by a native
+`block_capture` window rule. The Umbriel sensitive-capture gate verifies the
+installed rule and generated QML and reloads native config *before* allowing
+VPN profile data to map. The guard must continue to fail closed on missing or
+customized state; neither the bar nor ordinary layer-shell flyouts inherit
+this protection. The separate `awtarchy-vpn-editor` Foot window has its own
+`block_capture` rule. Do not claim that VPN capture protection works on a
+real compositor until screencopy/OBS verification is complete. Keep the
+user-owned VPN profiles and privileged WireGuard helper unchanged.
 The compositor-neutral OBS active-output guard lives at
 `~/.config/awtarchy/scripts/obs_output_active.sh` for Sway and Umbriel.
 Optional compositor sessions must not rely on installed Hyprland idle scripts.
