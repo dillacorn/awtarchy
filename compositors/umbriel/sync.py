@@ -261,6 +261,10 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_foot.is_symlink() or not shared_foot.is_file():
         raise ValueError("Missing or unsafe shared Foot theme helper")
     result[home / ".config/awtarchy/scripts/foot_theme_live.py"] = shared_foot.read_bytes()
+    shared_restore = repo / "config/awtarchy/scripts/quickshell_theme_restore.sh"
+    if shared_restore.is_symlink() or not shared_restore.is_file():
+        raise ValueError("Missing or unsafe shared theme restore helper")
+    result[home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"] = shared_restore.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"
