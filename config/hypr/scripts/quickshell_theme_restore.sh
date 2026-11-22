@@ -1,72 +1,11 @@
 #!/usr/bin/env bash
-# Restore the logged-in compositor's selected theme before starting its UI.
-# Foot and Micro are shared applications; the theme selection is not.
+# Legacy entrypoint for theme restore. Hyprland, Sway and Umbriel now use
+# one compositor-aware implementation in ~/.config/awtarchy/scripts/.
 set -euo pipefail
 
-[[ $# -eq 0 ]] || { printf 'Usage: quickshell_theme_restore.sh\n' >&2; exit 2; }
-[[ -n "${WAYLAND_DISPLAY:-}" ]] || {
-    printf 'Theme restore requires an active Wayland session\n' >&2
-    exit 1
-}
-
-config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/awtarchy"
-desktop="${XDG_CURRENT_DESKTOP:-}"
-desktop="${desktop,,}"
-case "$desktop" in
-    hyprland*)
-        state_file="$state_dir/active-theme"
-        fallback=""
-        backend="$config_home/hypr/scripts/quickshell_theme_apply.sh"
-        ;;
-    sway)
-        state_file="$state_dir/active-theme-sway"
-        fallback="$state_dir/active-theme"
-        backend="$config_home/sway/awtarchy-trial/theme-apply.sh"
-        ;;
-    umbriel)
-        state_file="$state_dir/active-theme-umbriel"
-        fallback="$state_dir/active-theme"
-        backend="$config_home/umbriel/awtarchy/theme-apply.sh"
-        ;;
-    *)
-        printf 'Unsupported Awtarchy theme session: %s\n' "$desktop" >&2
-        exit 1
-        ;;
-esac
-
-# Invalid compositor-local state must never be replaced by another
-# compositor's theme. Fall back only when the local state is absent.
-if [[ ! -e "$state_file" && ! -L "$state_file" && -n "$fallback" ]]; then
-    state_file="$fallback"
-fi
-if [[ ! -e "$state_file" && ! -L "$state_file" ]]; then
-    exit 0
-fi
-[[ -f "$state_file" && ! -L "$state_file" && -O "$state_file" && -r "$state_file" ]] || {
-    printf 'Unsafe or unreadable active theme state: %s\n' "$state_file" >&2
-    exit 1
-}
-IFS= read -r theme <"$state_file" || true
-# Match the theme catalog's Unicode-aware filename policy regardless
-# of the current shell locale (e.g. catppuccin-frappé).
-if ! python3 - "$theme" <<'PY'
-import sys
-name = sys.argv[1]
-sys.exit(0 if (1 <= len(name) <= 100 and name[0].isalnum()
-               and all(c.isalnum() or c in "-._" for c in name)) else 1)
-PY
-then
-    printf 'Invalid selected Awtarchy theme in %s\n' "$state_file" >&2
+helper="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
+if [[ ! -f "$helper" || -L "$helper" ]]; then
+    printf 'Missing safe shared Awtarchy theme restore helper: %s\n' "$helper" >&2
     exit 1
 fi
-theme_file="$config_home/hypr/themes/$theme"
-[[ -f "$theme_file" && ! -L "$theme_file" && -O "$theme_file" ]] || {
-    printf 'Missing or unsafe Awtarchy theme source: %s\n' "$theme" >&2
-    exit 1
-}
-[[ -f "$backend" && ! -L "$backend" && -O "$backend" ]] || {
-    printf 'Missing or unsafe compositor theme backend: %s\n' "$backend" >&2
-    exit 1
-}
-bash "$backend" --login-restore "$theme"
+bash "$helper" "$@"
