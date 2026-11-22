@@ -114,7 +114,7 @@ for backend in ("config/hypr/scripts/quickshell_theme_apply.sh",
     assert 'FOOT_LIVE_THEME="$CONFIG_HOME/hypr/scripts/foot_theme_live.py"' not in body
 runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
 assert "for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh; do" in runtime
-assert 'warn "PRESERVE customized Foot helper:' in runtime
+assert 'warn "PRESERVE customized legacy/shared theme helper:' in runtime
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-foot-compat-") as temp:
     config = Path(temp) / ".config"
@@ -135,7 +135,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-foot-compat-") as temp:
 
 # Exercise preserve-mode updater classification with isolated stub functions.
 # Customized prior/new theme-helper files are never replaced automatically.
-function = re.search(r"(?ms)^apply_plan\\(\\) \\{\\n.*?^\\}", runtime)
+function = re.search(r"(?ms)^apply_plan\(\) \{\n.*?^\}", runtime)
 assert function, "Missing Awtarchy updater apply-plan implementation"
 with tempfile.TemporaryDirectory(prefix="awtarchy-foot-preserve-") as temp:
     plan = Path(temp) / "plan.tsv"
