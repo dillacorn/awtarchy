@@ -23,12 +23,25 @@ def source_property(original: str, name: str) -> str:
 
 def restore_capture_ui(text: str, original: str, surface: str) -> str:
     """Restore real persisted capture choices, not Sway's inert placeholders."""
-    start = original.index("    readonly property bool captureAllowed:")
-    end = original.index("    readonly property bool settingsDirty:", start)
+    # Copy ONLY captureAllowed. Other declarations may sit between it and
+    # settingsDirty (e.g. Clipboard's activeMonitorName and Notifications'
+    # popup preferences), and Sway already retained those declarations.
+    marker = "    readonly property bool captureAllowed:"
+    start = original.index(marker)
+    boundary = re.search(
+        r"(?m)^    (?:readonly property|property|function|signal|on[A-Z]) ",
+        original[start + len(marker):],
+    )
+    if boundary is None:
+        raise ValueError("Capture property boundary missing: " + surface)
+    end = start + len(marker) + boundary.start()
+    restored_capture = original[start:end]
+    if restored_capture.count("BarState.captureAllowedFor(") != 1:
+        raise ValueError("Capture property is not isolated: " + surface)
     old = "    readonly property bool captureAllowed: true\n"
     if text.count(old) != 1:
         raise ValueError("Capture property drift: " + surface)
-    text = text.replace(old, original[start:end], 1)
+    text = text.replace(old, restored_capture, 1)
 
     capture_line = "        || savedView.captureAllowed !== captureAllowed\n"
     start = original.index("    readonly property bool settingsDirty:")
