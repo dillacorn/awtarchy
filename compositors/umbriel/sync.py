@@ -258,6 +258,10 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_state.is_symlink() or not shared_state.is_file():
         raise ValueError("Missing or unsafe shared application state helper")
     result[home / ".config/awtarchy/scripts/quickshell_application_state.sh"] = shared_state.read_bytes()
+    shared_idle = repo / "config/awtarchy/scripts/idle_inhibitor_global.sh"
+    if shared_idle.is_symlink() or not shared_idle.is_file():
+        raise ValueError("Missing or unsafe shared idle inhibitor")
+    result[home / ".config/awtarchy/scripts/idle_inhibitor_global.sh"] = shared_idle.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"
