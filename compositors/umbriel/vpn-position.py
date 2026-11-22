@@ -139,8 +139,7 @@ def place_flyout(output: str, placement: str, role: str,
     if not (1 <= output_extent <= 100000):
         raise ValueError("invalid output extent")
     anchor, x, y = anchors_for(role, placement, edge_anchor, output_extent)
-    title = ("Awtarchy Flyout notifications Pending" if role == "notifications"
-             else "Awtarchy Flyout " + role + " " + placement + " Pending")
+    title = "Awtarchy Flyout " + role + " " + placement + " Pending"
     place_title(output, title, anchor, x, y)
 
 
