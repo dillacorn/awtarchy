@@ -563,9 +563,13 @@ def main():
                     ):
                         raise ValueError("Unsafe Sway portal configuration directory")
                     directory.mkdir(mode=0o700, exist_ok=True)
-                if key == ".config/awtarchy/scripts/default_applications.py":
-                    # Older Sway installs may not yet have the shared folder.
-                    for directory in (home / ".config/awtarchy",
+                if key in (".config/awtarchy/scripts/default_applications.py",
+                           ".config/awtarchy/scripts/screenshot_sound.sh"):
+                    # Older installs may lack the shared folder. Guard every
+                    # parent: a linked ~/.config/awtarchy is not permission
+                    # to write into another user's customized config tree.
+                    for directory in (home / ".config",
+                                      home / ".config/awtarchy",
                                       home / ".config/awtarchy/scripts"):
                         if directory.is_symlink() or (directory.exists()
                                 and not directory.is_dir()):

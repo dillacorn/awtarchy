@@ -279,6 +279,27 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert "PRESERVE modified file: " + manager_key in report
     assert manager_path.read_bytes() == custom
 
+    # Do not restore a shared helper through a linked Awtarchy parent. This
+    # tests the new screenshot source even when default_apps already exists.
+    awtarchy = home / ".config/awtarchy"
+    old_awtarchy = base / "saved-awtarchy-config"
+    awtarchy.rename(old_awtarchy)
+    external = base / "user-owned-external-awtarchy"
+    (external / "scripts").mkdir(parents=True)
+    (external / "scripts/default_applications.py").write_bytes(
+        desired[home / ".config/awtarchy/scripts/default_applications.py"])
+    awtarchy.symlink_to(external, target_is_directory=True)
+    sound_on_external = external / "scripts/screenshot_sound.sh"
+    assert not sound_on_external.exists()
+    try:
+        run("apply")
+    except ValueError as error:
+        assert "Unsafe shared Awtarchy directory" in str(error), str(error)
+    else:
+        raise AssertionError("Symlinked Awtarchy parent was accepted")
+    assert not sound_on_external.exists()
+    assert (old_awtarchy / "scripts/screenshot_sound.sh").exists()
+
 
 # Hot activation must target exactly this Awtarchy Sway session. Mock the
 # compositor and Quickshell commands; do not touch any real running session.
