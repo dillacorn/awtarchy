@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Never delete personalized legacy helpers when retiring exact duplicates."""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
+pattern = re.search(r"(?ms)^cleanup_retired_shared_default_apps\(\) \{\n.*?^\}\n", runtime)
+assert pattern, "Missing safe post-update duplicate retirement"
+assert 'commit_baseline "$target_home" "$source_label" "$active_theme"\n  cleanup_retired_shared_default_apps' in runtime
+assert runtime.count('if [[ "$rel" == ".config/hypr/scripts/default_applications.py" ]]; then') == 2
+assert not (ROOT / "config/hypr/scripts/default_applications.py").exists()
+assert (ROOT / "config/awtarchy/scripts/default_applications.py").is_file()
+for path in ("config/hypr/hyprland.lua", "compositors/sway/config",
+             "compositors/umbriel/config.toml"):
+    content = (ROOT / path).read_text()
+    assert "awtarchy/scripts/default_applications.py" in content
+    assert "hypr/scripts/default_applications.py" not in content
+
+harness = (
+    "set -Eeuo pipefail\n"
+    "HOME_DIR=\"$1\"\n"
+    "log() { printf 'OK:%s\\n' \"$*\"; }\n"
+    "warn() { printf 'WARN:%s\\n' \"$*\"; }\n"
+    + pattern.group() + "\ncleanup_retired_shared_default_apps\n"
+)
+
+
+def fixture(root: Path):
+    home = root / "home with space's quote"
+    old = home / ".config/hypr/scripts/default_applications.py"
+    new = home / ".config/awtarchy/scripts/default_applications.py"
+    old.parent.mkdir(parents=True)
+    new.parent.mkdir(parents=True)
+    new.write_text("print('stock')\n")
+    old.write_bytes(new.read_bytes())
+    return home, old, new
+
+
+def run(home):
+    return subprocess.run(["bash", "-c", harness, "awtarchy-fixture", str(home)],
+                          check=True, capture_output=True, text=True, timeout=8)
+
+
+with tempfile.TemporaryDirectory(prefix="awtarchy-shared-retire-") as td:
+    root = Path(td)
+
+    home, old, new = fixture(root / "clean")
+    assert "Removed byte-identical" in run(home).stdout
+    assert not old.exists() and new.is_file()
+
+    home, old, new = fixture(root / "custom")
+    old.write_text("print('personal custom')\n")
+    assert "Preserved customized" in run(home).stdout
+    assert old.read_text() == "print('personal custom')\n"
+
+    home, old, new = fixture(root / "referenced")
+    (home / ".config/hypr/hyprland.lua").write_text(
+        "python3 ~/.config/hypr/scripts/default_applications.py launch terminal\n")
+    assert "still references" in run(home).stdout
+    assert old.is_file()
+
+    home, old, new = fixture(root / "symlink")
+    old.unlink()
+    old.symlink_to(new)
+    assert "Preserved unowned, linked" in run(home).stdout
+    assert old.is_symlink() and new.is_file()
+
+    home, old, new = fixture(root / "no shared")
+    new.unlink()
+    assert "Preserved customized" in run(home).stdout
+    assert old.is_file()
+
+    home, old, new = fixture(root / "linked-root")
+    target = home / ".config/safe-content"
+    target.mkdir()
+    (home / ".config/quickshell").symlink_to(target, target_is_directory=True)
+    assert "linked configuration root" in run(home).stdout
+    assert old.is_file()
+
+print("PASS: stock duplicate retired, custom/linked/referenced helpers preserved.")
