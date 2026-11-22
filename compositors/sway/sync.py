@@ -24,6 +24,17 @@ LEGACY_MANUAL_INSTALL_HASHES = {
 # Exact Git blob IDs of prior stock trial compositor managers; do NOT upgrade
 # any user-modified manager. This once-only adoption lets the menu refresh its
 # own future source-check and activation behavior without a separate installer.
+# A recorded Sway-managed helper may have been lost during an interrupted
+# install or accidental deletion. Restore only these required missing files
+# when the prior managed baseline proves Awtarchy originally staged them.
+# Never adopt/rewrite a changed, untracked or user-owned file.
+MISSING_STOCK_RECOVERY_KEYS = frozenset({
+    ".config/sway/awtarchy-trial/awtwall.sh",
+    ".config/sway/awtarchy-trial/scheduler.sh",
+    ".config/sway/awtarchy-trial/hypr_quicksettings_core.sh",
+    ".config/sway/awtarchy-trial/hypr_quicksettings.sh",
+})
+
 LEGACY_MANAGER_GIT_BLOBS = frozenset({
     "77e494c9f8fe758b3cc26b26bb680d167f33cbc1",
     "f17db9840449b73c235b458314908f6b821ffb43",
@@ -520,13 +531,22 @@ def main():
                 ".config/xdg-desktop-portal-wlr/sway",
                 ".local/share/awtarchy/awtarchy-compositor-manager.sh",
             )
-            if not (generated_qml or new_helper):
+            # An existing baseline is evidence this helper belonged to the
+            # managed Sway profile; an absent baseline is NOT permission to
+            # re-stage unknown user files or optional components.
+            recorded_missing_helper = (key in original
+                and key in MISSING_STOCK_RECOVERY_KEYS)
+            if not (generated_qml or new_helper or recorded_missing_helper):
                 counts["missing"] += 1
                 print("MISSING (manual re-stage required): " + key)
                 continue
             counts["update"] += 1
-            label = "new rendered Sway QML" if generated_qml else "new Sway-only helper"
-            print(("INSTALL: " if args.mode == "apply" else "WOULD INSTALL: ")
+            label = ("recorded missing Sway helper" if recorded_missing_helper
+                     else "new rendered Sway QML" if generated_qml
+                     else "new Sway-only helper")
+            print(("RESTAGE: " if args.mode == "apply" and recorded_missing_helper
+                   else "WOULD RESTAGE: " if recorded_missing_helper
+                   else "INSTALL: " if args.mode == "apply" else "WOULD INSTALL: ")
                   + key + " (" + label + ")")
             if args.mode == "apply":
                 if key == ".config/xdg-desktop-portal-wlr/sway":

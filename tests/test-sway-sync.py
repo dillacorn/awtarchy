@@ -101,6 +101,47 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert tty.stat().st_mode & 0o111, "New Sway TTY command must be executable"
     updated = json.loads(manifest.read_text())
     assert updated[str(tty.relative_to(home))] == digest(desired[tty])
+    # Repair missing files only when the baseline proves they were installed
+    # as Sway-managed assets. Regression: missing wallpaper and sched-ext
+    # helpers used to stay broken after an otherwise successful update.
+    recovery = tuple(sorted(sway_sync.MISSING_STOCK_RECOVERY_KEYS))
+    for key in recovery:
+        path = home / key
+        assert path.exists() and key in updated, key
+        path.unlink()
+    review = run("review")
+    for key in recovery:
+        assert "WOULD RESTAGE: " + key in review, (key, review)
+        assert not (home / key).exists(), "Review must be read-only"
+    report = run("apply")
+    for key in recovery:
+        assert "RESTAGE: " + key in report, (key, report)
+        path = home / key
+        assert path.read_bytes() == desired[path]
+        assert json.loads(manifest.read_text())[key] == digest(desired[path])
+    # A deliberately customized helper remains personal and must not be
+    # replaced even when the old baseline still identifies its path.
+    personalized = home / recovery[0]
+    personalized.write_bytes(b"#!/usr/bin/env bash\\necho personal\\n")
+    assert "PRESERVE modified file" in run("apply")
+    assert personalized.read_bytes() == b"#!/usr/bin/env bash\\necho personal\\n"
+    # With no prior ownership baseline, a missing helper remains untouched.
+    untracked_key = recovery[1]
+    untracked = home / untracked_key
+    untracked.unlink()
+    untracked_baseline = json.loads(manifest.read_text())
+    untracked_baseline.pop(untracked_key)
+    manifest.write_text(json.dumps(untracked_baseline, indent=2) + "\\n")
+    review = run("review")
+    assert "MISSING (manual re-stage required): " + untracked_key in review
+    assert not untracked.exists()
+    run("apply")
+    assert not untracked.exists()
+    # Restore the fixture before exercising independent preservation tests.
+    untracked.write_bytes(desired[untracked])
+    baseline_restored = json.loads(manifest.read_text())
+    baseline_restored[untracked_key] = digest(desired[untracked])
+    manifest.write_text(json.dumps(baseline_restored, indent=2) + "\\n")
     # Native Sway entrypoint customizations are always preserved.
     native.write_text("# personal Sway config\\nset $mod Mod4\\n")
     assert "PRESERVE modified file: .config/sway/config" in run("review")
