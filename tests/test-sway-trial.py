@@ -119,6 +119,16 @@ for chord, action in expected_parity.items():
     assert bindings.get(chord) == [action], (chord, bindings.get(chord))
 assert "exec fuzzel" not in CONFIG
 setup = (TRIAL / "setup.sh").read_text(encoding="utf-8")
+# WireGuard is compositor-neutral even though the protected Quickshell VPN
+# panel remains closed until layer-shell capture exclusion is available.
+shared_wireguard = ROOT / "config/awtarchy/scripts/quickshell_wireguard.sh"
+assert shared_wireguard.is_file() and not shared_wireguard.is_symlink()
+assert shared_wireguard.read_bytes() == (ROOT / "config/hypr/scripts/quickshell_wireguard.sh").read_bytes()
+for entry in ("shared_wireguard_source", "shared_wireguard_target",
+              'install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"'):
+    assert entry in setup
+assert 'result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"]' in (TRIAL / "sync.py").read_text()
+assert '"/hypr/scripts/quickshell_wireguard.sh": "/awtarchy/scripts/quickshell_wireguard.sh"' in (TRIAL / "render-quickshell.py").read_text()
 assert "foot fuzzel" not in setup
 assert "sources=(config awtwall.sh session.sh" in setup
 assert 'login_audio_target="$config/sway/awtarchy/assets/awtarchy-login.mp3"' in setup
