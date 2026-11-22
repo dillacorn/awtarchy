@@ -218,33 +218,34 @@ def hypr_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
 
 
 def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
-    """Import the latest safe Sway display state, never stale trial overrides.
+    """Read Sway's current nwg-displays blocks before legacy trial values.
 
-    The active Sway config includes ~/.config/sway/outputs, which nwg-displays
-    saves independently of the Awtarchy trial profile. Use that last. If it
-    contains an unsupported/ambiguous rule for a connector, leave that output
-    to native Umbriel defaults rather than importing an older trial value.
+    nwg-displays writes 'output "DP-1" { ... }' in ~/.config/sway/outputs.
+    Older Awtarchy imports sometimes used single-line output commands.
+    Parse both as data, never run Sway directives or inherit keybindings.
     """
     paths = [
         home / ".config/sway/awtarchy-trial/config",
         home / ".config/sway/awtarchy-trial/outputs",
         home / ".config/sway/outputs",
     ]
-    mode_line = re.compile(
-        r"\s*output\s+([A-Za-z0-9_.-]+)\s+mode\s+"
-        r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz\s+"
-        r"position\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*"
-    )
-    sync_line = re.compile(
-        r"\s*output\s+([A-Za-z0-9_.-]+)\s+adaptive_sync\s+(on|off)\s*"
-    )
-    output_line = re.compile(r"\s*output\s+([A-Za-z0-9_.-]+)(?:\s|$)")
+    name_pattern = r"[A-Za-z0-9_.-]+"
+    mode_pattern = r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz"
+    header = re.compile(r'\s*output\s+"(' + name_pattern + r')"\s*\{\s*')
+    output_name = re.compile(
+        r'\s*output\s+(?:"([^"]+)"|(' + name_pattern + r'))(?:\s|$)')
+    inline = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+mode\s+' +
+        mode_pattern +
+        r'\s+(?:position|pos)\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*')
+    sync = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+adaptive_sync\s+(on|off)\s*')
     values: dict[str, dict] = {}
     for index, path in enumerate(paths):
         text = safe_read(path)
         if text is None:
-            # A linked, unowned or unreadable saved output file is not a
-            # trustworthy reason to fall back to an older display profile.
+            # Never import old values when a newer output file is linked,
+            # unowned or inaccessible. The Umbriel native defaults are safer.
             if index == len(paths) - 1 and (path.exists() or path.is_symlink()):
                 return {}
             continue
@@ -252,15 +253,71 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
         adaptive: dict[str, bool] = {}
         seen: set[str] = set()
         invalid: set[str] = set()
-        for line in text.splitlines():
+        lines = text.splitlines()
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            i += 1
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            target = output_line.match(line)
-            if not target or target.group(1) not in connected:
+            start = header.fullmatch(line)
+            if start:
+                name = start.group(1)
+                fields: dict[str, str] = {}
+                broken = False
+                closed = False
+                while i < len(lines):
+                    entry = lines[i].strip()
+                    i += 1
+                    if entry == "}":
+                        closed = True
+                        break
+                    if not entry or entry.startswith("#"):
+                        continue
+                    key, _, value = entry.partition(" ")
+                    if key in ("mode", "pos", "position", "scale",
+                               "transform", "adaptive_sync"):
+                        if key in fields and fields[key] != value.strip():
+                            broken = True
+                        fields[key] = value.strip()
+                    # scale_filter/dpms and unknown directives are not
+                    # portable output properties; ignore as data.
+                if name not in connected:
+                    continue
+                seen.add(name)
+                pos = fields.get("pos", fields.get("position", ""))
+                position = re.fullmatch(r"(-?\d+)\s+(-?\d+)", pos)
+                mode_text = fields.get("mode", "")
+                mode_match = re.fullmatch(
+                    r"(?:--custom\s+)?" + mode_pattern, mode_text)
+                scale = fields.get("scale", "")
+                transform = fields.get("transform", "normal")
+                value = (output(name, mode_match.group(1),
+                                position.group(1) + "x" + position.group(2),
+                                scale, "0", transform)
+                         if mode_match and position and scale else None)
+                if not closed or broken or value is None:
+                    invalid.add(name)
+                    continue
+                if name in parsed and parsed[name] != value:
+                    invalid.add(name)
+                    continue
+                adaptive_text = fields.get("adaptive_sync")
+                if adaptive_text is not None:
+                    if adaptive_text not in ("on", "off"):
+                        invalid.add(name)
+                        continue
+                    adaptive[name] = adaptive_text == "on"
+                parsed[name] = value
                 continue
-            name = target.group(1)
+            match = output_name.match(line)
+            if not match:
+                continue
+            name = match.group(1) or match.group(2)
+            if name not in connected:
+                continue
             seen.add(name)
-            m = mode_line.fullmatch(line)
+            m = inline.fullmatch(line)
             if m:
                 value = output(name, m.group(2),
                                m.group(3) + "x" + m.group(4), m.group(5))
@@ -269,20 +326,18 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
                 elif name not in invalid:
                     parsed[name] = value
                 continue
-            v = sync_line.fullmatch(line)
+            v = sync.fullmatch(line)
             if v:
                 adaptive[name] = v.group(2) == "on"
                 continue
-            # Unknown current output directives cannot be silently replaced
-            # with a possibly stale value from another file.
             invalid.add(name)
         for name in seen:
             if name in invalid:
                 values.pop(name, None)
                 continue
             if name in parsed:
-                # Replacing the whole output avoids carrying old VRR policy
-                # forward when nwg-displays changed the mode but omitted it.
+                # Native Sway modes override stale trial settings, including
+                # obsolete adaptive_sync values and transforms.
                 values[name] = parsed[name]
             if name in adaptive and name in values:
                 if adaptive[name]:
