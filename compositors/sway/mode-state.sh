@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sway owns the native mode; publish only confirmed IPC state to Quickshell.
-# Save noalt independently of the other compositors and restore it once per login.
+# Persist all native submaps independently of the other compositors on login.
 set -euo pipefail
 
 [[ "${XDG_CURRENT_DESKTOP:-}" == sway && -n "${WAYLAND_DISPLAY:-}" ]] || {
@@ -79,8 +79,77 @@ publish() {
 save_preference() {
     local file value="$1"
     file="$(preference_file)" || return 1
-    # Mouse and VM remain session-only; entering either clears saved noalt.
-    [[ "$value" == noalt ]] && value="noalt"$'\n' || value=""
+    valid_mode "$value" || return 2
+    [[ "$value" == default ]] && value="" || value="$value"
+    atomic_write "$file" "$value"
+}
+
+read_preference() {
+    local file value=""
+    file="$(preference_file)" || return 1
+    check_file "$file" || return 1
+    if [[ -e "$file" && -s "$file" ]]; then
+        value="$(cat -- "$file")" || return 1
+        if [[ "$value" != noalt && "$value" != mouse && "$value" != vm ]] ||
+            { ! cmp -s -- "$file" <(printf '%s\n' "$value") &&
+              ! cmp -s -- "$file" <(printf '%s' "$value"); }; then
+            printf 'Ignoring malformed Sway submap preference\n' >&2
+            value=""
+        fi
+    fi
+    printf '%s' "$value"
+}
+
+sync_native() {
+    local actual
+    actual="$(mode_now)" || return 1
+    publish "$actual"
+}
+
+restore() {
+    local saved current response
+    saved="$(read_preference)" || return 1
+    current="$(mode_now)" || return 1
+    # Do not override a native mode already selected by the user or config.
+    if [[ -n "$saved" && "$current" == default ]]; then
+        response="$(swaymsg -r -t command "mode \"$saved\"")" || {
+            publish "$current"; return 1;
+        }
+        if ! jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' \
+                >/dev/null <<< "$response"; then
+            publish "$current"
+            printf 'Sway refused saved %s mode\n' "$saved" >&2
+            return 1
+        fi
+        current="$(mode_now)" || return 1
+        publish "$current" || return 1
+        [[ "$current" == "$saved" ]] || {
+            printf 'Sway did not confirm restored %s\n' "$saved" >&2; return 1;
+        }
+        return 0
+    fi
+    publish "$current"
+}
+
+case "$1" in
+    sync) sync_native ;;
+    save)
+        current="$(mode_now)"
+        publish "$current"
+        save_preference "$current"
+        ;;
+    restore) restore ;;
+    default|noalt|mouse|vm)
+        current="$(mode_now)"
+        [[ "$current" == "$1" ]] || {
+            printf 'Sway mode does not match native IPC\n' >&2
+            exit 1
+        }
+        publish "$current"
+        ;;
+    *) printf 'Invalid Sway mode action\n' >&2; exit 2 ;;
+esac
+\n'
     atomic_write "$file" "$value"
 }
 
