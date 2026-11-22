@@ -127,15 +127,20 @@ Genuinely compositor-neutral user helpers are progressively staged under
 `~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. Shared helpers include `default_applications.py`, which owns shared app preferences
 at `~/.config/awtarchy/default-applications.json`, and `screenshot_sound.sh`,
 which owns the compositor-neutral screenshot/login sound settings and playback.
-The one-shot `video_activity.py` helper guards automatic idle actions in
-Sway and Umbriel using only the active compositor's IPC and MPRIS playback.
-Hyprland, Sway and Umbriel share the application/sound implementations through
-native entrypoints where required; Hyprland keeps its separate native media guard. The historical Hyprland
+Hyprland, Sway and Umbriel call the same installed implementations through
+native entrypoints where required. The historical Hyprland
 source copy is retired. A successful, accepted managed update removes the
 installed legacy duplicate only when it is target-user-owned, byte-identical
 to the shared helper, unreferenced by known live configurations, and neither
 the file nor its relevant parent directories are symlinks. Personalized,
 linked, referenced, or unrecognized old copies remain untouched.
+
+Firefox video idle parity on Sway and Umbriel uses the session-scoped
+`MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` environment setting. Keep Firefox's
+native Wayland idle-inhibit protocol responsible for timer re-arming after
+playback ends; do not replace it with a timeout-only one-shot guard that
+could leave a previously deferred lock untriggered until user activity.
+Hyprland's existing media guard is intentionally separate.
 
 Keep native IPC/session adapters in their compositor directories. Do not
 silently overwrite customized shared helpers or create another Quickshell

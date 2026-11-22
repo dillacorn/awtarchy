@@ -12,7 +12,6 @@ trial="$config/sway/awtarchy-trial"
 lock="${AWTARCHY_SWAY_LOCK_SCRIPT:-$trial/lock.sh}"
 inhibitor="${AWTARCHY_SWAY_INHIBITOR_SCRIPT:-$config/hypr/scripts/idle_inhibitor_global.sh}"
 obs="${AWTARCHY_SWAY_OBS_SCRIPT:-$config/hypr/scripts/hypridle_action.sh}"
-video="${AWTARCHY_SWAY_VIDEO_SCRIPT:-$config/awtarchy/scripts/video_activity.py}"
 swaymsg="${AWTARCHY_SWAY_SWAYMSG:-swaymsg}"
 systemctl="${AWTARCHY_SWAY_SYSTEMCTL:-systemctl}"
 
@@ -27,13 +26,6 @@ guard_reason() {
     # not merely whether OBS is open. It does not require Hyprland IPC.
     if [[ -f "$obs" ]] && bash "$obs" obs-active >/dev/null 2>&1; then
         printf 'active OBS output\n'
-        return 0
-    fi
-    # Browser media wake locks may use a portal instead of Wayland inhibition.
-    # Only read MPRIS and visible Sway windows when an idle action fires.
-    if [[ -f "$video" && ! -L "$video" ]] &&
-       python3 "$video" >/dev/null 2>&1; then
-        printf 'visible video playback\n'
         return 0
     fi
     # Teams for Linux can legitimately hold a systemd inhibitor during a call.

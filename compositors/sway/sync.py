@@ -83,10 +83,6 @@ def expected_files(repo, home, temporary):
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")
     result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
-    shared_video = repo / "config/awtarchy/scripts/video_activity.py"
-    if shared_video.is_symlink() or not shared_video.is_file():
-        raise ValueError("Missing or unsafe shared video activity helper")
-    result[home / ".config/awtarchy/scripts/video_activity.py"] = shared_video.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
@@ -518,7 +514,6 @@ def main():
             new_helper = key in (
                 ".config/awtarchy/scripts/default_applications.py",
                 ".config/awtarchy/scripts/screenshot_sound.sh",
-                ".config/awtarchy/scripts/video_activity.py",
                 ".config/sway/workspaces",
                 ".local/bin/sway",
                 ".config/sway/config",
@@ -569,8 +564,7 @@ def main():
                         raise ValueError("Unsafe Sway portal configuration directory")
                     directory.mkdir(mode=0o700, exist_ok=True)
                 if key in (".config/awtarchy/scripts/default_applications.py",
-                           ".config/awtarchy/scripts/screenshot_sound.sh",
-                           ".config/awtarchy/scripts/video_activity.py"):
+                           ".config/awtarchy/scripts/screenshot_sound.sh"):
                     # Older installs may lack the shared folder. Guard every
                     # parent: a linked ~/.config/awtarchy is not permission
                     # to write into another user's customized config tree.

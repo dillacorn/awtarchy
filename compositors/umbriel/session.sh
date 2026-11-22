@@ -20,8 +20,12 @@ export QT_QPA_PLATFORMTHEME=qt5ct:qt6ct
 export QT6CT_PLATFORM_PLUGIN=qt6ct
 export GDK_BACKEND=wayland,x11
 export MOZ_ENABLE_WAYLAND=1
+# Firefox's portal wake lock can silently fail under wlroots-compatible WMs.
+# Native Wayland idle-inhibit lets the compositor re-arm timers on video pause.
+export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit
 session_env=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-             QT_QPA_PLATFORMTHEME QT6CT_PLATFORM_PLUGIN GDK_BACKEND MOZ_ENABLE_WAYLAND)
+             QT_QPA_PLATFORMTHEME QT6CT_PLATFORM_PLUGIN GDK_BACKEND
+             MOZ_ENABLE_WAYLAND MOZ_WAKE_LOCK_TYPE)
 if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     dbus-update-activation-environment --systemd "${session_env[@]}" || true
 fi

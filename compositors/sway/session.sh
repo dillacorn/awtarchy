@@ -7,6 +7,8 @@ set -euo pipefail
 # Also cover the live Sway Quickshell launcher and D-Bus activation;
 # the privileged Ly wrapper adopts this for every app on the next login.
 export QT_QPA_PLATFORMTHEME=qt5ct:qt6ct
+# Applies to native Sway apps and D-Bus/systemd-launched Firefox instances.
+export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit
 # Update D-Bus/systemd-launched desktop apps as well as direct Sway exec
 # children. The root-owned Ly session wrapper exports the Qt/GTK theme first.
 # Missing variables are ignored by these environment import helpers.
@@ -16,6 +18,7 @@ session_environment=(
     QT6CT_PLATFORM_PLUGIN QT_AUTO_SCREEN_SCALE_FACTOR
     QT_WAYLAND_DISABLE_WINDOWDECORATION GTK_THEME XCURSOR_THEME
     XCURSOR_SIZE GDK_BACKEND CLUTTER_BACKEND MOZ_ENABLE_WAYLAND
+    MOZ_WAKE_LOCK_TYPE
 )
 if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     dbus-update-activation-environment --systemd "${session_environment[@]}" || true

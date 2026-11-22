@@ -9,7 +9,6 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Compositor-neutral scripts | `~/.config/awtarchy/scripts/` |
 | Shared default-app launcher | `~/.config/awtarchy/scripts/default_applications.py` |
 | Shared screenshot/login sound preferences and playback | `~/.config/awtarchy/scripts/screenshot_sound.sh` |
-| One-shot video activity guard for Umbriel/Sway | `~/.config/awtarchy/scripts/video_activity.py` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |
@@ -23,12 +22,14 @@ single shared implementation. They preserve existing capture/Quick Settings
 paths while installed source and state live under Awtarchy's shared tree.
 Personalized old entrypoints remain protected by managed update baselines.
 
-The video activity guard is a single, read-only Python helper. At an automatic
-idle timeout it tests playing MPRIS video against currently visible native
-Umbriel or Sway windows, including XWayland, to avoid treating paused, hidden,
-or music-only playback as an unlimited wake lock. Hyprland retains its own
-Hyprland-native media guard. This does not alter manual locking, portals,
-or install a polling daemon.
+Firefox's Umbriel/Sway wake-lock selection is a **session environment** rule,
+not a shared polling script. `MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` forces
+Firefox's Wayland idle-inhibit protocol instead of a portal backend that may
+report success without inhibiting idle. Both compositor sessions import it
+into their app and D-Bus/systemd launch environments. Restart the compositor
+session and every Firefox instance to test it. This keeps the native idle
+timer lifecycle: playing video inhibits; paused video releases the inhibitor.
+Hyprland's existing video guard remains unchanged.
 
 Native commands must use the active compositor's IPC and fail visibly
 when that session is unavailable. Do not copy another compositor's

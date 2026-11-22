@@ -11,7 +11,6 @@ trial="$config/umbriel/awtarchy"
 lock="${AWTARCHY_UMBRIEL_LOCK_SCRIPT:-$trial/lock.sh}"
 inhibitor="${AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT:-$config/hypr/scripts/idle_inhibitor_global.sh}"
 obs="${AWTARCHY_UMBRIEL_OBS_SCRIPT:-$config/hypr/scripts/hypridle_action.sh}"
-video="${AWTARCHY_UMBRIEL_VIDEO_SCRIPT:-$config/awtarchy/scripts/video_activity.py}"
 umbriel="${AWTARCHY_UMBRIEL_BIN:-umbriel}"
 systemctl="${AWTARCHY_UMBRIEL_SYSTEMCTL:-systemctl}"
 
@@ -26,14 +25,6 @@ guard_reason() {
     # not merely whether OBS is open. It does not require Hyprland IPC.
     if [[ -f "$obs" ]] && bash "$obs" obs-active >/dev/null 2>&1; then
         printf 'active OBS output\n'
-        return 0
-    fi
-    # Firefox and some other players route wake locks through a desktop
-    # portal instead of Wayland idle-inhibit. Check real playing video on a
-    # visible Umbriel window only at timeout, not through a polling daemon.
-    if [[ -f "$video" && ! -L "$video" ]] &&
-       python3 "$video" >/dev/null 2>&1; then
-        printf 'visible video playback\n'
         return 0
     fi
     # Teams for Linux can legitimately hold a systemd inhibitor during a call.
