@@ -1716,3 +1716,7 @@ ee1104d3afc2bab490f5b02cb3cb6f17e280d2197d758da115e7ad13d7a504a9	.config/quicksh
 
 # 2026-11-22 shared Quickshell app-state backend, byte-identical to stock Hyprland implementation.
 bb187cdaf3d6448a8b4d078df5098b39f4fd6ff7f8ab8b2417e39f3ab9dbedf3	.config/awtarchy/scripts/quickshell_application_state.sh
+
+# 2026-11-22 shared Keep Awake backend for Sway, Umbriel and Hyprland.
+83624f2948cb52c3b2462183db84530d91a117a09a35f120f4fa4e59b50a2e3a	.config/awtarchy/scripts/idle_inhibitor_global.sh
+4b28c1feef3fa061f26ad65bdfce3b9d43e4b953176ad2c0c6edbc18c8071951	.config/quickshell/awtarchy/SystemState.qml
