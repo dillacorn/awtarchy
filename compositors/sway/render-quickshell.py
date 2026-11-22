@@ -224,6 +224,15 @@ def render(source: Path, destination: Path, trial: Path):
                 if path.name in CAPTURE_SURFACES:
                     text = disable_unavailable_capture_controls(
                         text, CAPTURE_SURFACES[path.name])
+                if path.name == "NetworkMenu.qml":
+                    # Native layer-shell privacy exclusion is unverified in
+                    # Sway and Umbriel. A customized helper returning success
+                    # must not permit VPN secrets to appear in a captured layer.
+                    guard = 'readonly property bool vpnLayerCaptureSupported: true'
+                    if text.count(guard) != 1:
+                        raise ValueError("Network VPN capture gate changed")
+                    text = text.replace(
+                        guard, 'readonly property bool vpnLayerCaptureSupported: false', 1)
                 for old, new in TRANSLATIONS.items():
                     text = text.replace(old, new)
                 if path.name in SWAY_LAYER_FLYOUTS:
