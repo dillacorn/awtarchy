@@ -578,7 +578,7 @@ Singleton {
         }
         vpnPrivacyUnlockPending = false;
         vpnPrivacyAction = "unlock";
-        vpnPrivacyProcess.exec([root.sensitiveCaptureScript, "network", "unlock"]);
+        vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "unlock"]);
     }
 
     function openVpnView() {
@@ -596,7 +596,10 @@ Singleton {
         vpnPrivacyUnlockPending = false;
         vpnPrivacyOpening = true;
         vpnPrivacyAction = "lock";
-        vpnPrivacyProcess.exec([root.sensitiveCaptureScript, "network", "lock"]);
+        // Bash must start even when the optional compositor helper is absent;
+        // otherwise Process may fail to spawn and leave vpnPrivacyOpening stuck.
+        // A missing helper now exits nonzero and the visible fail-closed handler runs.
+        vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"]);
     }
 
     function closeVpnView() {
@@ -783,7 +786,7 @@ Singleton {
     Component.onCompleted: {
         networkWindow.visible = false;
         root.vpnPrivacyAction = "unlock";
-        vpnPrivacyProcess.exec([root.sensitiveCaptureScript, "network", "unlock"]);
+        vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "unlock"]);
     }
 
     IpcHandler {
