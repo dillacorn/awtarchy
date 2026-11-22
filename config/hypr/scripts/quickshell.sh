@@ -282,7 +282,7 @@ start_shell() {
     # Keep this in the manager so customized hyprland.lua startup survives
     # unchanged through Awtarchy updates. Other compositors restore in session.sh.
     if [[ "$CONFIG_NAME" == awtarchy && "${desktop,,}" == hyprland* ]]; then
-        theme_restore="$CONFIG_HOME/hypr/scripts/quickshell_theme_restore.sh"
+        theme_restore="$CONFIG_HOME/awtarchy/scripts/quickshell_theme_restore.sh"
         if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
             bash "$theme_restore" ||
                 printf 'quickshell.sh: could not restore the selected Hyprland theme.\n' >&2
