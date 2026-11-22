@@ -80,6 +80,8 @@ import json, os, pathlib, sys
 p = pathlib.Path(os.environ["MOCK_MODE_FILE"])
 args = sys.argv[1:]
 if args == ["-r", "-t", "get_binding_state"]:
+    if os.environ.get("MOCK_NO_IPC") == "1":
+        sys.exit(9)
     print(json.dumps({"name": p.read_text().strip()}))
 elif args[:3] == ["-r", "-t", "command"]:
     name = args[3].removeprefix('mode "').removesuffix('"')
@@ -166,6 +168,15 @@ else:
     assert preference.read_text() == "vm\n"
     assert restore().returncode == 0
     assert state.read_text() == "vm"
+
+    # Relogin with unavailable IPC must not display a previous mode.
+    live = runtime / "awtarchy-sway-submap"
+    live.write_text("noalt")
+    assert restore(MOCK_NO_IPC="1").returncode != 0
+    assert not live.exists()
+    assert preference.read_text() == "vm\n"
+    assert restore().returncode == 0
+    assert live.read_text().strip() == "vm"
 
     # Invalid/user-controlled state is never dispatched or overwritten.
     state.write_text("default")

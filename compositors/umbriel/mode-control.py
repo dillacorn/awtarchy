@@ -14,17 +14,22 @@ MODES = {"default", "noalt", "mouse", "vm"}
 
 
 def active() -> str:
-    result = subprocess.run(["umbriel", "submap", "--json"], check=True,
-                            capture_output=True, text=True, timeout=5)
-    value = json.loads(result.stdout)
-    if isinstance(value, dict):
-        if "err" in value:
-            raise ValueError(str(value["err"]))
-        value = value.get("ok")
-    mode = "default" if value is None else value
-    if not isinstance(mode, str) or mode not in MODES:
-        raise ValueError("Unexpected native Umbriel submap: " + repr(mode))
-    return mode
+    try:
+        result = subprocess.run(["umbriel", "submap", "--json"], check=True,
+                                capture_output=True, text=True, timeout=5)
+        value = json.loads(result.stdout)
+        if isinstance(value, dict):
+            if "err" in value:
+                raise ValueError(str(value["err"]))
+            value = value.get("ok")
+        mode = "default" if value is None else value
+        if not isinstance(mode, str) or mode not in MODES:
+            raise ValueError("Unexpected native Umbriel submap: " + repr(mode))
+        return mode
+    except (ValueError, OSError, subprocess.CalledProcessError,
+            subprocess.TimeoutExpired, json.JSONDecodeError):
+        clear_unverified_state()
+        raise
 
 
 def state_file() -> Path:
@@ -37,6 +42,19 @@ def state_file() -> Path:
             or st.st_uid != os.getuid() or st.st_mode & 0o077):
         raise ValueError("Unsafe XDG_RUNTIME_DIR")
     return directory / "awtarchy-umbriel-submap"
+
+
+def clear_unverified_state():
+    """An old runtime indicator cannot stand in for unavailable native IPC."""
+    try:
+        target = state_file()
+        if (target.is_symlink() or target.exists() and
+                (not target.is_file() or target.stat().st_uid != os.getuid())):
+            return
+        target.unlink(missing_ok=True)
+    except (ValueError, OSError):
+        # No trusted directory/file, so no pathname may be modified.
+        pass
 
 
 def publish(mode: str):

@@ -67,6 +67,17 @@ preference_file() {
     printf '%s/sway-submap\n' "$dir"
 }
 
+# On an IPC failure, the previous login's runtime file is not proof of
+# the current native submap. Remove only a safe, user-owned regular file;
+# never edit the persistent preference or follow a linked state path.
+clear_unverified_state() {
+    local file
+    file="$(runtime_file)" || return 1
+    check_file "$file" || return 1
+    [[ -e "$file" ]] || return 0
+    rm -f -- "$file"
+}
+
 publish() {
     local file value
     file="$(runtime_file)" || return 1
@@ -113,14 +124,23 @@ read_preference() {
 
 sync_native() {
     local actual
-    actual="$(mode_now)" || return 1
+    actual="$(mode_now)" || {
+        clear_unverified_state || true
+        return 1
+    }
     publish "$actual"
 }
 
 restore() {
     local saved current response
-    saved="$(read_preference)" || return 1
-    current="$(mode_now)" || return 1
+    saved="$(read_preference)" || {
+        clear_unverified_state || true
+        return 1
+    }
+    current="$(mode_now)" || {
+        clear_unverified_state || true
+        return 1
+    }
     # Never override a different native mode picked by custom startup.
     if [[ -n "$saved" && "$current" == default ]]; then
         response="$(swaymsg -r -t command "mode \"$saved\"")" || {

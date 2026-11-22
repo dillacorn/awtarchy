@@ -85,8 +85,13 @@ else:
     assert native.read_text() == "mouse"
 
     # Missing IPC cannot be interpreted as success or rewrite the preference.
+    # A runtime state left by an earlier login must no longer show a stale mode.
+    live_state.write_text("vm")
     assert call("sync", MOCK_NO_IPC="1").returncode != 0
+    assert not live_state.exists()
     assert preference.read_text() == "mouse\n"
+    assert call("restore").returncode == 0
+    assert live_state.read_text() == "mouse"
 
     native.write_text("default")
     preference.write_text("corrupt\n")
