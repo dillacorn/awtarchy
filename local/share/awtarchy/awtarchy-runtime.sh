@@ -8442,7 +8442,8 @@ cleanup_retired_shared_default_apps() {
   local needle='hypr/scripts/default_applications.py' root result
 
   [[ -e "$legacy" || -L "$legacy" ]] || return 0
-  if [[ ! -f "$legacy" || -L "$legacy" || ! -O "$legacy" ]]; then
+  if [[ ! -f "$legacy" || -L "$legacy" ||
+        "$(stat -c %u -- "$legacy" 2>/dev/null)" != "$(id -u "$TARGET_USER")" ]]; then
     warn "Preserved unowned, linked or nonregular legacy default-app helper: $legacy"
     return 0
   fi
@@ -8478,7 +8479,7 @@ cleanup_retired_shared_default_apps() {
     esac
   done
 
-  if rm -f -- "$legacy"; then
+  if run_target rm -f -- "$legacy"; then
     log "Removed byte-identical, unreferenced legacy default-app script (shared script retained)."
   else
     warn "Unable to remove exact duplicate helper; the shared script is in place."
