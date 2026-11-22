@@ -127,8 +127,10 @@ Genuinely compositor-neutral user helpers are progressively staged under
 `~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. Shared helpers include `default_applications.py`, which owns shared app preferences
 at `~/.config/awtarchy/default-applications.json`, and `screenshot_sound.sh`,
 which owns the compositor-neutral screenshot/login sound settings and playback.
-Hyprland, Sway and Umbriel call the same installed implementations through
-native entrypoints where required. The historical Hyprland
+The one-shot `video_activity.py` helper guards automatic idle actions in
+Sway and Umbriel using only the active compositor's IPC and MPRIS playback.
+Hyprland, Sway and Umbriel share the application/sound implementations through
+native entrypoints where required; Hyprland keeps its separate native media guard. The historical Hyprland
 source copy is retired. A successful, accepted managed update removes the
 installed legacy duplicate only when it is target-user-owned, byte-identical
 to the shared helper, unreferenced by known live configurations, and neither
