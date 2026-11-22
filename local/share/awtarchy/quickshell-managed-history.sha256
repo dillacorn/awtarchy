@@ -1729,3 +1729,6 @@ eacbd9ee31cdbc78f80fa24646a8fe3603a841c34e16363d1141cf8b6fb71104	.config/awtarch
 
 # 2026-11-22 replace duplicate legacy volume backend with checked shared delegation.
 5831438c5af374ecd064a3bcca80e5485c4e5517680bffd5e42c3ee5fe00d48f	.config/hypr/scripts/quickshell_volume.sh
+
+# 2026-11-22 use the packaged-first shared Awtwall launcher from Hyprland binds and session startup.
+dfedab491ef1dc076a9579bbf6ac15348fc658b83296acdcbc2e22c23119b116	.config/hypr/hyprland.lua

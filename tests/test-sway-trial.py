@@ -136,7 +136,7 @@ assert '/usr/bin/awtwall' in shared_awtwall.read_text()
 hyprland = (ROOT / "config/hypr/hyprland.lua").read_text()
 hypr_init = (ROOT / "config/hypr/scripts/awtwall-awtarchy-init.sh").read_text()
 for action in ("--random-current", "--random-all", "--random-all-different"):
-    assert hyprland.count("bash ~/.config/awtarchy/scripts/awtwall.sh " + action) == 2
+    assert hyprland.count('"bash ~/.config/awtarchy/scripts/awtwall.sh ' + action + '"') == 2
 assert 'wallpicker awtwall --resume' not in hyprland
 assert 'foot --app-id wallpicker bash ~/.config/awtarchy/scripts/awtwall.sh --resume' in hyprland
 assert 'exec bash "$helper" --restore' in hypr_init
