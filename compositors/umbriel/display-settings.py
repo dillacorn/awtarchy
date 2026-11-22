@@ -243,7 +243,7 @@ def scale_status(name: str, outputs: dict | None = None) -> dict:
     require(isinstance(current, dict) and current.get("enabled") is True,
             "Monitor is unavailable or disabled: " + name)
     mode = current.get("mode")
-    match = re.fullmatch(r"([0-9]+)x([0-9]+)@[0-9]+(?:\\.[0-9]+)?", mode or "")
+    match = re.fullmatch(r"([0-9]+)x([0-9]+)@[0-9]+(?:\.[0-9]+)?", mode or "")
     require(match is not None, "Invalid active monitor mode")
     return {"scale": current["scale"], "width": int(match.group(1)),
             "height": int(match.group(2))}
