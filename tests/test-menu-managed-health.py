@@ -29,6 +29,7 @@ assert source.index('      menu_managed_file_health\n') < source.index('      ma
 assert source.index('      menu_managed_file_health\n') > source.index('    check-update)\n')
 assert 'sudo' not in health and 'subprocess' not in health
 assert 'os.link(name, target, follow_symlinks=False)' in health
+assert '".config/awtarchy/scripts/awtwall.sh"' in health
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     home = Path(d) / "home"
@@ -48,6 +49,15 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (stock / name).chmod(0o755)
     (baseline / "manifest.paths").write_text(rel + "\n")
     target = live / name
+    # The new shared Awtwall backend is part of the same verified managed
+    # baseline and must be recovered without modifying the native adapters.
+    awtwall_rel = ".config/awtarchy/scripts/awtwall.sh"
+    awtwall_source = stock / "awtwall.sh"
+    awtwall_original = b"#!/usr/bin/env bash\nprintf 'stock awtwall\\n'\n"
+    awtwall_source.write_bytes(awtwall_original)
+    awtwall_source.chmod(0o755)
+    (baseline / "manifest.paths").write_text(rel + "\n" + awtwall_rel + "\n")
+    awtwall_target = live / "awtwall.sh"
 
     def run(candidate_home=home, candidate_state=state, sway=0, umbriel=0):
         return subprocess.run(
@@ -59,6 +69,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     result = run()
     assert result.returncode == 0, result.stderr
     assert target.read_bytes() == original
+    assert awtwall_target.read_bytes() == awtwall_original
+    assert stat.S_IMODE(awtwall_target.stat().st_mode) == 0o755
     assert stat.S_IMODE(target.stat().st_mode) == 0o755
     assert "restored missing managed file" in result.stdout
     assert not list(live.glob(".awtarchy-health-*"))

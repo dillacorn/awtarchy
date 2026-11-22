@@ -1848,6 +1848,7 @@ required = [
     ".config/awtarchy/scripts/idle_inhibitor_global.sh",
     ".config/awtarchy/scripts/obs_output_active.sh",
     ".config/awtarchy/scripts/quickshell_volume.sh",
+    ".config/awtarchy/scripts/awtwall.sh",
 ]
 if safe_regular(home / ".config/hypr/hyprland.lua", 2_000_000) is not None:
     required += [
