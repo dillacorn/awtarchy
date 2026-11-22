@@ -4299,7 +4299,7 @@ copy_awtarchy_configs_stage() {
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        for helper in default_applications.py screenshot_sound.sh; do
+        for helper in default_applications.py screenshot_sound.sh video_activity.py; do
           shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
           shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
           [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
@@ -4416,7 +4416,7 @@ EOF
   fi
   # Shared scripts are executable; user preferences remain private.
   local shared_helper
-  for shared_helper in default_applications.py screenshot_sound.sh; do
+  for shared_helper in default_applications.py screenshot_sound.sh video_activity.py; do
     if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
           ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
       run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||

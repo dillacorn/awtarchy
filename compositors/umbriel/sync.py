@@ -228,7 +228,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     for name in ("session.sh", "diagnose-session.sh", "awtwall.sh", "ipc.sh", "monitor-info.py", "workspace-state.py",
                  "workspace-events.py", "capture.sh", "toggle-utility.py",
                  "display-settings.py", "lock.sh", "lock-manager.sh", "lock-capture.sh",
-                 "idle-action.sh", "idle-manager.py", "video-activity.py", "swayidle.conf",
+                 "idle-action.sh", "idle-manager.py", "swayidle.conf",
                  "mode-control.py", "resize.py", "animations.sh",
                  "default-apps.sh", "steam-layout.sh", "workspace-nav.py",
                  "screenshare-guard.sh", "screenshare-guard.py",
@@ -257,6 +257,10 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")
     result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
+    shared_video = repo / "config/awtarchy/scripts/video_activity.py"
+    if shared_video.is_symlink() or not shared_video.is_file():
+        raise ValueError("Missing or unsafe shared video activity helper")
+    result[home / ".config/awtarchy/scripts/video_activity.py"] = shared_video.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"

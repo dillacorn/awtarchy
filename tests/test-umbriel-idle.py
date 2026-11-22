@@ -18,8 +18,9 @@ for name in ("idle-action.sh", "session.sh", "lock.sh", "lock-manager.sh"):
 assert all(x in POLICY for x in ("timeout 180", "timeout 240", "timeout 540", "before-sleep", "umbriel/awtarchy/idle-action.sh"))
 assert '"-w", "-C", str(CONFIG)' in MANAGER and 'WAYLAND_DISPLAY=' in MANAGER
 assert 'idle_manager="$trial/idle-manager.py"' in SESSION and 'python3 "$idle_manager" start' in SESSION and "swayidle" in INSTALL
-for name in ("idle-action.sh", "idle-manager.py", "video-activity.py", "swayidle.conf"):
+for name in ("idle-action.sh", "idle-manager.py", "swayidle.conf"):
     assert '"' + name + '"' in SYNC
+assert 'config/awtarchy/scripts/video_activity.py' in SYNC
 
 with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
     home = Path(t)
@@ -128,7 +129,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-video-check-") as temporary:
         MOCK_TITLE="Example Video",
         MOCK_URL="https://www.youtube.com/watch?v=123",
         MOCK_ALBUM="", MOCK_ARTIST="")
-    detector = UMB / "video-activity.py"
+    detector = ROOT / "config/awtarchy/scripts/video_activity.py"
 
     def detect(**changes):
         return subprocess.run(["python3", str(detector)],

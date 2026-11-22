@@ -29,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
     lock = home / "lock.sh"
     inhibitor = home / "inhibitor.sh"
     obs = home / "obs.sh"
+    video = home / "video.py"
     sway = home / "swaymsg"
     systemctl = home / "systemctl"
     lock.write_text('#!/usr/bin/env bash\n'
@@ -38,22 +39,26 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
                          '[[ "$AWTARCHY_TEST_INHIBITOR" == 1 ]]\n')
     obs.write_text('#!/usr/bin/env bash\n'
                    '[[ "$AWTARCHY_TEST_OBS" == 1 ]]\n')
+    video.write_text('#!/usr/bin/env python3\nimport os,sys\n'
+                     'sys.exit(0 if os.environ.get("AWTARCHY_TEST_VIDEO") == "1" else 1)\n')
     sway.write_text('#!/usr/bin/env bash\n'
                     'printf "sway %s\\n" "$*" >> "$AWTARCHY_TEST_EVENTS"\n'
                     'printf \'[{"success":true}]\\n\'\n')
     systemctl.write_text('#!/usr/bin/env bash\n'
                          'printf "systemctl %s\\n" "$*" >> "$AWTARCHY_TEST_EVENTS"\n')
-    for item in (lock, inhibitor, obs, sway, systemctl):
+    for item in (lock, inhibitor, obs, video, sway, systemctl):
         item.chmod(0o755)
     env = dict(os.environ, XDG_CURRENT_DESKTOP="sway",
                SWAYSOCK=str(home / "sway.sock"), WAYLAND_DISPLAY="wayland-1",
                AWTARCHY_SWAY_LOCK_SCRIPT=str(lock),
                AWTARCHY_SWAY_INHIBITOR_SCRIPT=str(inhibitor),
                AWTARCHY_SWAY_OBS_SCRIPT=str(obs),
+               AWTARCHY_SWAY_VIDEO_SCRIPT=str(video),
                AWTARCHY_SWAY_SWAYMSG=str(sway),
                AWTARCHY_SWAY_SYSTEMCTL=str(systemctl),
                AWTARCHY_TEST_EVENTS=str(output), AWTARCHY_TEST_LOCK_FAIL="0",
-               AWTARCHY_TEST_INHIBITOR="0", AWTARCHY_TEST_OBS="0")
+               AWTARCHY_TEST_INHIBITOR="0", AWTARCHY_TEST_OBS="0",
+               AWTARCHY_TEST_VIDEO="0")
     def call(action, **switches):
         output.write_text("")
         return subprocess.run(["bash", str(script), action],
@@ -74,11 +79,14 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
     result = call("suspend", AWTARCHY_TEST_LOCK_FAIL="1")
     assert result.returncode != 0
     assert output.read_text().splitlines() == ["lock lock"]
-    for key in ("AWTARCHY_TEST_INHIBITOR", "AWTARCHY_TEST_OBS"):
-        for action in ("dpms-off", "suspend"):
+    for key in ("AWTARCHY_TEST_INHIBITOR", "AWTARCHY_TEST_OBS",
+                "AWTARCHY_TEST_VIDEO"):
+        for action in ("lock", "dpms-off", "suspend"):
             result = call(action, **{key: "1"})
             assert result.returncode == 0
             assert output.read_text() == "", key
+    result = call("pre-sleep", AWTARCHY_TEST_VIDEO="1")
+    assert result.returncode == 0 and output.read_text() == "lock lock\n"
     result = call("pre-sleep", AWTARCHY_TEST_INHIBITOR="1")
     assert result.returncode == 0
     assert output.read_text() == "lock lock\n"
@@ -132,5 +140,70 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
                 pass
             else:
                 raise AssertionError("Hyprland session allowed to start Sway idle")
+
+
+# Shared detector: Sway tree IPC must distinguish visible video from music,
+# paused playback, XWayland windows, hidden workspaces and other sessions.
+with tempfile.TemporaryDirectory(prefix="awtarchy-sway-video-") as temp:
+    root = Path(temp)
+    binary = root / "bin"
+    binary.mkdir()
+    (binary / "swaymsg").write_text(
+        '#!/usr/bin/env python3\nimport os,sys\n'
+        'assert sys.argv[1:] == ["-r", "-t", "get_tree"]\n'
+        'print(os.environ.get("MOCK_SWAY_TREE", "{}"))\n')
+    (binary / "playerctl").write_text(
+        '#!/usr/bin/env python3\nimport os,sys\n'
+        'args=sys.argv[1:]\n'
+        'if args==["--list-all"]:\n'
+        '    print(os.environ.get("MOCK_PLAYER", "firefox.instance_1"))\n'
+        'elif len(args)>1 and args[1]=="status":\n'
+        '    print(os.environ.get("MOCK_STATUS", "Playing"))\n'
+        'elif len(args)>1 and args[1]=="metadata":\n'
+        '    print("\\x1f".join((os.environ.get("MOCK_TITLE", "Video Clip"),\n'
+        '                        os.environ.get("MOCK_URL", "https://youtube.com/watch?v=1"),\n'
+        '                        os.environ.get("MOCK_ALBUM", ""), "")))\n'
+        'else: sys.exit(3)\n')
+    for binary_file in binary.iterdir():
+        binary_file.chmod(0o755)
+    window = {"type": "con", "visible": True,
+              "app_id": "firefox", "name": "Video Clip - Mozilla Firefox"}
+    tree = {"type": "root", "nodes": [
+        {"type": "output", "nodes": [
+            {"type": "workspace", "visible": True, "nodes": [window]}]}]}
+    env_video = dict(os.environ, HOME=str(root),
+                     PATH=str(binary) + os.pathsep + os.environ.get("PATH", ""),
+                     XDG_CURRENT_DESKTOP="sway", WAYLAND_DISPLAY="wayland-mock",
+                     SWAYSOCK="sway-mock", MOCK_SWAY_TREE=json.dumps(tree),
+                     MOCK_STATUS="Playing", MOCK_TITLE="Video Clip",
+                     MOCK_PLAYER="firefox.instance_1", MOCK_URL="https://youtube.com/watch?v=1",
+                     MOCK_ALBUM="")
+    detector = ROOT / "config/awtarchy/scripts/video_activity.py"
+    assert detector.is_file()
+    def has_video(**values):
+        return subprocess.run(["python3", str(detector)],
+                              env=dict(env_video, **values),
+                              capture_output=True, text=True, timeout=8).returncode == 0
+    assert has_video(), "Sway playing video was not detected"
+    assert not has_video(MOCK_STATUS="Paused")
+    assert not has_video(MOCK_URL="https://music.youtube.com/watch?v=1")
+    assert not has_video(MOCK_ALBUM="Music Album")
+    assert not has_video(MOCK_TITLE="Unrelated Clip")
+    assert not has_video(MOCK_PLAYER="spotify")
+    assert not has_video(MOCK_SWAY_TREE="{}")
+    assert not has_video(MOCK_SWAY_TREE="{bad")
+    assert not has_video(SWAYSOCK="")
+    assert not has_video(XDG_CURRENT_DESKTOP="Hyprland")
+    hidden_tree = {"type": "root", "nodes": [{"type": "workspace",
+                   "visible": False, "nodes": [window]}]}
+    assert not has_video(MOCK_SWAY_TREE=json.dumps(hidden_tree))
+    hidden_window_tree = {"type": "root", "nodes": [{"type": "workspace",
+                   "visible": True, "nodes": [dict(window, visible=False)]}]}
+    assert not has_video(MOCK_SWAY_TREE=json.dumps(hidden_window_tree))
+    xwayland = {"type": "con", "visible": True, "app_id": None,
+                "window_properties": {"class": "firefox"},
+                "name": "Video Clip - Mozilla Firefox"}
+    x_tree = {"type": "workspace", "visible": True, "nodes": [xwayland]}
+    assert has_video(MOCK_SWAY_TREE=json.dumps(x_tree))
 
 print("PASS: Sway idle lock, DPMS, guarded suspend, inhibitors and managed daemon")

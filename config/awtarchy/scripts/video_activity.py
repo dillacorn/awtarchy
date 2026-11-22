@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check active visible video at Umbriel's idle timeout, without a daemon.
+"""Check active visible video at compositor idle timeouts, without a daemon.
 
 Exit 0 only for confidently matched, playing MPRIS video on a visible window.
 Missing playerctl/IPC/metadata fails closed (the ordinary idle policy applies).
@@ -47,7 +47,7 @@ def command(args, seconds=2):
     return result.stdout if result.returncode == 0 else None
 
 
-def visible_windows():
+def umbriel_visible_windows():
     raw = command(["umbriel", "windows", "--json"], 2)
     if raw is None:
         return ()
@@ -68,6 +68,55 @@ def visible_windows():
         and isinstance(window.get("app_id"), str)
         and isinstance(window.get("title"), str)
     )
+
+
+def sway_visible_windows():
+    # Keep this compositor-specific IPC adapter entirely read-only. A hidden
+    # workspace, scratchpad or tab cannot hold off normal idle locking.
+    raw = command(["swaymsg", "-r", "-t", "get_tree"], 2)
+    if raw is None:
+        return ()
+    try:
+        tree = json.loads(raw)
+    except (ValueError, TypeError):
+        return ()
+    if not isinstance(tree, dict):
+        return ()
+    found = []
+
+    def descend(node, on_visible_workspace=False, depth=0):
+        if depth > 24 or not isinstance(node, dict) or len(found) >= 256:
+            return
+        kind = node.get("type")
+        if kind == "workspace":
+            on_visible_workspace = node.get("visible") is True
+        if on_visible_workspace and kind in ("con", "floating_con"):
+            app_id = node.get("app_id")
+            if not isinstance(app_id, str) or not app_id:
+                props = node.get("window_properties")
+                app_id = props.get("class", "") if isinstance(props, dict) else ""
+            title = node.get("name", "")
+            if (node.get("visible") is True
+                    and isinstance(app_id, str)
+                    and isinstance(title, str)):
+                found.append((app_id, title))
+        for label in ("nodes", "floating_nodes"):
+            children = node.get(label, ())
+            if isinstance(children, list):
+                for child in children:
+                    descend(child, on_visible_workspace, depth + 1)
+
+    descend(tree)
+    return tuple(found)
+
+
+def visible_windows():
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").casefold()
+    if desktop == "umbriel":
+        return umbriel_visible_windows()
+    if desktop == "sway":
+        return sway_visible_windows()
+    return ()
 
 
 def media_is_audio(player, title, url, album):
@@ -109,8 +158,10 @@ def playing_visible_video(windows):
 
 
 def main():
-    if (os.environ.get("XDG_CURRENT_DESKTOP", "").casefold() != "umbriel"
-            or not os.environ.get("WAYLAND_DISPLAY")):
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").casefold()
+    if (desktop not in ("umbriel", "sway")
+            or not os.environ.get("WAYLAND_DISPLAY")
+            or (desktop == "sway" and not os.environ.get("SWAYSOCK"))):
         return 1
     return 0 if playing_visible_video(visible_windows()) else 1
 
