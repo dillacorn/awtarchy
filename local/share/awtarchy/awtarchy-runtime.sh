@@ -8442,6 +8442,19 @@ cleanup_retired_shared_default_apps() {
   local needle='hypr/scripts/default_applications.py' root result
 
   [[ -e "$legacy" || -L "$legacy" ]] || return 0
+  # Never remove through a linked directory, even when the final file is
+  # regular and byte-identical: its actual location is user-managed.
+  local ancestor
+  for ancestor in \
+    "$HOME_DIR/.config" "$HOME_DIR/.config/hypr" \
+    "$HOME_DIR/.config/hypr/scripts" "$HOME_DIR/.config/awtarchy" \
+    "$HOME_DIR/.config/awtarchy/scripts"
+  do
+    if [[ -L "$ancestor" ]]; then
+      warn "Preserved legacy helper through a linked parent directory: $ancestor"
+      return 0
+    fi
+  done
   if [[ ! -f "$legacy" || -L "$legacy" ||
         "$(stat -c %u -- "$legacy" 2>/dev/null)" != "$(id -u "$TARGET_USER")" ]]; then
     warn "Preserved unowned, linked or nonregular legacy default-app helper: $legacy"
