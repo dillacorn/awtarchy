@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Umbriel XDG flyout rendering: live capture eyes and pre-reveal placement.
+
+Sway keeps its layer-shell flyouts; Umbriel uses compositor-protected XDG
+windows because block_capture is currently a window rule, not a layer rule.
+"""
+from __future__ import annotations
+
+import re
+
+
+def source_property(original: str, name: str) -> str:
+    marker = "    readonly property int " + name + ":"
+    start = original.index(marker)
+    next_decl = re.search(
+        r"(?m)^    (?:readonly property|property|function|on[A-Z]) ",
+        original[start + len(marker):],
+    )
+    if next_decl is None:
+        raise ValueError("Missing source property boundary: " + name)
+    return original[start:start + len(marker) + next_decl.start()].rstrip()
+
+
+def restore_capture_ui(text: str, original: str, surface: str) -> str:
+    """Restore real persisted capture choices, not Sway's inert placeholders."""
+    start = original.index("    readonly property bool captureAllowed:")
+    end = original.index("    readonly property bool settingsDirty:", start)
+    old = "    readonly property bool captureAllowed: true\n"
+    if text.count(old) != 1:
+        raise ValueError("Capture property drift: " + surface)
+    text = text.replace(old, original[start:end], 1)
+
+    capture_line = "        || savedView.captureAllowed !== captureAllowed\n"
+    start = original.index("    readonly property bool settingsDirty:")
+    end = original.index(capture_line, start) + len(capture_line)
+    restored = original[start:end]
+    disabled = restored.replace(capture_line, "")
+    if text.count(disabled) != 1:
+        raise ValueError("Capture Save state drift: " + surface)
+    text = text.replace(disabled, restored, 1)
+
+    pattern = r"(?ms)^    function toggleCaptureAllowed\(\) \{.*?^    \}"
+    source_fn = re.search(pattern, original)
+    stub = re.search(pattern, text)
+    if source_fn is None or stub is None:
+        raise ValueError("Capture toggle missing: " + surface)
+    if "capture exclusion is unavailable" not in stub.group():
+        raise ValueError("Unrecognized capture toggle: " + surface)
+    text = text[:stub.start()] + source_fn.group() + text[stub.end():]
+
+    writer = 'BarState.captureAllowedFor("' + surface + '") ? "true" : "false"'
+    if text.count(writer) != 1:
+        raise ValueError("Capture persistence drift: " + surface)
+    text = text.replace(writer, 'captureAllowed ? "true" : "false"', 1)
+
+    # Title changes update the compositor rule immediately. Do not remap an
+    # XDG window for a capture preference or reset.
+    for original_flag in (
+        "privacyRemapPending = true;",
+        "privacyRemapPending = wasCaptureAllowed;",
+        "privacyRemapPending = privacyRemapPending || wasCaptureAllowed;",
+    ):
+        text = text.replace(original_flag, "privacyRemapPending = false;")
+    return text
+
+
+def render_floating(text: str, original: str, filename: str, sway) -> str:
+    """Replace Sway's non-capturable PanelWindow with a movable XDG toplevel."""
+    window, role, placement = sway.SWAY_LAYER_FLYOUTS[filename]
+    opening = (
+        f"    UmbrielFlyoutWindow {{\n        id: {window}\n"
+        f'        surfaceRole: "{role}"\n'
+        f"        placement: root.{placement}\n"
+    )
+    if filename == "Notifications.qml":
+        opening += "        edgeAnchor: root.anchorAlongEdge\n"
+    method = "setWindowSize" if filename == "Launcher.qml" else "applyWindowSize"
+    opening += (
+        "        onResizeCommitted: (width, height) => "
+        f"root.{method}(width, height)\n"
+    )
+    if text.count(opening) != 1:
+        raise ValueError("Umbriel flyout facade drift: " + filename)
+
+    replacement = (
+        f"    FloatingWindow {{\n        id: {window}\n"
+        f'        property string surfaceRole: "{role}"\n'
+        f"        property string placement: root.{placement}\n"
+        "        property real edgeAnchor: "
+        + ("root.anchorAlongEdge" if filename == "Notifications.qml" else "-1")
+        + "\n"
+        "        property bool capturePositionReady: false\n"
+        "        property bool capturePositionQueued: false\n"
+        "\n"
+        "        function placeBeforeReveal() {\n"
+        "            if (!visible) return;\n"
+        "            capturePositionReady = false;\n"
+        "            if (capturePlacementProcess.running) {\n"
+        "                capturePositionQueued = true;\n"
+        "                return;\n"
+        "            }\n"
+        "            const vertical = placement === \"left\" || placement === \"right\"\n"
+        "                || placement === \"left-center\" || placement === \"right-center\";\n"
+        "            const extent = screen ? (vertical ? screen.height : screen.width) : 0;\n"
+        "            capturePlacementProcess.exec([\n"
+        "                \"python3\", root.configHome + \"/umbriel/awtarchy/scripts/vpn-position.py\",\n"
+        "                root.activeMonitorName, placement, surfaceRole,\n"
+        "                String(Math.round(edgeAnchor)), String(Math.round(extent))\n"
+        "            ]);\n"
+        "        }\n"
+        "        onPlacementChanged: { if (visible) capturePlacementDelay.restart(); }\n"
+        "        onEdgeAnchorChanged: { if (visible) capturePlacementDelay.restart(); }\n"
+        "        onImplicitWidthChanged: { if (visible) capturePlacementDelay.restart(); }\n"
+        "        onImplicitHeightChanged: { if (visible) capturePlacementDelay.restart(); }\n"
+        "        Timer {\n"
+        "            id: capturePlacementDelay\n"
+        "            interval: 60\n"
+        "            repeat: false\n"
+        f"            onTriggered: {window}.placeBeforeReveal()\n"
+        "        }\n"
+        "        Process {\n"
+        "            id: capturePlacementProcess\n"
+        "            onExited: (exitCode, exitStatus) => {\n"
+        f"                if ({window}.capturePositionQueued) {{\n"
+        f"                    {window}.capturePositionQueued = false;\n"
+        f"                    if ({window}.visible) capturePlacementDelay.restart();\n"
+        "                    return;\n"
+        "                }\n"
+        f"                if (!{window}.visible) return;\n"
+        "                if (exitCode === 0)\n"
+        f"                    {window}.capturePositionReady = true;\n"
+        "                else {\n"
+        f'                    console.warn("Umbriel could not position {role} flyout");\n'
+        f"                    {window}.visible = false;\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+    )
+    text = text.replace(opening, replacement, 1)
+
+    # A default-protected app ID is the fail-closed policy. Only titles that
+    # explicitly say Public match the later opt-in exception.
+    source_window = original.index(f"    FloatingWindow {{\n        id: {window}\n")
+    match = re.search(r'(?m)^        title: "[^"]+"$', original[source_window:])
+    if match is None or text.count(match.group()) != 1:
+        raise ValueError("Umbriel flyout identity drift: " + filename)
+    title = (
+        f'        title: "Awtarchy Flyout {role} " + '
+        '(capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")'
+        ' : "Pending")'
+    )
+    text = text.replace(match.group(), title, 1)
+
+    hook = "        onVisibleChanged: {\n"
+    start = text.index(f"    FloatingWindow {{\n        id: {window}\n")
+    index = text.index(hook, start)
+    text = (
+        text[:index] + hook
+        + "            if (visible) capturePlacementDelay.restart();\n"
+        + "            else {\n"
+        + "                capturePositionReady = false;\n"
+        + "                capturePlacementDelay.stop();\n"
+        + "            }\n"
+        + text[index + len(hook):]
+    )
+
+    if filename == "Launcher.qml":
+        for name in ("liveWidth", "liveHeight"):
+            disabled = (
+                f"    readonly property int {name}: Math.round(launcherWindow.implicit"
+                + ("Width" if name == "liveWidth" else "Height") + ")"
+            )
+            if text.count(disabled) != 1:
+                raise ValueError("Umbriel launcher geometry drift: " + name)
+            text = text.replace(disabled, source_property(original, name), 1)
+    else:
+        for name in ("livePanelWidth", "livePanelHeight"):
+            disabled = (
+                f"    readonly property int {name}: configuredPanel"
+                + ("Width" if name == "livePanelWidth" else "Height")
+            )
+            if text.count(disabled) != 1:
+                raise ValueError("Umbriel flyout geometry drift: " + name)
+            text = text.replace(disabled, source_property(original, name), 1)
+    return text
