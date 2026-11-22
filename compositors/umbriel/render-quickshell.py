@@ -296,20 +296,49 @@ def render(repo: Path, destination: Path):
     FloatingWindow {
         id: protectedVpnWindow
         visible: root.vpnOpen && !root.vpnPrivacyOpening
-        // Native opening rules match this identity before Umbriel presents
-        // the first buffer. No delayed IPC move, opacity reveal, or remap.
+        // The first-frame identity selects the native target anchor, but
+        // Umbriel still animates movement for 165 ms. Pending is invisible
+        // under the native rule until the animation has settled.
+        property bool vpnPositionReady: false
         title: "Awtarchy Flyout vpn " + root.placement + " "
-            + (root.vpnCaptureAllowed ? "Public" : "Protected")
+            + (vpnPositionReady
+                ? (root.vpnCaptureAllowed ? "Public" : "Protected") : "Pending")
         color: "transparent"
         surfaceFormat.opaque: false
-        // Match the normal Network flyout's saved dimensions on this monitor.
         implicitWidth: root.configuredPanelWidth
         implicitHeight: root.configuredPanelHeight
         screen: root.activeScreen
+        onVisibleChanged: {
+            if (visible) vpnFadeDelay.restart();
+            else {
+                vpnFadeDelay.stop();
+                vpnPositionReady = false;
+            }
+        }
         onClosed: root.closeVpnView()
+        Timer {
+            id: vpnFadeDelay
+            interval: 220
+            repeat: false
+            onTriggered: {
+                if (protectedVpnWindow.visible)
+                    protectedVpnWindow.vpnPositionReady = true;
+            }
+        }
 
         Rectangle {
             anchors.fill: parent
+            // Quickshell fades panel content once native positioning settles.
+            // The initial Pending surface is transparent even if a native
+            // rules reload is delayed.
+            opacity: protectedVpnWindow.vpnPositionReady ? 1 : 0
+            Behavior on opacity {
+                enabled: FlyoutManager.animationsEnabled
+                NumberAnimation {
+                    duration: 140
+                    easing.type: Easing.OutCubic
+                }
+            }
             color: Theme.popupBackground
             border.color: Theme.active
             border.width: 1
