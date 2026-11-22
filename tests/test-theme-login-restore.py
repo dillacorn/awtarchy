@@ -10,7 +10,8 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-RESTORE = ROOT / "config/hypr/scripts/quickshell_theme_restore.sh"
+RESTORE = ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh"
+LEGACY_RESTORE = ROOT / "config/hypr/scripts/quickshell_theme_restore.sh"
 SCRIPTS = {
     "hyprland": (ROOT / "config/hypr/scripts/quickshell_theme_apply.sh",
                  "hypr/scripts/quickshell_theme_apply.sh", "awtarchy"),
@@ -19,7 +20,7 @@ SCRIPTS = {
     "umbriel": (ROOT / "compositors/umbriel/theme-apply.sh",
                 "umbriel/awtarchy/theme-apply.sh", "awtarchy-umbriel"),
 }
-for script in [RESTORE, *(item[0] for item in SCRIPTS.values()),
+for script in [RESTORE, LEGACY_RESTORE, *(item[0] for item in SCRIPTS.values()),
                ROOT / "compositors/sway/session.sh",
                ROOT / "compositors/umbriel/session.sh"]:
     subprocess.run(["bash", "-n", str(script)], check=True)
@@ -41,7 +42,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     (cfg / "micro").mkdir(parents=True)
     state.mkdir(parents=True)
     (cfg / "quickshell").mkdir()
-    shutil.copy2(RESTORE, cfg / "hypr/scripts/quickshell_theme_restore.sh")
+    shutil.copy2(RESTORE, cfg / "awtarchy/scripts/quickshell_theme_restore.sh")
+    shutil.copy2(LEGACY_RESTORE, cfg / "hypr/scripts/quickshell_theme_restore.sh")
     # Do not send OSC color changes to real Foot terminals running tests.
     # Exercise the shared-helper path with an isolated fixture instead.
     (cfg / "awtarchy/scripts/foot_theme_live.py").write_text(
@@ -133,6 +135,15 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         assert "hyprctl:" not in log.read_text(), "Login restore reloaded Hyprland"
         assert "systemctl:" not in log.read_text(), "Login restore restarted PolicyKit"
     assert "foot-live" in log.read_text(), "Shared Foot helper not reached"
+    for rel in ("compositors/sway/session.sh", "compositors/umbriel/session.sh",
+                "config/hypr/scripts/quickshell.sh"):
+        assert "awtarchy/scripts/quickshell_theme_restore.sh" in (ROOT / rel).read_text()
+    legacy_result = subprocess.run(
+        ["bash", str(cfg / "hypr/scripts/quickshell_theme_restore.sh")],
+        env=dict(env, XDG_CURRENT_DESKTOP="umbriel"),
+        capture_output=True, text=True, timeout=25)
+    assert legacy_result.returncode == 0, legacy_result.stderr
+    assert_palette("umbriel")
     assert "sway:pink" in log.read_text()
     assert (cfg / "umbriel/awtarchy/theme.toml").is_file()
     assert (state / "active-theme-sway").read_text() == "pink\n"
