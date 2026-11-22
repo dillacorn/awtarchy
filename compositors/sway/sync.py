@@ -122,6 +122,12 @@ def expected_files(repo, home, temporary):
     if shared_awtwall.is_symlink() or not shared_awtwall.is_file():
         raise ValueError("Missing or unsafe shared Awtwall launcher")
     result[home / ".config/awtarchy/scripts/awtwall.sh"] = shared_awtwall.read_bytes()
+    # The WireGuard profiles/privileged backend are compositor-neutral.
+    # The VPN layer stays fail-closed until screenshot protection is verified.
+    shared_wireguard = repo / "config/awtarchy/scripts/quickshell_wireguard.sh"
+    if shared_wireguard.is_symlink() or not shared_wireguard.is_file():
+        raise ValueError("Missing or unsafe shared WireGuard helper")
+    result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
