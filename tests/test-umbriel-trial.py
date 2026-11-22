@@ -46,6 +46,20 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
     assert not (Path(temp) / ".config").exists(), "VPN privacy gate wrote state"
 
 config = tomllib.loads((TRIAL / "config.toml").read_text())
+# Native Umbriel spawn/keybind applications must inherit the Qt palette
+# before autostart runs. Exporting these only in session.sh is insufficient.
+umbriel_session = (TRIAL / "session.sh").read_text()
+sway_session = (ROOT / "compositors/sway/session-launch.sh").read_text()
+for key, value in (("QT_QPA_PLATFORMTHEME", "qt5ct:qt6ct"),
+                   ("QT6CT_PLATFORM_PLUGIN", "qt6ct")):
+    assert config["environment"][key] == value, key
+    assert f"export {key}={value}" in umbriel_session, key
+    assert f"export {key}={value}" in sway_session, key
+    assert key in umbriel_session.split("session_env=(", 1)[1].split(")", 1)[0], key
+# The checked-in Qt6 palette remains dark; never rewrite personalized qt6ct.
+qt6 = (ROOT / "config/qt6ct/qt6ct.conf").read_text()
+assert "style=kvantum-dark" in qt6
+assert "color_scheme_path=/usr/share/qt6ct/colors/darker.conf" in qt6
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key. Bind it to
 # Alt while retaining Awtarchy's Super keyboard navigation explicitly.
