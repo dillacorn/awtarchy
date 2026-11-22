@@ -48,10 +48,20 @@ Sway and Umbriel stage the shared WireGuard backend at
 `~/.config/awtarchy/scripts/quickshell_wireguard.sh` for the existing
 `~/vpn/*.conf` / `wg-quick` profile workflow. Umbriel's normal Quickshell
 network flyout remains capture-visible because it is a layer-shell surface;
-its private VPN section therefore stays closed with a visible explanation.
-The separate `awtarchy-vpn-editor` Foot window is excluded from capture
-by an Umbriel native application-window rule. This does not grant capture
-protection to Quickshell or make the flyout VPN panel available.
+its original layer-shell VPN section remains *permanently unmapped*. The VPN
+shield instead opens a dedicated Quickshell `FloatingWindow` with pinned app ID
+`awtarchy-umbriel-quickshell`. A native Umbriel `block_capture = true`
+window rule protects that **XDG toplevel**, not the Network layer. Before any
+VPN profile is rendered, the privacy gate verifies the rule and generated
+Quickshell app ID, then requires a successful compositor configuration reload.
+Missing or invalid protection leaves the private window closed with an
+explanation. This requires on-device screenshot/OBS verification before the
+protected VPN window can be treated as runtime-confirmed.
+
+The separate `awtarchy-vpn-editor` Foot window has its own capture rule.
+**Other Quickshell layer-shell flyouts and bar elements remain visible to
+capture**; their eye toggles must remain disabled until independently safe.
+Sway keeps its VPN layer-shell panel disabled.
 
 ## Lock, power and idle
 
