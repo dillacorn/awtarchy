@@ -8,7 +8,7 @@ import tempfile
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "config/hypr/scripts/foot_theme_live.py"
+SCRIPT = ROOT / "config/awtarchy/scripts/foot_theme_live.py"
 spec = importlib.util.spec_from_file_location("awtarchy_foot_live", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
