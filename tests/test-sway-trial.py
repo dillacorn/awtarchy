@@ -329,6 +329,10 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
             "--dest", str(shell), "--bridge-dir", str(TRIAL))
     rendered = (shell / "shell.qml").read_text(encoding="utf-8")
     assert "ShellId awtarchy-sway" in rendered
+    vpn_view = (shell / "NetworkMenu.qml").read_text()
+    assert "readonly property bool vpnLayerCaptureSupported: false" in vpn_view
+    assert "visible: root.vpnOpen && root.vpnLayerCaptureSupported" in vpn_view
+    assert "if (!vpnLayerCaptureSupported) {" in vpn_view
     capture_eye = (shell / "CaptureEyeButton.qml").read_text()
     assert "ToolTip.visible: captureMouse.containsMouse" in capture_eye
     assert "Capture exclusion is unavailable for Quickshell flyouts" in capture_eye
