@@ -27,8 +27,8 @@ esac
 monitor="$(jq -er '
     if type != "array" then empty
     else [ .[] | select(.focused == true and
-                        (.active // true) != false and
-                        (.enabled // true) != false) |
+                        .active != false and
+                        .enabled != false) |
            .name | select(type == "string") ]
         | if length == 1 then .[0] else empty end
     end
