@@ -296,27 +296,16 @@ def render(repo: Path, destination: Path):
     FloatingWindow {
         id: protectedVpnWindow
         visible: root.vpnOpen && !root.vpnPrivacyOpening
-        property bool vpnPositionReady: false
-        title: "Awtarchy Flyout vpn " + (vpnPositionReady
-            ? (root.vpnCaptureAllowed ? "Public" : "Protected") : "Pending")
+        // Native opening rules match this identity before Umbriel presents
+        // the first buffer. No delayed IPC move, opacity reveal, or remap.
+        title: "Awtarchy Flyout vpn " + root.placement + " "
+            + (root.vpnCaptureAllowed ? "Public" : "Protected")
         color: "transparent"
         surfaceFormat.opaque: false
         // Match the normal Network flyout's saved dimensions on this monitor.
         implicitWidth: root.configuredPanelWidth
         implicitHeight: root.configuredPanelHeight
         screen: root.activeScreen
-        onVisibleChanged: {
-            if (visible) {
-                vpnPositionReady = false;
-                vpnPositionProcess.exec([
-                    "python3", root.configHome + "/umbriel/awtarchy/scripts/vpn-position.py",
-                    root.activeMonitorName, root.placement, "vpn", "-1",
-                    String(root.targetScreenWidth)
-                ]);
-            } else {
-                vpnPositionReady = false;
-            }
-        }
         onClosed: root.closeVpnView()
 
         Rectangle {
@@ -334,7 +323,9 @@ def render(repo: Path, destination: Path):
                     Layout.fillWidth: true
                     Text {
                         Layout.fillWidth: true
-                        text: "Protected WireGuard VPN"
+                        text: root.vpnCaptureAllowed
+                            ? "WireGuard VPN · visible in captures"
+                            : "Protected WireGuard VPN"
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: root.scaledText(12)
@@ -370,22 +361,6 @@ def render(repo: Path, destination: Path):
                         iconScale: root.effectiveIconScale
                     }
                 }
-            }
-        }
-    }
-
-    Process {
-        id: vpnPositionProcess
-        // A failed or mistargeted placement never reveals a hidden flyout.
-        onExited: (exitCode, exitStatus) => {
-            if (!protectedVpnWindow.visible) return;
-            if (exitCode === 0)
-                protectedVpnWindow.vpnPositionReady = true;
-            else {
-                root.actionMessage = "VPN placement failed";
-                root.closeVpnView();
-                if (FlyoutManager.activeSurface === "network")
-                    networkWindow.visible = true;
             }
         }
     }
