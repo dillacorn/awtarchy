@@ -18,7 +18,7 @@ assert source.count(marker) == 1
 start = source.index(marker)
 end = source.index('\n}\n\nmaintenance_menu() {', start)
 body = source[start:end]
-match = re.search(r"python3 - \"\$TARGET_HOME\" \"\$STATE_HOME\" \"\$sway_installed\" \"\$umbriel_installed\" <<'PY'\n(.*?)\nPY$", body, re.S)
+match = re.search(r"python3 - \"\$TARGET_HOME\" \"\$STATE_HOME\" \"\$hyprland_installed\" \"\$sway_installed\" \"\$umbriel_installed\" <<'PY'\n(.*?)\nPY$", body, re.S)
 assert match, "health code must remain a single isolated Python function"
 health = match.group(1)
 compile(health, str(LAUNCHER) + ":menu_managed_file_health", "exec")
@@ -59,10 +59,10 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (baseline / "manifest.paths").write_text(rel + "\n" + awtwall_rel + "\n")
     awtwall_target = live / "awtwall.sh"
 
-    def run(candidate_home=home, candidate_state=state, sway=0, umbriel=0):
+    def run(candidate_home=home, candidate_state=state, hyprland=0, sway=0, umbriel=0):
         return subprocess.run(
             [sys.executable, "-", str(candidate_home), str(candidate_state),
-             str(sway), str(umbriel)],
+             str(hyprland), str(sway), str(umbriel)],
             input=health, text=True, capture_output=True, timeout=8,
         )
 
@@ -133,11 +133,13 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     # Optional compositor recovery needs three independent proofs:
     # installed package, an existing tracked Awtarchy-native profile marker,
     # and missing stock bytes in the previously recorded home baseline.
+    hypr_marker = ".config/hypr/hyprland.lua"
+    hypr_shell = ".config/hypr/scripts/quickshell.sh"
     sway_marker = ".config/sway/awtarchy-trial/config"
     sway_session = ".config/sway/awtarchy-trial/session.sh"
     umbriel_marker = ".config/umbriel/awtarchy/config.toml"
     umbriel_session = ".config/umbriel/awtarchy/session.sh"
-    optional = (sway_marker, sway_session, umbriel_marker, umbriel_session)
+    optional = (hypr_marker, hypr_shell, sway_marker, sway_session, umbriel_marker, umbriel_session)
     for name in optional:
         backed = backup / name
         backed.parent.mkdir(parents=True, exist_ok=True)
@@ -145,10 +147,15 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
         backed.chmod(0o755 if name.endswith(".sh") else 0o644)
         live_marker = home / name
         live_marker.parent.mkdir(parents=True, exist_ok=True)
+    (home / hypr_marker).write_bytes((backup / hypr_marker).read_bytes())
     (home / sway_marker).write_bytes((backup / sway_marker).read_bytes())
     (home / umbriel_marker).write_bytes((backup / umbriel_marker).read_bytes())
     (baseline / "manifest.paths").write_text("\n".join(optional) + "\n")
     assert run().returncode == 0
+    assert not (home / hypr_shell).exists()
+    assert run(hyprland=1).returncode == 0
+    assert (home / hypr_shell).read_bytes() == (backup / hypr_shell).read_bytes()
+    (home / hypr_shell).unlink()
     assert not (home / sway_session).exists()
     assert not (home / umbriel_session).exists()
     assert run(sway=1).returncode == 0
@@ -214,10 +221,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (home / umbriel_session).unlink()
 
     # A stale package or an orphaned file alone must not create a profile.
+    (home / hypr_marker).unlink()
     (home / sway_marker).unlink()
     (home / umbriel_marker).unlink()
     (home / sway_session).unlink()
-    assert run(sway=1, umbriel=1).returncode == 0
+    assert run(hyprland=1, sway=1, umbriel=1).returncode == 0
+    assert not (home / hypr_shell).exists()
     assert not (home / sway_session).exists()
     assert not (home / umbriel_session).exists()
 

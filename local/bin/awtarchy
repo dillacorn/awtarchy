@@ -1731,13 +1731,15 @@ compositor_offer_once() {
 # managed baseline. No packages, network, services, sudo, or personal edits.
 menu_managed_file_health() {
   # Package presence is read-only. Do not resurrect a removed optional WM.
-  local sway_installed=0 umbriel_installed=0
+  local hyprland_installed=0 sway_installed=0 umbriel_installed=0
   if command -v pacman >/dev/null 2>&1; then
+    if pacman -Qq hyprland >/dev/null 2>&1 ||
+       pacman -Qq hyprland-git >/dev/null 2>&1; then hyprland_installed=1; fi
     if pacman -Qq sway >/dev/null 2>&1; then sway_installed=1; fi
     if pacman -Qq umbriel-git >/dev/null 2>&1 ||
        pacman -Qq umbriel >/dev/null 2>&1; then umbriel_installed=1; fi
   fi
-  python3 - "$TARGET_HOME" "$STATE_HOME" "$sway_installed" "$umbriel_installed" <<'PY'
+  python3 - "$TARGET_HOME" "$STATE_HOME" "$hyprland_installed" "$sway_installed" "$umbriel_installed" <<'PY'
 from pathlib import Path
 import json
 import os
@@ -1748,7 +1750,7 @@ import tempfile
 
 home, state = (Path(p) for p in sys.argv[1:3])
 uid = os.getuid()
-if len(sys.argv) != 5 or any(value not in ("0", "1") for value in sys.argv[3:]):
+if len(sys.argv) != 6 or any(value not in ("0", "1") for value in sys.argv[3:]):
     raise SystemExit(0)
 if not home.is_absolute() or not state.is_absolute() or not state.is_relative_to(home):
     print("Awtarchy health: nonstandard state location; automatic repair skipped.")
@@ -1811,14 +1813,14 @@ def report_missing_optional(label, installed, baseline_file, critical_paths):
 
 def report_all_missing():
     native_state = home / ".local/state/awtarchy"
-    report_missing_optional("Sway", sys.argv[3] == "1",
+    report_missing_optional("Sway", sys.argv[4] == "1",
         native_state / "sway-managed-baseline.json", (
         ".config/sway/awtarchy-trial/config",
         ".config/sway/awtarchy-trial/session.sh",
         ".config/sway/awtarchy-trial/quickshell.sh",
         ".config/quickshell/awtarchy-sway/shell.qml",
     ))
-    report_missing_optional("Umbriel", sys.argv[4] == "1",
+    report_missing_optional("Umbriel", sys.argv[5] == "1",
         native_state / "umbriel-managed-baseline.json", (
         ".config/umbriel/awtarchy/config.toml",
         ".config/umbriel/awtarchy/session.sh",
@@ -1850,7 +1852,8 @@ required = [
     ".config/awtarchy/scripts/quickshell_volume.sh",
     ".config/awtarchy/scripts/awtwall.sh",
 ]
-if safe_regular(home / ".config/hypr/hyprland.lua", 2_000_000) is not None:
+if (sys.argv[3] == "1" and ".config/hypr/hyprland.lua" in known
+        and safe_regular(home / ".config/hypr/hyprland.lua", 2_000_000) is not None):
     required += [
         ".config/hypr/scripts/quickshell.sh",
         ".config/quickshell/awtarchy/shell.qml",
@@ -1863,7 +1866,7 @@ def verified_profile_marker(*markers):
     return any(rel in known and safe_regular(home / rel, 2_000_000) is not None
                for rel in markers)
 
-if sys.argv[3] == "1" and verified_profile_marker(
+if sys.argv[4] == "1" and verified_profile_marker(
         ".config/sway/awtarchy-trial/config",
         ".config/sway/awtarchy-trial/session.sh"):
     required += [
@@ -1874,7 +1877,7 @@ if sys.argv[3] == "1" and verified_profile_marker(
         ".config/quickshell/awtarchy-sway/shell.qml",
         ".local/bin/sway",
     ]
-if sys.argv[4] == "1" and verified_profile_marker(
+if sys.argv[5] == "1" and verified_profile_marker(
         ".config/umbriel/awtarchy/config.toml",
         ".config/umbriel/awtarchy/session.sh"):
     required += [
