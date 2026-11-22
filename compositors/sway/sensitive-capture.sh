@@ -8,8 +8,8 @@ if [[ $# -ne 2 || "$1" != network || ( "$2" != lock && "$2" != unlock ) ]]; then
     exit 2
 fi
 
-desktop="\${XDG_CURRENT_DESKTOP:-}"
-if [[ "\${desktop,,}" != sway || -z "\${WAYLAND_DISPLAY:-}" ]]; then
+desktop="${XDG_CURRENT_DESKTOP:-}"
+if [[ "${desktop,,}" != sway || -z "${WAYLAND_DISPLAY:-}" ]]; then
     printf 'Sway VPN privacy gate requires an active Sway Wayland session.\n' >&2
     exit 1
 fi
