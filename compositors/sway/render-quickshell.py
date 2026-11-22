@@ -534,7 +534,7 @@ Qs.Singleton {
                     # disabled, but explain the limitation on hover rather
                     # than presenting a button that silently does nothing.
                     required = (
-                        'import QtQuick\\n',
+                        'import QtQuick\n',
                         'opacity: root.locked ? 0.5 : 1',
                         'enabled: !root.locked',
                         'hoverEnabled: enabled',
@@ -543,8 +543,8 @@ Qs.Singleton {
                     )
                     if any(text.count(value) != 1 for value in required):
                         raise ValueError("CaptureEyeButton changed")
-                    text = text.replace('import QtQuick\\n',
-                                        'import QtQuick\\nimport QtQuick.Controls\\n', 1)
+                    text = text.replace('import QtQuick\n',
+                                        'import QtQuick\nimport QtQuick.Controls\n', 1)
                     text = text.replace('opacity: root.locked ? 0.5 : 1',
                                         'opacity: 0.4', 1)
                     text = text.replace('enabled: !root.locked', 'enabled: true', 1)
@@ -552,13 +552,13 @@ Qs.Singleton {
                     text = text.replace('cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor',
                                         'cursorShape: Qt.ArrowCursor', 1)
                     text = text.replace('onClicked: root.clicked()', 'onClicked: {}', 1)
-                    anchor = '    signal clicked()\\n'
+                    anchor = '    signal clicked()\n'
                     if text.count(anchor) != 1:
                         raise ValueError("CaptureEyeButton signal changed")
                     text = text.replace(anchor, anchor +
-                        '    ToolTip.visible: captureMouse.containsMouse\\n'
-                        '    ToolTip.delay: 350\\n'
-                        '    ToolTip.text: "Capture exclusion is unavailable for Quickshell flyouts in this compositor."\\n', 1)
+                        '    ToolTip.visible: captureMouse.containsMouse\n'
+                        '    ToolTip.delay: 350\n'
+                        '    ToolTip.text: "Capture exclusion is unavailable for Quickshell flyouts in this compositor."\n', 1)
                 if path.name == "QuickSettings.qml":
                     # The status adapter is asynchronous and may momentarily
                     # provide a missing/stale bar.enabled value during startup.
