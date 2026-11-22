@@ -124,36 +124,48 @@ else:
                             env=env, capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr
     assert (runtime / "awtarchy-sway-submap").read_text().strip() == "noalt"
-    # Native noalt survives a fresh session, but default is remembered too.
+    # Every native submap survives a relogin; switching it off survives too.
     preference = home / "state/awtarchy/sway-submap"
-    state.write_text("default")
-    assert call("toggle", "noalt").returncode == 0
-    assert preference.read_text() == "noalt\n"
-    assert preference.stat().st_mode & 0o077 == 0
-    state.write_text("default")
-    (runtime / "awtarchy-sway-submap").unlink()
     def restore(**overrides):
         return subprocess.run(["bash", str(installed / "mode-state.sh"), "restore"],
                               env=dict(env, **overrides), capture_output=True,
                               text=True, timeout=6)
-    result = restore()
-    assert result.returncode == 0, result.stderr
-    assert state.read_text() == "noalt"
-    assert (runtime / "awtarchy-sway-submap").read_text().strip() == "noalt"
-    assert call("toggle", "noalt").returncode == 0
-    assert state.read_text() == "default"
-    assert preference.read_text() == ""
+
+    for name in ("noalt", "mouse", "vm"):
+        state.write_text("default")
+        assert call("toggle", name).returncode == 0
+        assert preference.read_text() == name + "\n"
+        assert preference.stat().st_mode & 0o077 == 0
+        state.write_text("default")
+        (runtime / "awtarchy-sway-submap").unlink(missing_ok=True)
+        result = restore()
+        assert result.returncode == 0, (name, result.stderr)
+        assert state.read_text() == name
+        assert (runtime / "awtarchy-sway-submap").read_text().strip() == name
+        assert call("toggle", name).returncode == 0
+        assert state.read_text() == "default"
+        assert preference.read_text() == ""
+        assert restore().returncode == 0
+        assert state.read_text() == "default"
+
+    # Do not replace a custom mode already selected by native startup.
+    preference.write_text("mouse\n")
+    state.write_text("vm")
     assert restore().returncode == 0
-    assert state.read_text() == "default"
+    assert state.read_text() == "vm"
+    assert (runtime / "awtarchy-sway-submap").read_text().strip() == "vm"
+    assert preference.read_text() == "mouse\n"
+    state.write_text("default")
 
     # A failed native restore cannot misrepresent the bar or erase preference.
-    preference.write_text("noalt\n")
+    preference.write_text("vm\n")
     result = restore(MOCK_REJECT="1")
     assert result.returncode != 0, result.stderr
     assert state.read_text() == "default"
     assert (runtime / "awtarchy-sway-submap").read_text() == ""
-    assert preference.read_text() == "noalt\n"
+    assert preference.read_text() == "vm\n"
     assert restore().returncode == 0
+    assert state.read_text() == "vm"
 
     # Invalid/user-controlled state is never dispatched or overwritten.
     state.write_text("default")
@@ -169,4 +181,4 @@ else:
     assert state.read_text() == "default"
     assert linked_target.read_text() == "noalt\n"
 
-print("PASS: Sway native modes, safe toggle and accurate submap state")
+print("PASS: Sway all native submaps persist across relogin with confirmed state")
