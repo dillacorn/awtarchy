@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Conservatively translate saved Awtarchy Hyprland/Sway settings to Umbriel.
+"""Build an initial Umbriel display-only profile from verified monitor state.
 
-No Lua, shell, or source compositor command is executed. Unknown bindings,
-dynamic monitor policies, and disconnected outputs are intentionally skipped.
-The result is a separate include, not an edit to either source compositor.
+No Lua or shell is evaluated. Never translate keybindings, window rules,
+input settings, or appearance from another compositor.
 """
 from __future__ import annotations
 
@@ -22,56 +21,6 @@ POSITION = re.compile(r"(-?\d+)x(-?\d+)\Z")
 TRANSFORMS = ("normal", "90", "180", "270", "flipped",
               "flipped-90", "flipped-180", "flipped-270")
 GLOBAL_WORKSPACE_NAMES = [str(number) for number in range(1, 11)]
-
-# Only these source application actions have known Umbriel-safe replacements.
-IPC = "bash ~/.config/umbriel/awtarchy/ipc.sh "
-COMMANDS = {
-    "app_launcher": "spawn " + IPC + "launcher toggle",
-    "notifications_toggle": "spawn " + IPC + "notifications toggle",
-    "clipboard_history": "spawn " + IPC + "clipboard toggle",
-    "hypr_quicksettings": "spawn " + IPC + "quicksettings toggle",
-    "theme_select": "spawn " + IPC + "themes toggle",
-    "terminal": "spawn foot",
-    "btop": "spawn foot btop",
-    "yazi": "spawn foot yazi",
-    "calculator": "spawn foot --app-id awtarchy-qalc qalc",
-    "wiremix": "spawn foot wiremix",
-    "file_manager": "spawn python3 ~/.config/hypr/scripts/default_applications.py launch file-manager",
-    "web_browser": "spawn python3 ~/.config/hypr/scripts/default_applications.py launch browser",
-    "power_menu": "spawn " + IPC + "powermenu begin",
-    "default_apps": "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py default-apps",
-}
-NATIVE = {
-    "hl.dsp.window.close()": "window-close",
-    'hl.dsp.window.float({ action = "toggle" })': "window-toggle-floating",
-    'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" })':
-        "window-toggle-fullscreen",
-    "hl.dsp.window.pin()": "window-toggle-pinned",
-    "hl.dsp.window.cycle_next({ next = true })": "window-focus-next",
-    "hl.dsp.window.cycle_next({ next = false })": "window-focus-previous",
-    'hl.dsp.workspace.toggle_special("magic")': "scratchpad-toggle",
-}
-KEYS = {"SUPER": "Super", "ALT": "Alt", "CTRL": "Ctrl",
-        "CONTROL": "Ctrl", "SHIFT": "Shift"}
-KEYNAMES = {"return": "Return", "backspace": "BackSpace", "tab": "Tab",
-            "escape": "Escape", "space": "Space", "bracketleft": "BracketLeft",
-            "bracketright": "BracketRight", "equal": "Equal",
-            "minus": "Minus", "left": "Left", "right": "Right",
-            "up": "Up", "down": "Down", "f4": "F4"}
-SAFE_EXEC = {
-    "foot": "spawn foot",
-    "foot yazi": "spawn foot yazi",
-    "fuzzel": COMMANDS["app_launcher"],
-    "smtty -S -l": "spawn smtty -S -l",
-    "smtty -k": "spawn smtty -k",
-    "bash $trial/ipc.sh launcher toggle": COMMANDS["app_launcher"],
-    "bash $trial/ipc.sh notifications toggle": COMMANDS["notifications_toggle"],
-    "bash $trial/ipc.sh clipboard toggle": COMMANDS["clipboard_history"],
-    "bash $trial/ipc.sh powermenu begin": COMMANDS["power_menu"],
-    "bash $trial/ipc.sh quicksettings toggle": COMMANDS["hypr_quicksettings"],
-    "bash $trial/ipc.sh themes toggle": COMMANDS["theme_select"],
-}
-
 
 def safe_read(path: Path, limit: int = 1024 * 1024) -> str | None:
     if (path.is_symlink() or not path.is_file()
@@ -295,142 +244,6 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
     return values
 
 
-def normalize_key(raw: str, sway: bool = False) -> str | None:
-    pieces = [p.strip() for p in raw.split("+")]
-    if not pieces or len(pieces) > 5 or any(not p for p in pieces):
-        return None
-    modifiers = []
-    for piece in pieces[:-1]:
-        name = ({"MOD4": "Super", "MOD1": "Alt", "CONTROL": "Ctrl"}.get(piece.upper())
-                if sway else KEYS.get(piece.upper()))
-        name = name or KEYS.get(piece.upper())
-        if not name or name in modifiers:
-            return None
-        modifiers.append(name)
-    last = pieces[-1]
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", last):
-        return None
-    if last.lower() in KEYNAMES:
-        key = KEYNAMES[last.lower()]
-    elif len(last) == 1:
-        key = last.upper()
-    elif last.startswith("XF86"):
-        key = last
-    else:
-        key = last[:1].upper() + last[1:]
-    return "+".join(modifiers + [key])
-
-
-def hypr_bindings(home: Path) -> dict[str, str]:
-    text = safe_read(home / ".config/hypr/hyprland.lua")
-    if not text:
-        return {}
-    # The noalt submap is a different keyboard mode. Import only the
-    # default binding table rather than combining incompatible alternatives.
-    text = text.split('hl.define_submap("noalt", function()', 1)[0]
-    binds = {}
-
-    def add(raw: str, action: str | None):
-        chord = normalize_key(raw)
-        if chord and action:
-            binds[chord] = action
-
-    # Literal key/known action pairs inside the Awtarchy keybinding tables.
-    for match in re.finditer(
-            r'\{\s*"([A-Za-z0-9 +_-]+)"\s*,\s*([A-Za-z_][A-Za-z_0-9]*)\s*(?:,|\})',
-            text):
-        add(match.group(1), COMMANDS.get(match.group(2)))
-    # Default Awtarchy window bindings live in array tables rather than
-    # direct hl.bind calls; translate only exact, supported dispatcher calls.
-    # This preserves the user's ALT/SUPER window close, float, fullscreen,
-    # focus cycling and pin shortcuts without evaluating any Lua.
-    for line in text.splitlines():
-        if line.lstrip().startswith("--"):
-            continue
-        item = re.fullmatch(
-            r'\s*\{\s*"([^"]+)"\s*,\s*(hl\.dsp\..+?)\s*\}\s*,?\s*(?:--.*)?',
-            line)
-        if item:
-            add(item.group(1), NATIVE.get(item.group(2).strip()))
-    # Only literal, non-executed hl.bind actions. Complex Lua callbacks,
-    # submaps, and Hyprland-only commands are not portable.
-    for match in re.finditer(
-            r'hl\.bind\("([^"]+)",\s*hl\.dsp\.exec_cmd\(([A-Za-z_][A-Za-z_0-9]*)\)',
-            text):
-        add(match.group(1), COMMANDS.get(match.group(2)))
-    for match in re.finditer(
-            r'hl\.bind\("([^"]+)",\s*(hl\.dsp\.[^\n]+?)\s*,\s*\{',
-            text):
-        add(match.group(1), NATIVE.get(match.group(2).strip()))
-    # Static default-mode actions with callback bodies verified in Awtarchy.
-    if 'hl.bind("SUPER + P", function()' in text and 'hl.dsp.exec_cmd(power_menu)' in text:
-        add("SUPER + P", COMMANDS["power_menu"])
-    # Generated movement/workspace loops use the same two modifiers. Only
-    # replicate them if their source construction is actually present.
-    if 'hl.dsp.focus({ direction = direction })' in text:
-        for direction in ("left", "right", "up", "down"):
-            for mod in ("ALT", "SUPER"):
-                add(f"{mod} + {direction}", "window-focus-" + direction)
-    if 'hl.dsp.window.move({ direction = direction })' in text:
-        for direction in ("left", "right", "up", "down"):
-            for mod in ("ALT", "SUPER"):
-                add(f"{mod} + SHIFT + {direction}", "window-move-" + direction)
-    if 'hl.dsp.focus({ workspace = workspace })' in text:
-        for number in range(1, 11):
-            key = number % 10
-            for mod in ("ALT", "SUPER"):
-                add(f"{mod} + {key}", f"workspace-switch {number}")
-    if 'scratchpad_move_active_to_workspace(workspace)' in text:
-        for number in range(1, 11):
-            key = number % 10
-            for mod in ("ALT", "SUPER"):
-                add(f"{mod} + SHIFT + {key}", f"window-move-to-workspace {number}")
-    return binds
-
-
-def sway_bindings(home: Path) -> dict[str, str]:
-    text = safe_read(home / ".config/sway/awtarchy-trial/config")
-    if not text:
-        return {}
-    result = {}
-    for line in text.splitlines():
-        if line.lstrip().startswith("#"):
-            continue
-        match = re.fullmatch(r"\s*bindsym\s+([A-Za-z0-9_+-]+)\s+(.+?)\s*", line)
-        if not match:
-            continue
-        chord = normalize_key(match.group(1), sway=True)
-        if not chord:
-            continue
-        action = match.group(2)
-        target = None
-        if action.startswith("exec "):
-            target = SAFE_EXEC.get(action[5:])
-        elif action == "kill":
-            target = "window-close"
-        elif action == "floating toggle":
-            target = "window-toggle-floating"
-        elif action == "fullscreen toggle":
-            target = "window-toggle-fullscreen"
-        elif action == "scratchpad show":
-            target = "scratchpad-toggle"
-        elif action == "move scratchpad":
-            target = "window-move-to-scratchpad"
-        elif action == "sticky toggle":
-            target = "window-toggle-pinned"
-        elif re.fullmatch(r"focus (left|right|up|down)", action):
-            target = "window-focus-" + action.split()[-1]
-        elif re.fullmatch(r"move (left|right|up|down)", action):
-            target = "window-move-" + action.split()[-1]
-        elif (n := re.fullmatch(r"workspace number ([1-9]|10)", action)):
-            target = "workspace-switch " + n.group(1)
-        elif (n := re.fullmatch(r"move container to workspace number ([1-9]|10)", action)):
-            target = "window-move-to-workspace " + n.group(1)
-        if target:
-            result[chord] = target
-    return result
-
-
 def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
     if choice not in ("auto", "hyprland", "sway"):
         raise ValueError("Unknown migration source")
@@ -441,16 +254,19 @@ def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
         return "hyprland", "current Hyprland session"
     if desktop.startswith("sway"):
         return "sway", "current Sway session"
-    # The first Umbriel install predates a last-session marker. Do not guess
-    # based on mtimes or inspect private login history. Prefer Awtarchy's
-    # existing primary Hyprland config until a source is explicitly chosen.
+    # The first Umbriel install may have no last-session marker. Do not
+    # guess which existing compositor's saved layout the user intended.
     marker = home / ".local/state/awtarchy/last-compositor"
     value = safe_read(marker, 100)
     if value and value.strip().lower() in ("hyprland", "sway"):
         return value.strip().lower(), "recorded last used compositor"
-    if safe_read(home / ".config/hypr/hyprland.lua"):
-        return "hyprland", "saved Awtarchy primary config (last use unknown)"
-    if safe_read(home / ".config/sway/awtarchy-trial/config"):
+    has_hyprland = safe_read(home / ".config/hypr/hyprland.lua") is not None
+    has_sway = safe_read(home / ".config/sway/awtarchy-trial/config") is not None
+    if has_hyprland and has_sway:
+        return "none", "multiple source compositors; last use unknown"
+    if has_hyprland:
+        return "hyprland", "only saved supported source config"
+    if has_sway:
         return "sway", "only saved supported source config"
     return "none", "no known source configuration"
 
@@ -514,26 +330,16 @@ def workspace_home_output(home: Path, connected: set[str]) -> str:
     return sorted(connected)[0] if connected else ""
 
 
-def globalize_workspace_binding(command: str) -> str:
-    """Bare numeric workspace actions are output-local in Umbriel."""
-    match = re.fullmatch(r"(workspace-switch|window-move-to-workspace) ([1-9]|10)", command)
-    if match:
-        return match.group(1) + " --name " + match.group(2)
-    return command
-
-
 def migrate(home: Path, source: str = "auto",
             connected: set[str] | None = None) -> tuple[bytes, dict]:
     selected, reason = select_source(home, source)
     names = connected_outputs() if connected is None else connected
     if selected == "hyprland":
         displays = hypr_outputs(home, names)
-        bindings = hypr_bindings(home)
     elif selected == "sway":
         displays = sway_outputs(home, names)
-        bindings = sway_bindings(home)
     else:
-        displays, bindings = {}, {}
+        displays = {}
     # The saved source may describe a profile not presently active. Do not
     # propagate its fractional scale into a new Umbriel session unverified.
     # When running Umbriel, the current physical output state takes priority,
@@ -574,23 +380,10 @@ def migrate(home: Path, source: str = "auto",
         for field, value in settings.items():
             lines.append(field + " = " + json.dumps(value, ensure_ascii=True))
         lines.append("")
-    # migrated.toml loads after the native Awtarchy config. Do not import
-    # source bindings at chords already owned by native Umbriel handlers:
-    # otherwise a generic 'foot btop' shadows the floating toggle helper.
-    defaults = tomllib.loads(Path(__file__).with_name("config.toml").read_text(encoding="utf-8"))
-    reserved = set(defaults["keybinds"])
-    bindings = {chord: action for chord, action in bindings.items()
-                if chord not in reserved}
-    if bindings:
-        lines.append("[keybinds]")
-        for chord, command in sorted(bindings.items()):
-            command = globalize_workspace_binding(command)
-            lines.append(json.dumps(chord) + " = " + json.dumps(command))
-        lines.append("")
     result = ("\n".join(lines) + "\n").encode()
     tomllib.loads(result.decode("utf-8"))
     return result, {"source": selected, "selection": reason,
-                    "outputs": len(displays), "keybinds": len(bindings),
+                    "outputs": len(displays), "keybinds": 0,
                     "live_scales": live_scales,
                     "vrr_capable": sorted(vrr_capable),
                     "workspace_home": home_output,
@@ -608,8 +401,7 @@ if __name__ == "__main__":
         body, info = migrate(Path.home(), args.source)
         print("Migration source: " + info["source"] + " (" + info["selection"] + ")")
         print("Connected: " + ", ".join(info["connected_outputs"]))
-        print("Translated: " + str(info["outputs"]) + " outputs, " +
-              str(info["keybinds"]) + " shortcuts")
+        print("Translated: " + str(info["outputs"]) + " display outputs only")
         if args.show:
             print(body.decode())
     except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as e:
