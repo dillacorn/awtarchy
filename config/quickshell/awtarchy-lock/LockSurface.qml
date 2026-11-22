@@ -11,6 +11,14 @@ WlSessionLockSurface {
     required property var auth
     required property var theme
     required property bool unlocking
+    required property bool routeFeedback
+    required property string feedbackMonitor
+    required property int sharedMaskCount
+    required property int sharedSubmittedMaskCount
+    required property int sharedTypingEpoch
+    signal passwordEdited(int length, bool growing)
+    signal passwordSubmitted(int length)
+    signal feedbackMonitorSelected(string name, int length)
     required property var monitorProfiles
     required property var lastEditedProfile
     required property int randomFormationMode
@@ -36,8 +44,11 @@ WlSessionLockSurface {
     readonly property bool transitionComplete: root.transitionStarted && !transitionLayer.running
     readonly property real uiScale: scene.uiScale
     readonly property real passwordScale: scene.elementScale("password")
+    readonly property bool showPasswordFeedback: !root.routeFeedback
+        || root.feedbackMonitor.length === 0 || root.monitorName === root.feedbackMonitor
     readonly property int maskedCount: root.passwordFailureMaskCount > 0
-        ? root.passwordFailureMaskCount : Math.min(password.text.length, 10)
+        ? root.passwordFailureMaskCount
+        : root.routeFeedback ? root.sharedMaskCount : Math.min(password.text.length, 10)
     readonly property real maskSpread: maskedCount === 0 ? 0
         : Math.round((24 + maskedCount * 14) * uiScale * passwordScale)
     readonly property string passwordFeedbackMode:
@@ -57,6 +68,14 @@ WlSessionLockSurface {
     onPasswordFailureEpochChanged: {
         if (passwordFailureEpoch > 0)
             passwordFailureEdgeAnimation.restart();
+    }
+
+    // Do not retain a password fragment on the old display after a deliberate
+    // pointer-based feedback handoff. The actual password stays inside this
+    // secure TextInput, never in a cross-screen shared QML property.
+    onFeedbackMonitorChanged: {
+        if (root.routeFeedback && !root.showPasswordFeedback)
+            password.text = "";
     }
 
     property var localTimezoneValues: ({})
@@ -108,8 +127,10 @@ WlSessionLockSurface {
         const response = password.text;
         root.submittedMaskCount = Math.min(response.length, 10);
         root.passwordFailureMaskCount = 0;
-        if (auth.submit(response))
+        if (auth.submit(response)) {
+            root.passwordSubmitted(root.submittedMaskCount);
             password.text = "";
+        }
     }
 
     function focusPasswordWhenReady() {
@@ -263,7 +284,9 @@ WlSessionLockSurface {
             backgroundOpacity: root.profile.lockscreen_background_opacity
             passwordMaskMode: root.profile.lockscreen_password_feedback_mode
             passwordMaskCharacter: root.profile.lockscreen_password_mask_character
-            passwordFeedbackEpoch: root.passwordTypingEpoch
+            passwordFeedbackEpoch: root.routeFeedback
+                ? (root.showPasswordFeedback ? root.sharedTypingEpoch : 0)
+                : root.passwordTypingEpoch
             clockFormat: root.profile.lockscreen_clock_format
             desktopBackingSource: desktopBacking
             previewMode: false
@@ -350,6 +373,7 @@ WlSessionLockSurface {
         onExited: scene.handlePointerExit()
         onClicked: mouse => {
             scene.handlePointerClick(mouse.x, mouse.y);
+            root.feedbackMonitorSelected(root.monitorName, password.text.length);
             password.forceActiveFocus();
         }
         onWheel: wheel => { wheel.accepted = true; }
@@ -362,7 +386,9 @@ WlSessionLockSurface {
         width: scene.passwordWidth
         height: scene.passwordHeight
         z: 1100
-        opacity: (root.unlocking ? 0 : root.entered ? 1 : 0) * scene.elementOpacity("password")
+        opacity: (root.showPasswordFeedback
+            ? (root.unlocking ? 0 : root.entered ? 1 : 0)
+            : 0) * scene.elementOpacity("password")
         rotation: scene.elementRotation("password")
         transformOrigin: Item.Center
         transform: Scale {
@@ -449,6 +475,7 @@ WlSessionLockSurface {
                         && (root.passwordFeedbackMode === "sparks"
                             || root.passwordFeedbackMode === "mini-flash"))
                     root.passwordTypingEpoch += 1;
+                root.passwordEdited(nextLength, nextLength > root.previousPasswordLength);
                 root.previousPasswordLength = nextLength;
                 if (nextLength > 0) {
                     root.passwordFailureMaskCount = 0;
@@ -509,7 +536,9 @@ WlSessionLockSurface {
 
         function onAuthenticationFailed() {
             root.passwordFailureEpoch += 1;
-            root.passwordFailureMaskCount = Math.max(1, root.submittedMaskCount);
+            root.passwordFailureMaskCount = root.routeFeedback
+                ? Math.max(1, root.sharedSubmittedMaskCount)
+                : Math.max(1, root.submittedMaskCount);
             password.text = "";
             root.focusPasswordWhenReady();
         }
