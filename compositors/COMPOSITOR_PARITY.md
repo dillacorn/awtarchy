@@ -21,7 +21,9 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Hyprland pointer-only mouse submap | Alt drag required | Alt drag required |
 | Global floating-only preference | Not equivalent | User verified working |
 | Quickshell DDC brightness | Adapted | User verified working |
-| Screen-share guard | Unsupported | Native Umbriel guard, user verified |
+| Screen-share guard | No verified application capture exclusions | Native `block_capture` application-window guard, user verified; does not cover Quickshell layer-shell flyouts |
+| Flyout capture eyes (#383) | Disabled with explicit hover explanation; no verified layer-shell capture exclusion | Disabled with explicit hover explanation; native layer-rule capture exclusion is not supported upstream |
+| Network VPN private panel (#384) | Fails closed until layer capture protection exists | Exact managed privacy-gate helper fails closed; clicking shield shows an in-panel explanation, no VPN secrets exposed; live runtime check pending |
 | Per-monitor bar/flyout state | Shared Quickshell manager | Shared Quickshell manager |
 | Screenshot sounds and login audio | Private helper and exact managed MP3; runtime verify | Private helper and exact managed MP3; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
@@ -36,6 +38,13 @@ missing Awtarchy files and validates the native package-owned session. An
 incompatible personalized native config is preserved and may require manual
 review. The general config updater still does not adopt an Umbriel
 installation with no managed baseline.
+
+Screen Share Guard and flyout eyes address different compositor surfaces.
+Umbriel currently documents `block_capture` for normal application
+`[[window_rule]]` entries, while its `[[layer_rule]]` set only exposes
+visual effects. Awtarchy must not claim screenshot privacy for Quickshell's
+layer-shell flyouts until the compositor offers a verified exclusion API.
+The VPN private view remains closed if capture exclusion cannot be confirmed.
 
 ## Keyboard shortcut parity audit
 
