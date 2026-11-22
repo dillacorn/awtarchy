@@ -563,6 +563,22 @@ def main():
     original = json.loads(manifest.read_text(encoding="utf-8"))
     if not isinstance(original, dict):
         raise ValueError("Invalid Sway baseline")
+    # A previous installed Sway may still keep its config under
+    # awtarchy-trial/. Validate that migration before touching any files.
+    # Missing known state must not silently become a fresh stock profile.
+    config_key = ".config/sway/awtarchy/config/config"
+    previous_config_key = ".config/sway/awtarchy-trial/config"
+    pending_config_migration = None
+    if config_key not in actual and (
+            config_key in original or previous_config_key in original):
+        pending_config_migration = legacy_sway_migration(
+            home, home / config_key, desired[home / config_key], original)
+        if pending_config_migration is None and args.mode == "apply":
+            raise ValueError(
+                "Previously managed Sway config is missing, with no safe "
+                "legacy file to migrate. Refusing to replace saved display "
+                "state or apply a partial update; review Sway backups.")
+
     updated = dict(original)
     changed_keys = set()
     counts = dict(unchanged=0, update=0, preserve=0, missing=0)
@@ -585,7 +601,7 @@ def main():
                     updated[key] = target
             counts["unchanged"] += 1
             continue
-        if key == ".config/sway/awtarchy/config/config":
+        if key == config_key and current is not None:
             # Awtarchy's original installer records the installed config
             # *after* one-time monitor import. Honor that exact hash as proof
             # the user has not edited it. Preserve every personal change.
@@ -609,7 +625,15 @@ def main():
                 changed_keys.add(key)
             continue
         if current is None:
-            legacy = legacy_sway_migration(home, path, body, original)
+            legacy = (pending_config_migration if key == config_key and
+                      (config_key in original or previous_config_key in original)
+                      else legacy_sway_migration(home, path, body, original))
+            if key == config_key and legacy is None and (
+                    config_key in original or previous_config_key in original):
+                counts["missing"] += 1
+                print("MISSING: tracked Sway native config has no safe legacy "
+                      "source; inspect saved Sway backups before applying.")
+                continue
             if legacy is not None:
                 old_path, old_bytes, migration, managed = legacy
                 counts["update"] += 1
