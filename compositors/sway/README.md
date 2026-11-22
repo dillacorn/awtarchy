@@ -35,6 +35,7 @@ transition; this change does not move installed files.
 - Ly session: exactly **Sway**, using Arch's package-owned `sway.desktop` and a managed `~/.config/sway/config` include (only created when absent). The obsolete `Sway (Awtarchy)` entry is removed only when the file is byte-for-byte the historical Awtarchy version; custom files block automatic cleanup rather than being overwritten.
 - System session launcher (used internally by Ly and TTY): /usr/local/bin/awtarchy-sway-session
 - TTY command: `sway` (managed `~/.local/bin/sway`, no arguments). `sway -C` or any other arguments invoke native `/usr/bin/sway`.
+- On a loaded NVIDIA kernel driver, the managed Ly/TTY session suppresses Sway's unsupported-GPU notice with `--unsupported-gpu`. This does not promise driver compatibility; native `/usr/bin/sway` is unchanged.
 - Ly is optional. Existing personal `sway` launchers are preserved.
 - Portal preference: ~/.config/xdg-desktop-portal/sway-portals.conf
 - Screencast selector: ~/.config/xdg-desktop-portal-wlr/sway (Sway-only Quickshell overlay with exact portal-source protocol; Fuzzel not used by OBS)
