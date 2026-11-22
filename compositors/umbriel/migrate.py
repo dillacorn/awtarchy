@@ -218,31 +218,145 @@ def hypr_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
 
 
 def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
-    paths = [home / ".config/sway/awtarchy-trial/outputs",
-             home / ".config/sway/awtarchy-trial/config"]
+    """Read Sway's current nwg-displays blocks before legacy trial values.
+
+    nwg-displays writes 'output "DP-1" { ... }' in ~/.config/sway/outputs.
+    Older Awtarchy imports sometimes used single-line output commands.
+    Parse both as data, never run Sway directives or inherit keybindings.
+    """
+    paths = [
+        home / ".config/sway/awtarchy-trial/config",
+        home / ".config/sway/awtarchy-trial/outputs",
+        home / ".config/sway/outputs",
+    ]
+    name_pattern = r"[A-Za-z0-9_.-]+"
+    mode_pattern = r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz"
+    header = re.compile(r'\s*output\s+"(' + name_pattern + r')"\s*\{\s*')
+    output_name = re.compile(
+        r'\s*output\s+(?:"([^"]+)"|(' + name_pattern + r'))(?:\s|$)')
+    inline = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+mode\s+' +
+        mode_pattern +
+        r'\s+(?:position|pos)\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*')
+    sync = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+adaptive_sync\s+(on|off)\s*')
+    rotate = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+transform\s+([A-Za-z0-9_-]+)\s*')
     values: dict[str, dict] = {}
-    for path in paths:
+    for index, path in enumerate(paths):
         text = safe_read(path)
         if text is None:
+            # Never import old values when a newer output file is linked,
+            # unowned or inaccessible. The Umbriel native defaults are safer.
+            if index == len(paths) - 1 and (path.exists() or path.is_symlink()):
+                return {}
             continue
-        for line in text.splitlines():
-            if line.lstrip().startswith("#"):
+        parsed: dict[str, dict] = {}
+        adaptive: dict[str, bool] = {}
+        rotations: dict[str, str] = {}
+        seen: set[str] = set()
+        invalid: set[str] = set()
+        lines = text.splitlines()
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            i += 1
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            m = re.fullmatch(
-                r"\s*output\s+([A-Za-z0-9_.-]+)\s+mode\s+"
-                r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz\s+"
-                r"position\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*",
-                line)
-            if m and m.group(1) in connected:
-                value = output(m.group(1), m.group(2),
+            start = header.fullmatch(line)
+            if start:
+                name = start.group(1)
+                fields: dict[str, str] = {}
+                broken = False
+                closed = False
+                while i < len(lines):
+                    entry = lines[i].strip()
+                    i += 1
+                    if entry == "}":
+                        closed = True
+                        break
+                    if not entry or entry.startswith("#"):
+                        continue
+                    key, _, value = entry.partition(" ")
+                    if key in ("mode", "pos", "position", "scale",
+                               "transform", "adaptive_sync"):
+                        if key in fields and fields[key] != value.strip():
+                            broken = True
+                        fields[key] = value.strip()
+                    # scale_filter/dpms and unknown directives are not
+                    # portable output properties; ignore as data.
+                if name not in connected:
+                    continue
+                seen.add(name)
+                pos = fields.get("pos", fields.get("position", ""))
+                position = re.fullmatch(r"(-?\d+)\s+(-?\d+)", pos)
+                mode_text = fields.get("mode", "")
+                mode_match = re.fullmatch(
+                    r"(?:--custom\s+)?" + mode_pattern, mode_text)
+                scale = fields.get("scale", "")
+                transform = fields.get("transform", "normal")
+                value = (output(name, mode_match.group(1),
+                                position.group(1) + "x" + position.group(2),
+                                scale, "0", transform)
+                         if mode_match and position and scale else None)
+                if not closed or broken or value is None:
+                    invalid.add(name)
+                    continue
+                if name in parsed and parsed[name] != value:
+                    invalid.add(name)
+                    continue
+                adaptive_text = fields.get("adaptive_sync")
+                if adaptive_text is not None:
+                    if adaptive_text not in ("on", "off"):
+                        invalid.add(name)
+                        continue
+                    adaptive[name] = adaptive_text == "on"
+                parsed[name] = value
+                continue
+            match = output_name.match(line)
+            if not match:
+                continue
+            name = match.group(1) or match.group(2)
+            if name not in connected:
+                continue
+            seen.add(name)
+            m = inline.fullmatch(line)
+            if m:
+                value = output(name, m.group(2),
                                m.group(3) + "x" + m.group(4), m.group(5))
-                if value:
-                    values[m.group(1)] = value
-            v = re.fullmatch(r"\s*output\s+([A-Za-z0-9_.-]+)\s+adaptive_sync\s+on\s*", line)
-            if v and v.group(1) in values:
-                values[v.group(1)]["vrr"] = "always"
+                if value is None or (name in parsed and parsed[name] != value):
+                    invalid.add(name)
+                elif name not in invalid:
+                    parsed[name] = value
+                continue
+            v = sync.fullmatch(line)
+            if v:
+                adaptive[name] = v.group(2) == "on"
+                continue
+            rotate_match = rotate.fullmatch(line)
+            if rotate_match and rotate_match.group(2) in TRANSFORMS:
+                rotations[name] = rotate_match.group(2)
+                continue
+            invalid.add(name)
+        for name in seen:
+            if name in invalid:
+                values.pop(name, None)
+                continue
+            if name in parsed:
+                # Native Sway modes override stale trial settings, including
+                # obsolete adaptive_sync values and transforms.
+                values[name] = parsed[name]
+            if name in adaptive and name in values:
+                if adaptive[name]:
+                    values[name]["vrr"] = "always"
+                else:
+                    values[name].pop("vrr", None)
+            if name in rotations and name in values:
+                if rotations[name] != "normal":
+                    values[name]["transform"] = rotations[name]
+                else:
+                    values[name].pop("transform", None)
     return values
-
 
 def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
     if choice not in ("auto", "hyprland", "sway"):

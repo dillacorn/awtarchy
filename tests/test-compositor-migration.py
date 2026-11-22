@@ -39,15 +39,65 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     sway.mkdir(parents=True)
     (sway / "outputs").write_text(
         "output DP-1 mode 1920x1080@144Hz position 0 0 scale 1\n"
-        "output DP-1 adaptive_sync on\n")
+        "output DP-1 adaptive_sync on\n"
+        "output DP-1 transform 270\n")
     (sway / "config").write_text("bindsym Mod1+h kill\n")
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
         raw, report = module.migrate(home, connected=connected)
     data = tomllib.loads(raw.decode())
     assert report["source"] == "sway"
     assert data["output"]["DP-1"]["mode"] == "1920x1080@144"
+    assert data["output"]["DP-1"]["transform"] == "270"
     assert "keybinds" not in data
     assert b"window-close" not in raw
+    # nwg-displays writes the active native Sway output include, not the
+    # old awtarchy-trial/outputs file. That newer layout takes precedence.
+    current_sway = home / ".config/sway/outputs"
+    current_sway.write_text(
+        'output "DP-1" {\n'
+        "    mode 2560x1440@165.002Hz\n"
+        "    pos 1920 0\n"
+        "    transform 90\n"
+        "    scale 1.5\n"
+        "    scale_filter smart\n"
+        "    adaptive_sync off\n"
+        "    dpms on\n"
+        "}\n"
+        'output "DP-2" {\n'
+        "    mode 3840x2160@60Hz\n"
+        "    pos 0 0\n"
+        "    scale 1\n"
+        "}\n"
+    )
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    current = tomllib.loads(raw.decode())["output"]["DP-1"]
+    assert current["mode"] == "2560x1440@165.002", current
+    assert current["position"] == [1920, 0], current
+    assert current["transform"] == "90", current
+    assert current["scale"] == 1.0  # Sway DPI is never inherited as Umbriel DPI.
+    assert "vrr" not in current  # Native Sway explicitly turned VRR off.
+    assert report["outputs"] == 1
+    assert "DP-2" not in tomllib.loads(raw.decode())["output"]
+
+    # Unsupported current Sway syntax is ambiguous: never fall back to an
+    # older trial display layout and incorrectly apply stale monitor modes.
+    current_sway.write_text("output DP-1 mode 2560x1440@165Hz\n")
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["outputs"] == 0
+    assert "mode" not in tomllib.loads(raw.decode())["output"]["DP-1"]
+
+    # A linked native output file is not eligible for display import.
+    current_sway.unlink()
+    external = home / "custom-output-config"
+    external.write_text("output DP-1 mode 2560x1440@180Hz position 0 0 scale 1\n")
+    current_sway.symlink_to(external)
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["outputs"] == 0
+    assert external.read_text().startswith("output DP-1")
+    current_sway.unlink()
     # The reported last desktop selects a display source only.
     marker = home / ".local/state/awtarchy/last-compositor"
     marker.parent.mkdir(parents=True)
