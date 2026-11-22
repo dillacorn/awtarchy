@@ -747,6 +747,16 @@ default_floating = true
 default_floating_size = { width = 0.45, height = 0.50 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
+# The existing WireGuard profile editor launches Foot with this exact app-id.
+# Keep imported private keys readable locally, but exclude its XDG window from
+# screenshots and screen shares. This does not protect Quickshell layer-shell.
+[[window_rule]]
+match.app_id = "^awtarchy-vpn-editor$"
+default_floating = true
+default_floating_size = { width = 0.60, height = 0.70 }
+default_position = { x = 0, y = 0, anchor = "center" }
+block_capture = true
+
 # OBS's normal studio window remains tiled on workspace 10. Its dialog
 # windows and Umbriel's native portal share picker should float instead.
 [[window_rule]]
