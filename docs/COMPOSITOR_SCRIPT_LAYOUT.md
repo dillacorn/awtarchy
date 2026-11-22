@@ -22,7 +22,8 @@ keybindings, window rules, animations or input settings.
 **Legacy duplicate cleanup:** The old
 `~/.config/hypr/scripts/default_applications.py` source is retired. After
 a successful accepted config update, Awtarchy deletes its installed copy
-**only** when it is byte-identical to the installed shared helper, owned by
+**only** when it is byte-identical to both the installed shared helper
+and the verified update checkout source, owned by
 the invoking user, not a symlink, and no known live desktop configuration
 still references the old path. Modified copies, links and referenced copies
 remain user-owned; no preference JSON is deleted. No cleanup occurs on

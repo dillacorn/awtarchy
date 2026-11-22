@@ -16,7 +16,9 @@ assert pattern.group().count('id -u "$TARGET_USER"') == 2
 assert 'run_target rm -f -- "$legacy"' in pattern.group()
 assert '! -O "$legacy"' not in pattern.group()
 assert '! -O "$shared"' not in pattern.group()
-assert 'commit_baseline "$target_home" "$source_label" "$active_theme"\n  cleanup_retired_shared_default_apps' in runtime
+assert 'commit_baseline "$target_home" "$source_label" "$active_theme"\n  cleanup_retired_shared_default_apps "$repo_dir"' in runtime
+assert '! cmp -s -- "$legacy" "$stock"' in pattern.group()
+assert 'local stock="$1/config/awtarchy/scripts/default_applications.py"' in pattern.group()
 assert runtime.count('if [[ "$rel" == ".config/hypr/scripts/default_applications.py" ]]; then') == 2
 assert not (ROOT / "config/hypr/scripts/default_applications.py").exists()
 assert (ROOT / "config/awtarchy/scripts/default_applications.py").is_file()
@@ -33,7 +35,7 @@ harness = (
     "run_target() { \"$@\"; }\n"
     "log() { printf 'OK:%s\\n' \"$*\"; }\n"
     "warn() { printf 'WARN:%s\\n' \"$*\"; }\n"
-    + pattern.group() + "\ncleanup_retired_shared_default_apps\n"
+    + pattern.group() + '\ncleanup_retired_shared_default_apps "$2"\n'
 )
 
 
@@ -49,7 +51,14 @@ def fixture(root: Path):
 
 
 def run(home):
-    return subprocess.run(["bash", "-c", harness, "awtarchy-fixture", str(home)],
+    # Stand in for the trusted checkout supplied by the updater, independent
+    # of either installed user-owned script.
+    source = home.parent / "checkout"
+    stock = source / "config/awtarchy/scripts/default_applications.py"
+    stock.parent.mkdir(parents=True, exist_ok=True)
+    stock.write_text("print('stock')\n")
+    return subprocess.run(["bash", "-c", harness, "awtarchy-fixture",
+                           str(home), str(source)],
                           check=True, capture_output=True, text=True, timeout=8)
 
 
@@ -64,6 +73,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-shared-retire-") as td:
     old.write_text("print('personal custom')\n")
     assert "Preserved customized" in run(home).stdout
     assert old.read_text() == "print('personal custom')\n"
+
+    home, old, new = fixture(root / "identically-customized")
+    old.write_text("print('user managed')\n")
+    new.write_bytes(old.read_bytes())
+    assert "Preserved customized or unrecognized" in run(home).stdout
+    assert old.read_bytes() == new.read_bytes()
 
     home, old, new = fixture(root / "referenced")
     (home / ".config/hypr/hyprland.lua").write_text(
