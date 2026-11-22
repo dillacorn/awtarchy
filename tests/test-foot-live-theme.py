@@ -113,7 +113,7 @@ for backend in ("config/hypr/scripts/quickshell_theme_apply.sh",
     assert 'FOOT_LIVE_THEME="$CONFIG_HOME/awtarchy/scripts/foot_theme_live.py"' in body
     assert 'FOOT_LIVE_THEME="$CONFIG_HOME/hypr/scripts/foot_theme_live.py"' not in body
 runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
-assert "for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh; do" in runtime
+assert "for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh; do" in runtime
 assert 'warn "PRESERVE customized legacy/shared theme helper:' in runtime
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-foot-compat-") as temp:
