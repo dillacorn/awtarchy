@@ -45,6 +45,61 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
     assert missing.returncode != 0, "Missing helper must reach process exit handler"
     assert not (Path(temp) / ".config").exists(), "VPN privacy gate wrote state"
 
+# A native-protected VPN toplevel may open only after effective rule reload.
+# Simulate IPC and installed files under a private home; no real VPN data.
+with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
+    home = Path(temp)
+    cfg = home / ".config"
+    native = cfg / "umbriel/awtarchy/config/config.toml"
+    shell_file = cfg / "quickshell/awtarchy-umbriel/shell.qml"
+    network_file = cfg / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
+    for path in (native, shell_file, network_file):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    original_config = (TRIAL / "config.toml").read_text()
+    native.write_text(original_config)
+    shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
+    network_file.write_text(
+        'readonly property bool vpnLayerCaptureSupported: false\n'
+        'visible: root.vpnOpen && root.vpnLayerCaptureSupported\n'
+        'FloatingWindow {\n        id: protectedVpnWindow\n'
+        'visible: root.vpnOpen && !root.vpnPrivacyOpening\n'
+    )
+    fakebin = home / "fakebin"
+    fakebin.mkdir()
+    umbrella = fakebin / "umbriel"
+    umbrella.write_text(
+        '#!/usr/bin/env bash\n'
+        'if [[ "$1" != msg || "$2" != config-reload ]]; then\n'
+        '  printf \'{"err":"unsupported"}\\n\'\n'
+        'elif [[ "__DOLLAR__{FAKE_UMBRIEL_FAIL:-0}" == 1 ]]; then\n'
+        '  printf \'{"err":"reload refused"}\\n\'\n'
+        'else\n'
+        '  printf \'{"ok":null}\\n\'\n'
+        'fi\n'
+    )
+    umbrella.write_text(umbrella.read_text().replace("__DOLLAR__", "$"))
+    umbrella.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(cfg),
+               PATH=str(fakebin) + os.pathsep + os.environ["PATH"],
+               XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-test")
+    def gate(environment=env):
+        return subprocess.run(["bash", str(vpn_gate), "network", "lock"],
+                              env=environment, capture_output=True, text=True,
+                              timeout=10)
+    approved = gate()
+    assert approved.returncode == 0, approved.stderr
+    assert gate(dict(env, FAKE_UMBRIEL_FAIL="1")).returncode != 0
+    shell_file.write_text("// no AppId pragma\n")
+    assert gate().returncode != 0, "Missing QS app id must fail closed"
+    shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
+    native.write_text(original_config.replace(
+        'block_capture = true\n\n# The existing WireGuard',
+        'block_capture = false\n\n# The existing WireGuard', 1))
+    assert gate().returncode != 0, "Unprotected XDG VPN must fail closed"
+    native.write_text(original_config)
+    network_file.write_text("readonly property bool vpnLayerCaptureSupported: true\n")
+    assert gate().returncode != 0, "A layer-shell VPN must remain unmapped"
+
 config = tomllib.loads((TRIAL / "config.toml").read_text())
 # Native Umbriel spawn/keybind applications must inherit the Qt palette
 # before autostart runs. Exporting these only in session.sh is insufficient.
