@@ -79,6 +79,8 @@ shared_restore_source="$repo/config/awtarchy/scripts/quickshell_theme_restore.sh
 shared_restore_target="$config/awtarchy/scripts/quickshell_theme_restore.sh"
 shared_state_source="$repo/config/awtarchy/scripts/quickshell_application_state.sh"
 shared_state_target="$config/awtarchy/scripts/quickshell_application_state.sh"
+shared_idle_source="$repo/config/awtarchy/scripts/idle_inhibitor_global.sh"
+shared_idle_target="$config/awtarchy/scripts/idle_inhibitor_global.sh"
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
 [[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
@@ -104,6 +106,11 @@ shared_state_target="$config/awtarchy/scripts/quickshell_application_state.sh"
 [[ ! -e "$shared_state_target" && ! -L "$shared_state_target" ||
    ( -f "$shared_state_target" && ! -L "$shared_state_target" ) ]] ||
     { fail "Unsafe shared Quickshell state destination"; exit 1; }
+[[ -f "$shared_idle_source" && ! -L "$shared_idle_source" ]] ||
+    { fail "Missing safe shared idle inhibitor source"; exit 1; }
+[[ ! -e "$shared_idle_target" && ! -L "$shared_idle_target" ||
+   ( -f "$shared_idle_target" && ! -L "$shared_idle_target" ) ]] ||
+    { fail "Unsafe shared idle inhibitor destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
@@ -156,6 +163,8 @@ done
     install -m 0755 -- "$shared_restore_source" "$shared_restore_target"
 [[ -e "$shared_state_target" ]] ||
     install -m 0755 -- "$shared_state_source" "$shared_state_target"
+[[ -e "$shared_idle_target" ]] ||
+    install -m 0755 -- "$shared_idle_source" "$shared_idle_target"
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then
