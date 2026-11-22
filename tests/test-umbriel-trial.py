@@ -82,6 +82,17 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
         '  else\n'
         '    printf \'{"valid":true,"diagnostics":[]}\\n\'\n'
         '  fi\n'
+        'elif [[ "$1" == config && "$2" == get && "$3" == window_rule && "$4" == --json ]]; then\n'
+        '  if [[ "${FAKE_UMBRIEL_EFFECTIVE_FAIL:-0}" == 1 ]]; then\n'
+        '    printf "error: no live rule inspection\\n" >&2\n'
+        '    false\n'
+        '  elif [[ "${FAKE_UMBRIEL_EFFECTIVE_ABSENT:-0}" == 1 ]]; then\n'
+        '    printf \'{"value":[],"override":true}\\n\'\n'
+        '  elif [[ "${FAKE_UMBRIEL_EFFECTIVE_OVERRIDE:-0}" == 1 ]]; then\n'
+        '    printf \'{"value":[{"match":{"app_id":"^awtarchy-umbriel-quickshell$"},"block_capture":true},{"block_capture":false}],"override":true}\\n\'\n'
+        '  else\n'
+        '    printf \'{"value":[{"match":{"app_id":"^awtarchy-umbriel-quickshell$"},"block_capture":true}],"override":false}\\n\'\n'
+        '  fi\n'
         'elif [[ "$1" == msg && "$2" == config-reload ]]; then\n'
         '  if [[ "__DOLLAR__{FAKE_UMBRIEL_FAIL:-0}" == 1 ]]; then\n'
         '    printf "error: reload refused\\n" >&2\n'
@@ -107,7 +118,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     assert approved.returncode == 0, approved.stderr
     assert gate(dict(env, FAKE_UMBRIEL_FAIL="1")).returncode != 0
     assert gate(dict(env, FAKE_UMBRIEL_VALIDATE_FAIL="1")).returncode != 0
-    assert "json.load" not in vpn_gate.read_text(), "Raw socket JSON is not CLI output"
+    assert gate(dict(env, FAKE_UMBRIEL_EFFECTIVE_FAIL="1")).returncode != 0
+    assert gate(dict(env, FAKE_UMBRIEL_EFFECTIVE_ABSENT="1")).returncode != 0
+    assert gate(dict(env, FAKE_UMBRIEL_EFFECTIVE_OVERRIDE="1")).returncode != 0
+    assert 'json.load(sys.stdin)' in vpn_gate.read_text(), "Explicit live config-get JSON must be inspected"
     override = native.parent / "capture-rules.toml"
     override.write_text('[[window_rule]]\nmatch.app_id = "^awtarchy-umbriel-quickshell$"\nblock_capture = false\n')
     assert gate().returncode != 0, "Later include must not revoke protection"
