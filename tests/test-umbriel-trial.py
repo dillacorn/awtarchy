@@ -20,6 +20,28 @@ for script in (TRIAL / "session.sh", TRIAL / "awtwall.sh", TRIAL / "ipc.sh",
                TRIAL / "runtime-rules.sh", TRIAL / "diagnose-session.sh",
                ROOT / "local/bin/awtarchy"):
     subprocess.run(["bash", "-n", str(script)], check=True)
+# The Umbriel VPN flyout must fail closed until layer-shell capture
+# exclusion is verified. A failed lock must never open a private VPN panel.
+vpn_gate = TRIAL / "sensitive-capture.sh"
+subprocess.run(["bash", "-n", str(vpn_gate)], check=True)
+with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
+    env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(Path(temp) / ".config"),
+               XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-test")
+    def vpn_command(command, environment=env):
+        return subprocess.run(["bash", str(vpn_gate), "network", command],
+                              env=environment, text=True, capture_output=True,
+                              timeout=8)
+    denied = vpn_command("lock")
+    assert denied.returncode != 0
+    assert "cannot currently exclude Quickshell layer-shell VPN panels" in denied.stderr
+    assert vpn_command("unlock").returncode == 0
+    assert vpn_command("not-an-action").returncode != 0
+    assert vpn_command("lock", dict(env, XDG_CURRENT_DESKTOP="sway")).returncode != 0
+    missing_session = dict(env)
+    missing_session.pop("XDG_CURRENT_DESKTOP")
+    assert vpn_command("lock", missing_session).returncode != 0
+    assert not (Path(temp) / ".config").exists(), "VPN privacy gate wrote state"
+
 config = tomllib.loads((TRIAL / "config.toml").read_text())
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key. Bind it to
@@ -281,6 +303,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert (rendered / "UmbrielBridge.qml").is_file()
     assert "native portal" in (rendered / "ScreenSharePicker.qml").read_text()
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
+    network = (rendered / "NetworkMenu.qml").read_text()
+    assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/sensitive-capture.sh"' in network
+    assert 'root.vpnPrivacyError = "Cannot verify screenshot or screen-share protection' in network
+    assert 'visible: root.vpnPrivacyError.length > 0 && !root.settingsOpen' in network
+    assert 'if (exitCode !== 0)' in network
+    assert 'root.vpnOpen = false;' in network
+    assert 'root.showVpnAfterPrivacyLock();' in network
     assert (rendered / "UmbrielFlyoutWindow.qml").is_file()
     live_flyout = (rendered / "UmbrielFlyoutWindow.qml").read_text()
     assert "popup.resizeCommitted(popup.resizePreviewWidth," in live_flyout
@@ -353,6 +382,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        gate_target = home / ".config/umbriel/awtarchy/sensitive-capture.sh"
+        assert gate_target.read_bytes() == vpn_gate.read_bytes()
+        assert os.access(gate_target, os.X_OK), "Umbriel VPN privacy gate is not executable"
         restore_shared = home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"
         assert restore_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh").read_bytes()
         foot_shared = home / ".config/awtarchy/scripts/foot_theme_live.py"
