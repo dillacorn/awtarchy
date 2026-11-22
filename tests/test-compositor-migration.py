@@ -56,6 +56,20 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
         raw, report = module.migrate(home, connected=connected)
     assert report["source"] == "sway"
     assert "keybinds" not in tomllib.loads(raw.decode())
+    # With both saved compositors and no last-session marker, there is no
+    # safe automatic source choice. Keep native output defaults instead.
+    marker.unlink()
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["source"] == "none" and report["outputs"] == 0
+    assert "keybinds" not in tomllib.loads(raw.decode())
+    assert "mode" not in tomllib.loads(raw.decode())["output"]["DP-1"]
+    # A single saved compositor remains a valid unattended source.
+    (sway / "config").unlink()
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["source"] == "hyprland"
+    assert tomllib.loads(raw.decode())["output"]["DP-1"]["mode"] == "1920x1080@240.001"
     # No source display and no previous compositor means native defaults.
     with tempfile.TemporaryDirectory() as empty:
         raw, report = module.migrate(Path(empty), connected=set())
