@@ -142,6 +142,9 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     baseline_restored = json.loads(manifest.read_text())
     baseline_restored[untracked_key] = digest(desired[untracked])
     manifest.write_text(json.dumps(baseline_restored, indent=2) + "\n")
+    # Isolate the remainder of the existing baseline-recording tests from
+    # the deliberately personalized helper used in this regression.
+    personalized.write_bytes(desired[personalized])
     # Native Sway entrypoint customizations are always preserved.
     native.write_text("# personal Sway config\\nset $mod Mod4\\n")
     assert "PRESERVE modified file: .config/sway/config" in run("review")
