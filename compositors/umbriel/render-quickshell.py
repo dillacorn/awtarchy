@@ -296,9 +296,8 @@ def render(repo: Path, destination: Path):
     FloatingWindow {
         id: protectedVpnWindow
         visible: root.vpnOpen && !root.vpnPrivacyOpening
-        // The first-frame identity selects the native target anchor, but
-        // Umbriel still animates movement for 165 ms. Pending is invisible
-        // under the native rule until the animation has settled.
+        // Native title-matched default_position places the window before
+        // its first visible buffer. No post-map move or 190 ms delay.
         property bool vpnPositionReady: false
         title: "Awtarchy Flyout vpn " + root.placement + " "
             + (vpnPositionReady
@@ -318,7 +317,7 @@ def render(repo: Path, destination: Path):
         onClosed: root.closeVpnView()
         Timer {
             id: vpnFadeDelay
-            interval: 190
+            interval: 0
             repeat: false
             onTriggered: {
                 if (protectedVpnWindow.visible)
@@ -328,9 +327,8 @@ def render(repo: Path, destination: Path):
 
         Rectangle {
             anchors.fill: parent
-            // Quickshell fades panel content once native positioning settles.
-            // The initial Pending surface is transparent even if a native
-            // rules reload is delayed.
+            // Keep the content transparent for the initial event turn.
+            // The native capture and positioning rules own the first frame.
             opacity: protectedVpnWindow.vpnPositionReady ? 1 : 0
             Behavior on opacity {
                 enabled: FlyoutManager.animationsEnabled
