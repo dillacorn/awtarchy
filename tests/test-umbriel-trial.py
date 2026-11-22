@@ -353,6 +353,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        foot_shared = home / ".config/awtarchy/scripts/foot_theme_live.py"
+        assert foot_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/foot_theme_live.py").read_bytes()
         sound_shared = home / ".config/awtarchy/scripts/screenshot_sound.sh"
         assert sound_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/screenshot_sound.sh").read_bytes()
         shared = home / ".config/awtarchy/scripts/default_applications.py"
