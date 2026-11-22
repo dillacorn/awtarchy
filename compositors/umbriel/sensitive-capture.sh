@@ -133,3 +133,54 @@ if ! umbriel msg config-reload >/dev/null; then
     printf 'Umbriel VPN: native capture-rule reload failed; panel stays closed.\n' >&2
     exit 1
 fi
+
+# Inspect the rules actually effective in the running compositor, not only
+# the valid on-disk files. A session-scoped config override or alternate
+# startup -c path can otherwise defeat an apparently safe preflight.
+# This command explicitly requests JSON; unlike 'umbriel msg', config get
+# returns {"value":...,"override":...}.
+effective_rules="$(umbriel config get window_rule --json)" || {
+    printf 'Umbriel VPN: cannot inspect active compositor capture rules.\n' >&2
+    exit 1
+}
+if ! python3 -c '
+import json
+import re
+import sys
+
+try:
+    active = json.load(sys.stdin)
+    rules = active["value"]
+    if not isinstance(rules, list):
+        raise ValueError("missing active rules")
+    app_id = "awtarchy-umbriel-quickshell"
+    protected = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            raise ValueError("unrecognized active rule")
+        match = rule.get("match", {})
+        if not isinstance(match, dict):
+            raise ValueError("unrecognized active match")
+        pattern = match.get("app_id")
+        patterns = pattern if isinstance(pattern, list) else [pattern]
+        if "block_capture" not in rule:
+            continue
+        # A rule with no app-id is global. Unknown or invalid patterns
+        # cannot be allowed to override the dedicated capture policy.
+        if pattern is None:
+            applies = True
+        else:
+            if not all(isinstance(p, str) for p in patterns):
+                raise ValueError("unrecognized active app-id pattern")
+            applies = any(re.search(p, app_id) for p in patterns)
+        if applies:
+            protected.append(rule["block_capture"])
+    if not protected or protected[-1] is not True:
+        raise ValueError("active Quickshell XDG capture exclusion not in force")
+except (ValueError, TypeError, KeyError, re.error, json.JSONDecodeError):
+    print("Umbriel VPN: active capture exclusion is unverified.", file=sys.stderr)
+    sys.exit(1)
+' <<< "$effective_rules"; then
+    printf 'Umbriel VPN: protected window remains closed.\n' >&2
+    exit 1
+fi
