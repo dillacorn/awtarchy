@@ -772,27 +772,33 @@ tearing = true
 # Match Sway/Hyprland's normal app placement using GLOBAL named workspaces.
 # A quoted number is a stable identity after transfer; an integer would be
 # a new output-local position and repeat the wrong-monitor bug.
+# Dialogs stay attached to their parent, with native dialog focus handling.
+# Ordinary routed app windows open without taking focus from other workspaces.
 
 [[window_rule]]
 match.app_id = "^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"
+match.is_dialog = false
 default_workspace = "1"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"
+match.is_dialog = false
 default_workspace = "2"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|brave-app[.]revolt[.]chat__-.*|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"
+match.is_dialog = false
 default_workspace = "3"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"
+match.is_dialog = false
 default_workspace = "4"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
@@ -800,6 +806,7 @@ default_focused = false
 [[window_rule]]
 # Include the XWayland YouTube Music desktop app and browser music webapps.
 match.app_id = "^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"
+match.is_dialog = false
 default_workspace = "5"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
@@ -807,42 +814,49 @@ default_focused = false
 # Hyprland also routes this client by title (including unknown app IDs).
 [[window_rule]]
 match.title = "^.*YouTube Music.*$"
+match.is_dialog = false
 default_workspace = "5"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(org[.]telegram[.]desktop|brave-web[.]telegram[.]org__a_-.*|brave-messages[.]google[.]com__-.*|Telegram|Messages)$"
+match.is_dialog = false
 default_workspace = "6"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.title = "^Telegram Web$"
+match.is_dialog = false
 default_workspace = "6"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(Vncviewer|rustdesk)$"
+match.is_dialog = false
 default_workspace = "7"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"
+match.is_dialog = false
 default_workspace = "8"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(kdenlive|org[.]kde[.]kdenlive|org[.]shotcut[.]Shotcut|krita|org[.]kde[.]krita)$"
+match.is_dialog = false
 default_workspace = "9"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
 
 [[window_rule]]
 match.app_id = "^(obs|com[.]obsproject[.]Studio|gpu-screen-recorder|gpu-screen-recorder-gtk|gpu-screen-recorder-ui|gsr-ui|com[.]dec05eba[.]gpu_screen_recorder)$"
+match.is_dialog = false
 default_workspace = "10"
 # Routed windows must not pull focus from a different workspace.
 default_focused = false
