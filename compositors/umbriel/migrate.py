@@ -254,16 +254,19 @@ def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
         return "hyprland", "current Hyprland session"
     if desktop.startswith("sway"):
         return "sway", "current Sway session"
-    # The first Umbriel install predates a last-session marker. Do not guess
-    # based on mtimes or inspect private login history. Prefer Awtarchy's
-    # existing primary Hyprland config until a source is explicitly chosen.
+    # The first Umbriel install may have no last-session marker. Do not
+    # guess which existing compositor's saved layout the user intended.
     marker = home / ".local/state/awtarchy/last-compositor"
     value = safe_read(marker, 100)
     if value and value.strip().lower() in ("hyprland", "sway"):
         return value.strip().lower(), "recorded last used compositor"
-    if safe_read(home / ".config/hypr/hyprland.lua"):
-        return "hyprland", "saved Awtarchy primary config (last use unknown)"
-    if safe_read(home / ".config/sway/awtarchy-trial/config"):
+    has_hyprland = safe_read(home / ".config/hypr/hyprland.lua") is not None
+    has_sway = safe_read(home / ".config/sway/awtarchy-trial/config") is not None
+    if has_hyprland and has_sway:
+        return "none", "multiple source compositors; last use unknown"
+    if has_hyprland:
+        return "hyprland", "only saved supported source config"
+    if has_sway:
         return "sway", "only saved supported source config"
     return "none", "no known source configuration"
 
