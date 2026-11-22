@@ -54,6 +54,14 @@ def render(repo: Path, destination: Path):
                     raise ValueError("Source Screen Share Guard path changed")
                 text = text.replace(before,
                     "/umbriel/awtarchy/screenshare-guard.sh")
+                description = ("Block sensitive windows from screenshots and screen sharing. "
+                               "Unlocked changes last for this session; lock a row to remember it.")
+                if text.count(description) != 1:
+                    raise ValueError("Screen Share Guard explanatory text changed")
+                text = text.replace(description,
+                    "Protect sensitive application windows from screenshots and screen shares. "
+                    "Quickshell flyouts are not protected in Umbriel. "
+                    "Unlocked changes last for this session; lock a row to remember it.", 1)
             else:
                 try:
                     text = source.read_text(encoding="utf-8")
