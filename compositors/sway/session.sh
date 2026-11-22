@@ -28,7 +28,7 @@ if command -v lxqt-policykit-agent >/dev/null 2>&1; then
     lxqt-policykit-agent >/dev/null 2>&1 &
 fi
 trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial"
-theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/quickshell_theme_restore.sh"
+theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
 if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
     bash "$theme_restore" ||
         printf 'Sway: selected theme could not be restored; keeping existing application colors.\n' >&2
