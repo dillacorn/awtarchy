@@ -39,13 +39,14 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     sway.mkdir(parents=True)
     (sway / "outputs").write_text(
         "output DP-1 mode 1920x1080@144Hz position 0 0 scale 1\n"
-        "output DP-1 adaptive_sync on\n")
+        "output DP-1 adaptive_sync on\n"\n        "output DP-1 transform 270\n")
     (sway / "config").write_text("bindsym Mod1+h kill\n")
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
         raw, report = module.migrate(home, connected=connected)
     data = tomllib.loads(raw.decode())
     assert report["source"] == "sway"
     assert data["output"]["DP-1"]["mode"] == "1920x1080@144"
+    assert data["output"]["DP-1"]["transform"] == "270"
     assert "keybinds" not in data
     assert b"window-close" not in raw
     # nwg-displays writes the active native Sway output include, not the
