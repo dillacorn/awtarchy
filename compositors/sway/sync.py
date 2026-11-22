@@ -62,6 +62,11 @@ def expected_files(repo, home, temporary):
         if source.is_symlink() or not source.is_file():
             raise ValueError("Unsafe Sway source file: " + str(source))
         result[target] = source.read_bytes()
+    # The same default-applications helper serves Hyprland, Sway and Umbriel.
+    shared_app = repo / "config/awtarchy/scripts/default_applications.py"
+    if shared_app.is_symlink() or not shared_app.is_file():
+        raise ValueError("Missing or unsafe shared default-applications helper")
+    result[home / ".config/awtarchy/scripts/default_applications.py"] = shared_app.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
@@ -409,6 +414,9 @@ def main():
                     raise ValueError("Missing initial Sway display/workspace file: " + key)
                 baseline.pop(key, None)
                 print("PRESERVE: custom Sway display/workspace file not added to stock baseline: " + key)
+            elif key == ".config/awtarchy/scripts/default_applications.py" and actual.get(key) != sha(body):
+                baseline.pop(key, None)
+                print("PRESERVE: customized shared default-applications helper: " + key)
             elif key == ".config/sway/config" and actual.get(key) != sha(body):
                 # Native configs preexisting Awtarchy must never be adopted.
                 baseline.pop(key, None)
@@ -488,6 +496,7 @@ def main():
                 and re.fullmatch(r"[A-Za-z0-9_-]+[.]qml", path.name) is not None
             )
             new_helper = key in (
+                ".config/awtarchy/scripts/default_applications.py",
                 ".config/sway/workspaces",
                 ".local/bin/sway",
                 ".config/sway/config",
@@ -529,6 +538,14 @@ def main():
                     ):
                         raise ValueError("Unsafe Sway portal configuration directory")
                     directory.mkdir(mode=0o700, exist_ok=True)
+                if key == ".config/awtarchy/scripts/default_applications.py":
+                    # Older Sway installs may not yet have the shared folder.
+                    for directory in (home / ".config/awtarchy",
+                                      home / ".config/awtarchy/scripts"):
+                        if directory.is_symlink() or (directory.exists()
+                                and not directory.is_dir()):
+                            raise ValueError("Unsafe shared Awtarchy directory")
+                        directory.mkdir(mode=0o700, exist_ok=True)
                 if key == ".local/bin/sway":
                     # Existing v4.2.0 Sway users may not have this directory.
                     # Never create through a symlink or touch another home.

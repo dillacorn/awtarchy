@@ -121,6 +121,20 @@ Do not assume old Awtarchy architecture still exists. Inspect these current entr
 - Contains monitor defaults, environment, permissions, autostart, look/feel, input, bindings, submaps, and related desktop behavior.
 - Preserve the existing Lua configuration approach unless a task explicitly changes that architecture.
 
+### Shared compositor scripts
+
+Genuinely compositor-neutral user helpers are progressively staged under
+`~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. The first
+shared helper is `default_applications.py`, which owns shared app preferences
+at `~/.config/awtarchy/default-applications.json`. Hyprland, Sway and
+Umbriel call the same installed helper. The historical Hyprland copy remains
+for backward compatibility with personalized existing shortcuts.
+
+Keep native IPC/session adapters in their compositor directories. Do not
+silently overwrite customized shared helpers or create another Quickshell
+state owner. When adding shared code, update both first-install and managed
+upgrade paths, and test optional-compositor-only installations.
+
 ### Optional compositor sources
 
 `compositors/sway/` and `compositors/umbriel/`

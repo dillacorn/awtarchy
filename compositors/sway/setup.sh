@@ -17,7 +17,7 @@ native_config="$config/sway/config"
 shell_dir="$config/quickshell/awtarchy-sway"
 portal="$config/xdg-desktop-portal/sway-portals.conf"
 screencast_chooser="$config/xdg-desktop-portal-wlr/sway"
-for directory in "$config" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] || { fail "Unsafe directory: $directory"; exit 1; }
 done
 [[ -f "$native_source" && ! -L "$native_source" ]] ||
@@ -67,6 +67,15 @@ workspace_target="$config/sway/workspaces"
    ( -f "$workspace_target" && ! -L "$workspace_target" ) ]] || {
     fail "Unsafe Sway workspace destination"; exit 1;
 }
+# Share default-application preferences and launching across all WMs.
+# The shared helper is installed separately, without touching old Hyprland dots.
+shared_app_source="$repo/config/awtarchy/scripts/default_applications.py"
+shared_app_target="$config/awtarchy/scripts/default_applications.py"
+[[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
+    { fail "Missing shared default-applications helper"; exit 1; }
+[[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
+   ( -f "$shared_app_target" && ! -L "$shared_app_target" ) ]] ||
+    { fail "Unsafe shared default-applications destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
@@ -97,7 +106,7 @@ if [[ "$action" == --check ]]; then
     printf 'PASS: Sway config accepted, isolated UI generated, paths checked\n'
     exit 0
 fi
-for directory in "$config" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ -d "$directory" ]] || mkdir -m 0700 -- "$directory"
 done
 for i in "${!sources[@]}"; do
@@ -108,6 +117,9 @@ for i in "${!sources[@]}"; do
     install -m "$perms" -- "$src/$name" "$target"
 done
 [[ -e "$workspace_target" ]] || install -m 0644 -- "$workspace_source" "$workspace_target"
+# Preserve a customized shared helper; do not adopt a user-owned replacement.
+[[ -e "$shared_app_target" ]] ||
+    install -m 0644 -- "$shared_app_source" "$shared_app_target"
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then

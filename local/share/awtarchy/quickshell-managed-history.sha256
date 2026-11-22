@@ -1679,6 +1679,7 @@ b8f6114bead93b94bd2115ac9c1cf73d456103a72612514687d68dfebfc19c0e	.config/quicksh
 # 2026-11-21 keyboard-first launcher and clipboard pointer ownership.
 05b071448c73aee5d176ac1eda8ede1103f89ac3ae28e3a12a95163b83d7dded	.config/quickshell/awtarchy/Launcher.qml
 6564fee62890f5735d2cda336e27cadcf07018be97e57d472465847f8c6138ca	.config/quickshell/awtarchy/ClipboardMenu.qml
+89ac28874c63255ff060e2ed728075534d1cdc65b2360b6023346f46e6fa7a56	.config/hypr/hyprland.lua
 
 # Compositor-specific theme restore; current managed login and palette sources.
 8a61775197a008a3142b94eef76f3b2cbf6eeebe40ed6723f655039be71dc38c	.config/hypr/scripts/quickshell.sh
