@@ -620,7 +620,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'root.toggleCaptureAllowed();' in qml or 'onClicked: root.toggleCaptureAllowed()' in qml, surface
         assert 'capturePlacementProcess.exec([' in qml, surface
         assert 'id: captureRevealDelay' in qml, surface
-        assert 'interval: 220' in qml, surface
+        assert 'interval: 10' in qml, surface
+        assert 'interval: 190' in qml, surface
         assert 'captureRevealDelay.restart();' in qml, surface
         assert 'captureRevealDelay.stop();' in qml, surface
         assert 'capturePositionReady = true;' in qml, surface
@@ -629,6 +630,14 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert (f'opacity: {prefix} && ' in qml
                 and 'capturePositionReady ? 1 : 0' in qml), surface
         assert 'onResizeCommitted:' not in qml, surface
+        if surface == "QuickSettings.qml":
+            assert 'width: root.configuredPanelWidth' in qml
+            assert ('height: root.settingsOpen ? root.settingsModePanelHeight'
+                    ' : root.configuredPanelHeight') in qml
+            assert ('onImplicitHeightChanged: {\n'
+                    '            if (visible) {\n'
+                    '                capturePositionReady = false;') in qml
+            assert 'resizeForSettingsMode()' in qml
     assert network.count('readonly property string activeMonitorName:') == 1
     clipboard = (rendered / "ClipboardMenu.qml").read_text()
     assert clipboard.count('readonly property string activeMonitorName:') == 1

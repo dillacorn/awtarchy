@@ -128,7 +128,7 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "        onImplicitHeightChanged: { if (visible) capturePlacementDelay.restart(); }\n"
         "        Timer {\n"
         "            id: capturePlacementDelay\n"
-        "            interval: 60\n"
+        "            interval: 10\n"
         "            repeat: false\n"
         f"            onTriggered: {window}.placeBeforeReveal()\n"
         "        }\n"
@@ -136,7 +136,7 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "        // relocated window before its compositor movement has ended.\n"
         "        Timer {\n"
         "            id: captureRevealDelay\n"
-        "            interval: 220\n"
+        "            interval: 190\n"
         "            repeat: false\n"
         f"            onTriggered: {{ if ({window}.visible && !{window}.capturePositionQueued)\n"
         f"                {window}.capturePositionReady = true; }}\n"
@@ -159,6 +159,32 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "            }\n"
         "        }\n"
     )
+    if filename == "QuickSettings.qml":
+        # FloatingWindow implicit size alone does not resize an already mapped
+        # XDG toplevel. Bind actual geometry to the saved and compact sizes;
+        # toggling the gear must never overwrite the saved dimensions.
+        marker = "        property bool capturePositionQueued: false\n"
+        if replacement.count(marker) != 1:
+            raise ValueError("Umbriel Quick Settings geometry hook drift")
+        replacement = replacement.replace(
+            marker,
+            marker + "        width: root.configuredPanelWidth\n"
+                   "        height: root.settingsOpen ? root.settingsModePanelHeight : root.configuredPanelHeight\n",
+            1)
+        # Hide synchronously when compact geometry changes, before re-anchoring;
+        # no intermediate window movement should appear during the transition.
+        marker = "        onImplicitHeightChanged: { if (visible) capturePlacementDelay.restart(); }\n"
+        if replacement.count(marker) != 1:
+            raise ValueError("Umbriel Quick Settings placement hook drift")
+        replacement = replacement.replace(
+            marker,
+            "        onImplicitHeightChanged: {\n"
+            "            if (visible) {\n"
+            "                capturePositionReady = false;\n"
+            "                capturePlacementDelay.restart();\n"
+            "            }\n"
+            "        }\n", 1)
+
     text = text.replace(opening, replacement, 1)
 
     # A default-protected app ID is the fail-closed policy. Only titles that

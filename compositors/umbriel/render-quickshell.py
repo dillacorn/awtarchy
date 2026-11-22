@@ -318,7 +318,7 @@ def render(repo: Path, destination: Path):
         onClosed: root.closeVpnView()
         Timer {
             id: vpnFadeDelay
-            interval: 220
+            interval: 190
             repeat: false
             onTriggered: {
                 if (protectedVpnWindow.visible)
