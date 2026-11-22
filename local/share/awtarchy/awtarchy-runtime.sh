@@ -8389,6 +8389,20 @@ apply_plan() {
     [[ -n "$class" ]] || continue
     validate_plan_row "$class" "$rel" "$local_file" "$target_file" "$baseline_file" \
       || { FAILED+=("${rel:-unsafe-plan-row}"); rollback_changes; return 1; }
+    # Moving the Foot recoloring implementation to the shared Awtarchy tree
+    # does not authorize replacing a customized legacy script or its new
+    # shared destination. Known stock copies still update normally.
+    if [[ "$UPDATE_MODE" == "preserve" ]] &&
+       { [[ "$rel" == ".config/hypr/scripts/foot_theme_live.py" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/foot_theme_live.py" ]]; }; then
+      case "$class" in
+        USER|LEGACY|BOTH)
+          PRESERVED+=("$rel")
+          warn "PRESERVE customized Foot helper: $rel (shared helper is now authoritative)"
+          continue
+          ;;
+      esac
+    fi
     case "$class" in
       NEW|OUTDATED)
         install_live_file "$rel" "$target_file" "$local_file" 0 || return 1
