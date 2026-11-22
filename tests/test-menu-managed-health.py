@@ -148,11 +148,14 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     # and missing stock bytes in the previously recorded home baseline.
     hypr_marker = ".config/hypr/hyprland.lua"
     hypr_shell = ".config/hypr/scripts/quickshell.sh"
+    sway_audio = ".config/sway/awtarchy/assets/awtarchy-login.mp3"
+    umbriel_audio = ".config/umbriel/awtarchy/assets/awtarchy-login.mp3"
     sway_marker = ".config/sway/awtarchy-trial/config"
     sway_session = ".config/sway/awtarchy-trial/session.sh"
     umbriel_marker = ".config/umbriel/awtarchy/config.toml"
     umbriel_session = ".config/umbriel/awtarchy/session.sh"
-    optional = (hypr_marker, hypr_shell, sway_marker, sway_session, umbriel_marker, umbriel_session)
+    optional = (hypr_marker, hypr_shell, sway_marker, sway_session,
+                sway_audio, umbriel_marker, umbriel_session, umbriel_audio)
     for name in optional:
         backed = backup / name
         backed.parent.mkdir(parents=True, exist_ok=True)
@@ -173,10 +176,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert not (home / umbriel_session).exists()
     assert run(sway=1).returncode == 0
     assert (home / sway_session).read_bytes() == (backup / sway_session).read_bytes()
+    assert (home / sway_audio).read_bytes() == (backup / sway_audio).read_bytes()
     assert stat.S_IMODE((home / sway_session).stat().st_mode) == 0o755
     assert not (home / umbriel_session).exists()
     assert run(umbriel=1).returncode == 0
     assert (home / umbriel_session).read_bytes() == (backup / umbriel_session).read_bytes()
+    assert (home / umbriel_audio).read_bytes() == (backup / umbriel_audio).read_bytes()
 
     # A compositor-specific baseline has hashes, not a recovery copy.
     # If the core stock snapshot is missing, surface an actionable warning
@@ -238,9 +243,13 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (home / sway_marker).unlink()
     (home / umbriel_marker).unlink()
     (home / sway_session).unlink()
+    (home / sway_audio).unlink()
+    (home / umbriel_audio).unlink()
     assert run(hyprland=1, sway=1, umbriel=1).returncode == 0
     assert not (home / hypr_shell).exists()
     assert not (home / sway_session).exists()
     assert not (home / umbriel_session).exists()
+    assert not (home / sway_audio).exists()
+    assert not (home / umbriel_audio).exists()
 
 print("PASS: menu health only restores verified missing stock files, never custom state")

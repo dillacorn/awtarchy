@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-login-sound-") as base:
     config = home / ".config"
     trial = config / "sway/awtarchy-trial"
     trial.mkdir(parents=True)
+    sway_assets = config / "sway/awtarchy/assets"
+    sway_assets.mkdir(parents=True)
     run_dir = root / "runtime"
     run_dir.mkdir()
     bin_dir = root / "bin"
@@ -52,10 +54,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-login-sound-") as base:
     events = root / "events"
     events.touch()
 
-    shutil.copy2(SOUND, trial / "awtarchy-login.mp3")
+    shutil.copy2(SOUND, sway_assets / "awtarchy-login.mp3")
     umbriel = config / "umbriel/awtarchy"
     umbriel.mkdir(parents=True)
-    shutil.copy2(SOUND, umbriel / "awtarchy-login.mp3")
+    umbriel_assets = umbriel / "assets"
+    umbriel_assets.mkdir()
+    shutil.copy2(SOUND, umbriel_assets / "awtarchy-login.mp3")
     shutil.copy2(UMBRIEL, umbriel / "login-sound.sh")
     shared = config / "awtarchy/scripts"
     shared.mkdir(parents=True)
@@ -63,7 +67,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-login-sound-") as base:
     shutil.copy2(SHARED_LOGIN, shared / "login_sound.sh")
     shutil.copy2(LEGACY, trial / "screenshot_sound.sh")
     shutil.copy2(SWAY, trial / "login-sound.sh")
-    assert hashlib.sha256((trial / "awtarchy-login.mp3").read_bytes()).hexdigest() == expected
+    assert hashlib.sha256((sway_assets / "awtarchy-login.mp3").read_bytes()).hexdigest() == expected
+    assert hashlib.sha256((umbriel_assets / "awtarchy-login.mp3").read_bytes()).hexdigest() == expected
 
     (bin_dir / "qs").write_text(
         "#!/bin/sh\n[ \"$1 $2 $3 $4 $5\" = '-c awtarchy ipc call control' ] || :\n"
@@ -172,6 +177,21 @@ with open(os.environ["EVENTS"], "a") as f:
     wrong = subprocess.run(["bash", str(SHARED_LOGIN), "other"], env=env,
                            capture_output=True, text=True, timeout=5)
     assert wrong.returncode != 0 and "Unsupported compositor" in wrong.stderr
+
+    # Preserved old MP3 files remain playable; no implicit deletion.
+    events.write_text("")
+    shutil.copy2(SOUND, trial / "awtarchy-login.mp3")
+    (sway_assets / "awtarchy-login.mp3").unlink()
+    assert launch(SWAY).returncode == 0
+    assert count() == 1
+    shutil.copy2(SOUND, umbriel / "awtarchy-login.mp3")
+    (umbriel_assets / "awtarchy-login.mp3").unlink()
+    assert launch(UMBRIEL, XDG_CURRENT_DESKTOP="Umbriel", SWAYSOCK="").returncode == 0
+    assert count() == 2
+    # Linked new assets must never bypass the protection via legacy fallback.
+    (umbriel_assets / "awtarchy-login.mp3").symlink_to(external)
+    assert launch(UMBRIEL, XDG_CURRENT_DESKTOP="Umbriel", SWAYSOCK="").returncode == 0
+    assert count() == 2
 
 print("PASS: Shared login MP3 in Sway, Umbriel and Hyprland; native session "
       "isolation, mute, singleton playback and safe adapters")

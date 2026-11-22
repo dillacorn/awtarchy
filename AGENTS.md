@@ -131,7 +131,11 @@ at `~/.config/awtarchy/default-applications.json`, and `screenshot_sound.sh`,
 which owns the compositor-neutral screenshot/login sound settings and playback.
 The compositor-neutral `login_sound.sh` provides the Sway/Umbriel
 login MP3 playback, audio readiness handling, once-per-session lock and
-shared mute preference. The native `login-sound.sh` paths are adapters;
+shared mute preference. New audio files live under
+`~/.config/sway/awtarchy/assets/` or
+`~/.config/umbriel/awtarchy/assets/`; older compositor-root MP3 files
+remain untouched and are used only when the new source is absent.
+The native `login-sound.sh` paths are adapters;
 do not generate Umbriel login code by rewriting Sway source text.
 The compositor-neutral `foot_theme_live.py` provides live Foot recoloring for
 all sessions under the same shared directory, while the historical Hyprland

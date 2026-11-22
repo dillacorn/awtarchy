@@ -121,6 +121,8 @@ assert "exec fuzzel" not in CONFIG
 setup = (TRIAL / "setup.sh").read_text(encoding="utf-8")
 assert "foot fuzzel" not in setup
 assert "sources=(config awtwall.sh session.sh" in setup
+assert 'login_audio_target="$config/sway/awtarchy/assets/awtarchy-login.mp3"' in setup
+assert '".config/sway/awtarchy/assets/awtarchy-login.mp3"' in (TRIAL / "sync.py").read_text()
 for entry in ("shared_awtwall_source", "shared_awtwall_target",
               'install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"'):
     assert entry in setup

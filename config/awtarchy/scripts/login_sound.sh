@@ -9,14 +9,23 @@ case "$mode" in
     sway)
         [[ "${XDG_CURRENT_DESKTOP:-}" == sway && -n "${SWAYSOCK:-}" &&
            -n "${WAYLAND_DISPLAY:-}" ]] || exit 0
-        profile="$config_home/sway/awtarchy-trial" ;;
+        profile="$config_home/sway/awtarchy-trial"
+        preferred="$config_home/sway/awtarchy/assets/awtarchy-login.mp3" ;;
     umbriel)
         [[ "${XDG_CURRENT_DESKTOP,,}" == umbriel &&
            -n "${WAYLAND_DISPLAY:-}" ]] || exit 0
-        profile="$config_home/umbriel/awtarchy" ;;
+        profile="$config_home/umbriel/awtarchy"
+        preferred="$profile/assets/awtarchy-login.mp3" ;;
     *) printf "Unsupported compositor: %s\n" "$mode" >&2; exit 2 ;;
 esac
-sound="$profile/awtarchy-login.mp3"
+# New installations keep static assets separate from native scripts.
+# An older tracked MP3 remains usable after upgrade; never delete or follow it.
+if [[ -e "$preferred" || -L "$preferred" ]]; then
+    [[ -f "$preferred" && ! -L "$preferred" ]] || exit 0
+    sound="$preferred"
+else
+    sound="$profile/awtarchy-login.mp3"
+fi
 settings="$config_home/awtarchy/scripts/screenshot_sound.sh"
 [[ -f "$sound" && ! -L "$sound" ]] || exit 0
 [[ -f "$settings" && ! -L "$settings" ]] || exit 0

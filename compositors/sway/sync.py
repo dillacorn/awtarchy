@@ -145,7 +145,7 @@ def expected_files(repo, home, temporary):
     login_audio = repo / "config/hypr/sounds/awtarchy-login.mp3"
     if not login_audio.is_file() or login_audio.is_symlink():
         raise ValueError("Missing or unsafe Awtarchy login audio")
-    result[home / ".config/sway/awtarchy-trial/awtarchy-login.mp3"] = login_audio.read_bytes()
+    result[home / ".config/sway/awtarchy/assets/awtarchy-login.mp3"] = login_audio.read_bytes()
     shell = temporary / "awtarchy-sway"
     subprocess.run(
         ["python3", str(trial / "render-quickshell.py"),
@@ -558,7 +558,7 @@ def main():
                 ".local/bin/sway",
                 ".config/sway/config",
                 ".config/sway/awtarchy-trial/outputs",
-                ".config/sway/awtarchy-trial/awtarchy-login.mp3",
+                ".config/sway/awtarchy/assets/awtarchy-login.mp3",
                 ".config/sway/awtarchy-trial/login-sound.sh",
                 ".config/sway/awtarchy-trial/screenshot_sound.sh",
                 ".config/sway/awtarchy-trial/ddc_brightness.sh",
@@ -594,6 +594,20 @@ def main():
                    else "INSTALL: " if args.mode == "apply" else "WOULD INSTALL: ")
                   + key + " (" + label + ")")
             if args.mode == "apply":
+                if key == ".config/sway/awtarchy/assets/awtarchy-login.mp3":
+                    # Install the verified asset only into user-owned,
+                    # non-linked Sway directories. Preserve the old MP3.
+                    for directory in (
+                            home / ".config",
+                            home / ".config/sway",
+                            home / ".config/sway/awtarchy",
+                            home / ".config/sway/awtarchy/assets"):
+                        if (directory.is_symlink() or
+                                directory.exists() and (
+                                    not directory.is_dir() or
+                                    directory.stat().st_uid != os.geteuid())):
+                            raise ValueError("Unsafe Sway asset directory")
+                        directory.mkdir(mode=0o700, exist_ok=True)
                 if key == ".config/xdg-desktop-portal-wlr/sway":
                     # Only create the Sway-specific portal configuration
                     # directory; preserve all existing files and symlinks.

@@ -17,7 +17,7 @@ native_config="$config/sway/config"
 shell_dir="$config/quickshell/awtarchy-sway"
 portal="$config/xdg-desktop-portal/sway-portals.conf"
 screencast_chooser="$config/xdg-desktop-portal-wlr/sway"
-for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/sway/awtarchy" "$config/sway/awtarchy/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] || { fail "Unsafe directory: $directory"; exit 1; }
 done
 [[ -f "$native_source" && ! -L "$native_source" ]] ||
@@ -142,7 +142,7 @@ shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
-login_audio_target="$trial/awtarchy-login.mp3"
+login_audio_target="$config/sway/awtarchy/assets/awtarchy-login.mp3"
 [[ -f "$login_audio_source" && ! -L "$login_audio_source" ]] || {
     fail "Missing exact Awtarchy login audio source"; exit 1;
 }
@@ -169,7 +169,7 @@ if [[ "$action" == --check ]]; then
     printf 'PASS: Sway config accepted, isolated UI generated, paths checked\n'
     exit 0
 fi
-for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/sway/awtarchy" "$config/sway/awtarchy/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ -d "$directory" ]] || mkdir -m 0700 -- "$directory"
 done
 for i in "${!sources[@]}"; do

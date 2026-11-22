@@ -1,4 +1,7 @@
 # Optional compositor parity inventory
+<!-- Installed Sway/Umbriel login MP3 assets live under
+     ~/.config/sway/awtarchy/assets and ~/.config/umbriel/awtarchy/assets.
+     Legacy compositor-root MP3 files remain supported, not deleted. -->
 
 Authoritative reference: `config/hypr/hyprland.lua`, its
 `config/hypr/scripts/` helpers and `config/quickshell/awtarchy/`.

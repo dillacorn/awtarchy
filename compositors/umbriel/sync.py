@@ -291,7 +291,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     audio = repo / "config/hypr/sounds/awtarchy-login.mp3"
     if (not audio.is_file() or audio.is_symlink() or audio.stat().st_size < 100):
         raise ValueError("Unsafe Awtarchy login audio source")
-    result[target / "awtarchy-login.mp3"] = audio.read_bytes()
+    result[target / "assets/awtarchy-login.mp3"] = audio.read_bytes()
     for dst, origin in sources.items():
         if origin.is_symlink() or not origin.is_file():
             raise ValueError("Unsafe Umbriel source " + str(origin))
@@ -354,7 +354,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
 def safe_directories(home: Path):
     for relative in (".config", ".config/awtarchy", ".config/awtarchy/scripts",
                      ".config/umbriel",
-                     ".config/umbriel/awtarchy",
+                     ".config/umbriel/awtarchy", ".config/umbriel/awtarchy/assets",
                      ".config/quickshell", ".config/quickshell/awtarchy-umbriel",
                      ".local", ".local/bin", ".local/state", ".local/state/awtarchy"):
         item = home / relative

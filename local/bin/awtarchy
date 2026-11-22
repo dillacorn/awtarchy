@@ -1818,6 +1818,7 @@ def report_all_missing():
         ".config/sway/awtarchy-trial/config",
         ".config/sway/awtarchy-trial/session.sh",
         ".config/sway/awtarchy-trial/quickshell.sh",
+        ".config/sway/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-sway/shell.qml",
     ))
     report_missing_optional("Umbriel", sys.argv[5] == "1",
@@ -1825,6 +1826,7 @@ def report_all_missing():
         ".config/umbriel/awtarchy/config.toml",
         ".config/umbriel/awtarchy/session.sh",
         ".config/umbriel/awtarchy/quickshell.sh",
+        ".config/umbriel/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-umbriel/shell.qml",
     ))
 
@@ -1875,6 +1877,7 @@ if sys.argv[4] == "1" and verified_profile_marker(
         ".config/sway/awtarchy-trial/config",
         ".config/sway/awtarchy-trial/session.sh",
         ".config/sway/awtarchy-trial/quickshell.sh",
+        ".config/sway/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-sway/shell.qml",
         ".local/bin/sway",
     ]
@@ -1886,6 +1889,7 @@ if sys.argv[5] == "1" and verified_profile_marker(
         ".config/umbriel/awtarchy/config.toml",
         ".config/umbriel/awtarchy/session.sh",
         ".config/umbriel/awtarchy/quickshell.sh",
+        ".config/umbriel/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-umbriel/shell.qml",
         ".local/bin/umbriel",
     ]

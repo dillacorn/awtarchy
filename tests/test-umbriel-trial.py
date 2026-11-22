@@ -478,7 +478,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         sound = home / ".config/umbriel/awtarchy"
         assert (sound / "screenshot_sound.sh").read_bytes() == (
             ROOT / "config/hypr/scripts/screenshot_sound.sh").read_bytes()
-        assert (sound / "awtarchy-login.mp3").read_bytes() == (
+        assert (sound / "assets/awtarchy-login.mp3").read_bytes() == (
             ROOT / "config/hypr/sounds/awtarchy-login.mp3").read_bytes()
         login_script = (sound / "login-sound.sh").read_text()
         shared_login = home / ".config/awtarchy/scripts/login_sound.sh"
