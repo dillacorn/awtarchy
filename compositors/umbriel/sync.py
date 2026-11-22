@@ -257,6 +257,10 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")
     result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
+    shared_foot = repo / "config/awtarchy/scripts/foot_theme_live.py"
+    if shared_foot.is_symlink() or not shared_foot.is_file():
+        raise ValueError("Missing or unsafe shared Foot theme helper")
+    result[home / ".config/awtarchy/scripts/foot_theme_live.py"] = shared_foot.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"
