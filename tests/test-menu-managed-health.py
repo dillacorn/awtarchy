@@ -16,7 +16,7 @@ assert source.count(marker) == 1
 start = source.index(marker)
 end = source.index('\n}\n\nmaintenance_menu() {', start)
 body = source[start:end]
-match = re.search(r"python3 - \"\$TARGET_HOME\" \"\$STATE_HOME\" <<'PY'\n(.*?)\nPY$", body, re.S)
+match = re.search(r"python3 - \"\$TARGET_HOME\" \"\$STATE_HOME\" \"\$sway_installed\" \"\$umbriel_installed\" <<'PY'\n(.*?)\nPY$", body, re.S)
 assert match, "health code must remain a single isolated Python function"
 health = match.group(1)
 compile(health, str(LAUNCHER) + ":menu_managed_file_health", "exec")
@@ -47,9 +47,10 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (baseline / "manifest.paths").write_text(rel + "\n")
     target = live / name
 
-    def run(candidate_home=home, candidate_state=state):
+    def run(candidate_home=home, candidate_state=state, sway=0, umbriel=0):
         return subprocess.run(
-            [sys.executable, "-", str(candidate_home), str(candidate_state)],
+            [sys.executable, "-", str(candidate_home), str(candidate_state),
+             str(sway), str(umbriel)],
             input=health, text=True, capture_output=True, timeout=8,
         )
 
@@ -113,5 +114,51 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     # No verified previous stock baseline means no silent repair or adoption.
     original_manifest.unlink()
     assert run().returncode == 0 and not target.exists()
+
+
+    # Optional compositor recovery needs three independent proofs:
+    # installed package, an existing tracked Awtarchy-native profile marker,
+    # and missing stock bytes in the previously recorded home baseline.
+    sway_marker = ".config/sway/awtarchy-trial/config"
+    sway_session = ".config/sway/awtarchy-trial/session.sh"
+    umbriel_marker = ".config/umbriel/awtarchy/config.toml"
+    umbriel_session = ".config/umbriel/awtarchy/session.sh"
+    optional = (sway_marker, sway_session, umbriel_marker, umbriel_session)
+    for name in optional:
+        backed = backup / name
+        backed.parent.mkdir(parents=True, exist_ok=True)
+        backed.write_bytes(("# stock " + name + "\n").encode())
+        backed.chmod(0o755 if name.endswith(".sh") else 0o644)
+        live_marker = home / name
+        live_marker.parent.mkdir(parents=True, exist_ok=True)
+    (home / sway_marker).write_bytes((backup / sway_marker).read_bytes())
+    (home / umbriel_marker).write_bytes((backup / umbriel_marker).read_bytes())
+    (baseline / "manifest.paths").write_text("\n".join(optional) + "\n")
+    assert run().returncode == 0
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
+    assert run(sway=1).returncode == 0
+    assert (home / sway_session).read_bytes() == (backup / sway_session).read_bytes()
+    assert stat.S_IMODE((home / sway_session).stat().st_mode) == 0o755
+    assert not (home / umbriel_session).exists()
+    assert run(umbriel=1).returncode == 0
+    assert (home / umbriel_session).read_bytes() == (backup / umbriel_session).read_bytes()
+
+    # Existing customized session code and linked files must survive.
+    (home / sway_session).write_text("custom session\n")
+    (home / umbriel_session).unlink()
+    (home / umbriel_session).symlink_to(external)
+    assert run(sway=1, umbriel=1).returncode == 0
+    assert (home / sway_session).read_text() == "custom session\n"
+    assert (home / umbriel_session).is_symlink()
+    (home / umbriel_session).unlink()
+
+    # A stale package or an orphaned file alone must not create a profile.
+    (home / sway_marker).unlink()
+    (home / umbriel_marker).unlink()
+    (home / sway_session).unlink()
+    assert run(sway=1, umbriel=1).returncode == 0
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
 
 print("PASS: menu health only restores verified missing stock files, never custom state")
