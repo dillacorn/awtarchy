@@ -158,6 +158,14 @@ def disable_unavailable_capture_controls(text: str, surface: str) -> str:
     text, replaced = re.subn(expr, 'readonly property bool captureAllowed: true', text)
     if replaced != 1:
         raise ValueError("Capture state changed in " + surface + "; refusing unsafe UI rewrite")
+    # On Sway/Umbriel this property is forced true only to mark the layer
+    # visible in captures. It is not a user-editable preference. Comparing
+    # it with a saved false preference makes every Save button permanently
+    # clickable despite no size/appearance change.
+    capture_dirty = "        || savedView.captureAllowed !== captureAllowed\n"
+    if text.count(capture_dirty) != 1:
+        raise ValueError("Capture dirty-state predicate changed in " + surface)
+    text = text.replace(capture_dirty, "", 1)
     fn = re.compile(
         r'(?m)^    function toggleCaptureAllowed\(\) \{.*?^    \}',
         flags=re.DOTALL
