@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Position only the capture-protected Umbriel VPN XDG toplevel.
+"""Place Umbriel capture-protected Quickshell XDG flyouts before revealing them.
 
-This is a visual placement helper, never a capture authorization gate.
-The compositor's block_capture rule and sensitive-capture.sh must grant
-privacy independently before Quickshell maps VPN data.
+The compositor hides Pending toplevels using a title-matched opacity rule.
+This helper never grants capture access. Only the per-window eye chooses
+whether the mapped flyout's final title is Public or Protected.
 """
 from __future__ import annotations
 
@@ -15,9 +15,13 @@ import time
 
 APP_ID = "awtarchy-umbriel-quickshell"
 TITLE = "Awtarchy WireGuard VPN"
+ROLES = frozenset((
+    "launcher", "clipboard", "notifications", "quick-settings",
+    "network", "bluetooth", "battery", "vpn",
+))
+CORNER_ROLES = frozenset(("network", "bluetooth", "battery", "vpn"))
 
-# Match SwayFlyoutWindow's corner-role positions, using Umbriel's
-# usable-area anchors (the bar's reserved edge is already excluded).
+# Backward-compatible VPN corner anchors from the first XDG VPN trial.
 POSITIONS = {
     "center": ("center", 0, 0),
     "top": ("top_right", 8, 0),
@@ -31,7 +35,7 @@ POSITIONS = {
 }
 
 
-def find_vpn_window(rows: object, output: str) -> str | None:
+def find_window(rows: object, output: str, title: str) -> str | None:
     if isinstance(rows, dict):
         rows = rows.get("ok")
     if not isinstance(rows, list):
@@ -40,7 +44,7 @@ def find_vpn_window(rows: object, output: str) -> str | None:
         row for row in rows
         if isinstance(row, dict)
         and row.get("app_id") == APP_ID
-        and row.get("title") == TITLE
+        and row.get("title") == title
         and row.get("output") == output
         and row.get("floating") is True
         and row.get("visible") is True
@@ -48,11 +52,50 @@ def find_vpn_window(rows: object, output: str) -> str | None:
         and str(row["id"])
     ]
     if len(matches) > 1:
-        raise ValueError("ambiguous VPN toplevel")
+        raise ValueError("ambiguous flyout toplevel")
     return str(matches[0]["id"]) if matches else None
 
 
-def place(output: str, placement: str) -> None:
+def find_vpn_window(rows: object, output: str) -> str | None:
+    """Keep the exact old VPN identity check available to diagnostics."""
+    return find_window(rows, output, TITLE)
+
+
+def anchors_for(role: str, placement: str, edge_anchor: int,
+                output_extent: int) -> tuple[str, int, int]:
+    if role not in ROLES or placement not in POSITIONS:
+        raise ValueError("invalid flyout role or placement")
+    if placement == "center" or placement.endswith("-center"):
+        return POSITIONS[placement]
+    if role in CORNER_ROLES:
+        return POSITIONS[placement]
+    if role == "launcher":
+        return {
+            "top": ("top_left", 0, 0),
+            "bottom": ("bottom_left", 0, 0),
+            "left": ("top_left", 0, 0),
+            "right": ("top_right", 0, 0),
+        }[placement]
+    if role == "notifications":
+        if placement in ("top", "bottom"):
+            # The bell's along-edge coordinate is relative to the output.
+            # Right/bottom anchors measure from the usable area's far edge.
+            inset = 8 if edge_anchor < 0 else max(6, output_extent - edge_anchor)
+            return ("top_right" if placement == "top" else "bottom_right",
+                    inset, 0)
+        if placement in ("left", "right"):
+            inset = 8 if edge_anchor < 0 else max(6, output_extent - edge_anchor)
+            return ("bottom_left" if placement == "left" else "bottom_right",
+                    0, inset)
+    return {
+        "top": ("top", 0, 0),
+        "bottom": ("bottom", 0, 0),
+        "left": ("left", 0, 0),
+        "right": ("right", 0, 0),
+    }[placement]
+
+
+def require_session(output: str, placement: str) -> None:
     if os.environ.get("XDG_CURRENT_DESKTOP", "").casefold() != "umbriel":
         raise ValueError("Umbriel session required")
     if not os.environ.get("WAYLAND_DISPLAY"):
@@ -61,14 +104,16 @@ def place(output: str, placement: str) -> None:
         raise ValueError("invalid output")
     if placement not in POSITIONS:
         raise ValueError("invalid flyout placement")
-    anchor, x, y = POSITIONS[placement]
-    # The mapped XDG toplevel may appear just after Quickshell's visibleChanged.
-    # Never fall back to the focused window or an unverified app-id/title.
+
+
+def place_title(output: str, title: str, anchor: str, x: int, y: int) -> None:
+    # The XDG toplevel can appear just after Quickshell's visibleChanged.
+    # Never fall back to the focused window or a different output/title.
     for _ in range(15):
         reply = subprocess.run(
             ["umbriel", "windows", "--json"], capture_output=True,
             text=True, check=True, timeout=2)
-        window_id = find_vpn_window(json.loads(reply.stdout), output)
+        window_id = find_window(json.loads(reply.stdout), output, title)
         if window_id is not None:
             subprocess.run(
                 ["umbriel", "msg", "window-move-to", anchor, str(x), str(y),
@@ -76,15 +121,38 @@ def place(output: str, placement: str) -> None:
                 capture_output=True, text=True, check=True, timeout=2)
             return
         time.sleep(0.08)
-    raise ValueError("protected VPN window did not appear on the target output")
+    raise ValueError("protected flyout did not map on the target output")
+
+
+def place(output: str, placement: str) -> None:
+    """Legacy protected VPN placement entrypoint."""
+    require_session(output, placement)
+    anchor, x, y = POSITIONS[placement]
+    place_title(output, TITLE, anchor, x, y)
+
+
+def place_flyout(output: str, placement: str, role: str,
+                 edge_anchor: int, output_extent: int) -> None:
+    require_session(output, placement)
+    if role not in ROLES or not (-1 <= edge_anchor <= 100000):
+        raise ValueError("invalid flyout identity or anchor")
+    if not (1 <= output_extent <= 100000):
+        raise ValueError("invalid output extent")
+    anchor, x, y = anchors_for(role, placement, edge_anchor, output_extent)
+    place_title(output, "Awtarchy Flyout " + role + " Pending", anchor, x, y)
 
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 3:
-            raise ValueError("Usage: vpn-position.py OUTPUT PLACEMENT")
-        place(sys.argv[1], sys.argv[2])
+        if len(sys.argv) == 3:
+            place(sys.argv[1], sys.argv[2])
+        elif len(sys.argv) == 6:
+            place_flyout(sys.argv[1], sys.argv[2], sys.argv[3],
+                         int(sys.argv[4]), int(sys.argv[5]))
+        else:
+            raise ValueError(
+                "Usage: vpn-position.py OUTPUT PLACEMENT [ROLE ANCHOR OUTPUT_EXTENT]")
     except (OSError, ValueError, json.JSONDecodeError,
             subprocess.SubprocessError) as error:
-        print("Umbriel VPN placement: " + str(error), file=sys.stderr)
+        print("Umbriel flyout placement: " + str(error), file=sys.stderr)
         sys.exit(1)
