@@ -142,7 +142,14 @@ read_preview_status() {
   (( age >= 0 && age <= PREVIEW_MAX_AGE_MS )) || return 1
 
   if read -r _state_cur _state_max state_timestamp < <(read_status_record "$(state_file "$monitor")"); then
-    (( timestamp >= state_timestamp )) || return 1
+    # A prior worker may finish a delayed hardware write just after a wheel
+    # preview was published. Its newer cache stamp must not erase a still-active
+    # scroll burst or a second wheel event will repeat the same target.
+    # Outside a brief gesture window, prefer the newer hardware state so other
+    # brightness controls and external adjustments are never masked long-term.
+    if (( timestamp < state_timestamp )); then
+      (( age <= 1000 )) || return 1
+    fi
   fi
 
   printf '%s %s\n' "$cur" "$max"
