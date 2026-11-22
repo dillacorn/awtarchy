@@ -27,7 +27,7 @@ case "$desktop" in
     umbriel)
         state_file="$state_dir/active-theme-umbriel"
         fallback="$state_dir/active-theme"
-        backend="$config_home/umbriel/awtarchy/theme-apply.sh"
+        backend="$config_home/umbriel/awtarchy/scripts/theme-apply.sh"
         ;;
     *)
         printf 'Unsupported Awtarchy theme session: %s\n' "$desktop" >&2
