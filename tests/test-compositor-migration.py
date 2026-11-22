@@ -80,6 +80,33 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     assert report["outputs"] == 1
     assert "DP-2" not in tomllib.loads(raw.decode())["output"]
 
+    # nwg-displays records deliberately disabled connectors outside blocks.
+    # A disabled output must not receive the global named workspaces.
+    current_sway.write_text(
+        'output "DP-1" disable\n'
+        'output "DP-2" {\n'
+        "    mode 3840x2160@60Hz\n"
+        "    pos 0 0\n"
+        "    scale 1\n"
+        "}\n"
+    )
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected={"DP-1", "DP-2"})
+    converted = tomllib.loads(raw.decode())["output"]
+    assert converted["DP-1"] == {"enabled": False}, converted
+    assert converted["DP-2"]["mode"] == "3840x2160@60", converted
+    assert converted["DP-2"]["workspaces"] == [str(i) for i in range(1, 11)]
+    assert report["workspace_home"] == "DP-2"
+
+    # Never leave a user with no display if the source disabled all outputs.
+    current_sway.write_text('output "DP-1" disable\n'
+                            'output "DP-2" disable\n')
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected={"DP-1", "DP-2"})
+    assert report["outputs"] == 0
+    for item in tomllib.loads(raw.decode())["output"].values():
+        assert item.get("enabled") is not False
+
     # Unsupported current Sway syntax is ambiguous: never fall back to an
     # older trial display layout and incorrectly apply stale monitor modes.
     current_sway.write_text("output DP-1 mode 2560x1440@165Hz\n")
