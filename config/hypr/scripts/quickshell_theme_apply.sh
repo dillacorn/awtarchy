@@ -168,7 +168,7 @@ fi
 # scrollback. The helper targets only our user's Foot-owned PTYs, never other
 # terminals or the isolated PolicyKit authentication frontend. Newly opened
 # Foot windows read the updated foot.ini normally.
-FOOT_LIVE_THEME="$CONFIG_HOME/hypr/scripts/foot_theme_live.py"
+FOOT_LIVE_THEME="$CONFIG_HOME/awtarchy/scripts/foot_theme_live.py"
 if [[ -f "$FOOT_CONF" && -f "$FOOT_LIVE_THEME" ]]; then
     python3 "$FOOT_LIVE_THEME" "$FOOT_CONF" || \
         printf '%s\n' 'Foot live recoloring failed; new Foot windows still use the updated theme.' >&2
