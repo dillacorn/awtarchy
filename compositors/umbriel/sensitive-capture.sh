@@ -56,6 +56,30 @@ try:
     include_files = root.get("include", {}).get("files", [])
     if not isinstance(include_files, list) or "awtarchy/config/config.toml" not in include_files:
         refuse("active Umbriel entry does not include Awtarchy rules")
+    # A later included user rule can override an earlier block_capture rule.
+    # Reject unsafe or uninspectable overrides from the effective include stack.
+    # This is deliberately conservative: private VPN content must not map if
+    # capture protection could be revoked by an unrelated customization.
+    root_dir = config / "umbriel"
+    includes = include_files + root.get("include", {}).get("optional", {}).get("files", [])
+    if not isinstance(includes, list) or any(not isinstance(x, str) for x in includes):
+        refuse("invalid native include list")
+    for name in includes:
+        included = root_dir / name
+        if not included.is_relative_to(root_dir) or ".." in Path(name).parts:
+            refuse("unsafe native include path")
+        if not included.exists():
+            if name in include_files:
+                refuse("required native include is missing")
+            continue
+        if (not included.is_file() or included.is_symlink()
+                or included.stat().st_uid != os.getuid()):
+            refuse("unsafe native include")
+        include_rules = tomllib.loads(included.read_text(encoding="utf-8")).get("window_rule", [])
+        if included != managed and any(rule.get("block_capture") is False for rule in include_rules):
+            refuse("later native include may revoke VPN capture exclusion")
+    if any(rule.get("block_capture") is False for rule in root.get("window_rule", [])):
+        refuse("native entry may override VPN capture exclusion")
     parsed = tomllib.loads(managed.read_text(encoding="utf-8"))
     rules = parsed.get("window_rule", [])
     matching = [r for r in rules if r.get("match", {}).get("app_id") == appid]
