@@ -216,6 +216,18 @@ for chord in ("Mod1+Shift+c", "Mod4+Shift+c", "Mod4+Mod1+c"):
     assert any(qalc_command == action for action in bindings[chord]), chord
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "sync.py").read_text()
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "setup.sh").read_text()
+# Sway's Quick Settings and launcher settings must work without Hyprland
+# installed. The managed Sway wrapper points to a separately staged source.
+app_state = (TRIAL / "application-state.sh").read_text()
+assert 'shared="$config/awtarchy/scripts/quickshell_application_state.sh"' in app_state
+assert 'manager="$config/sway/awtarchy-trial/quickshell.sh"' in app_state
+assert "/hypr/scripts/quickshell_application_state.sh" not in app_state
+for manifest in ("sync.py", "setup.sh"):
+    assert "awtarchy/scripts/quickshell_application_state.sh" in (TRIAL / manifest).read_text(), manifest
+backend = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
+assert backend.is_file() and not backend.is_symlink()
+assert "quickshell-state.json" in backend.read_text()
+assert 'HYPR_QUICKSHELL_SCRIPT' in backend.read_text()
 assert "toggle-utility.py hyprmoncfg" not in CONFIG
 assert 'for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center' in CONFIG
 # Historical, explicitly owned swaylock remains eligible for removal,
