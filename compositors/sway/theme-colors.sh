@@ -38,7 +38,14 @@ theme_value() {
         }' "$file"
 }
 if [[ -n "$theme_name" ]]; then
-    [[ "$theme_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || {
+    # Match the Unicode-aware catalog policy, including catppuccin-frappé.
+    # Bash's ASCII regex otherwise rejects a shipped theme on login.
+    python3 - "$theme_name" <<'PY_THEME_NAME' || {
+import sys
+name = sys.argv[1]
+sys.exit(0 if (1 <= len(name) <= 100 and name[0].isalnum()
+               and all(c.isalnum() or c in "-._" for c in name)) else 1)
+PY_THEME_NAME
         printf 'Unsafe Sway theme name\n' >&2
         exit 2
     }
