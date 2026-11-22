@@ -142,6 +142,19 @@ assert 'session_environment[@]' in SESSION
 assert CONFIG.count("QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3") == 2
 assert 'session-wrapper-update.sh" apply "$repo"' in MANAGER
 assert 'session-wrapper-update.sh" plan "$repo"' in MANAGER
+# The managed updater must recognize its own most recently installed stock
+# launcher as safe to back up and refresh on the NEXT config update.
+wrapper_update = (TRIAL / "session-wrapper-update.sh").read_text(encoding="utf-8")
+stock_launcher_hash = subprocess.run(
+    ["git", "hash-object", "--no-filters", "--", str(TRIAL / "session-launch.sh")],
+    capture_output=True, text=True, check=True, timeout=10
+).stdout.strip()
+assert stock_launcher_hash in wrapper_update, (
+    "Current stock Sway Ly launcher is missing from the preservation allowlist")
+# An explicitly selected clean Awtarchy checkout must not depend on a retired
+# hard-coded feature branch name; the calling manager selects the exact source.
+assert '-n "$(git -C "$repo" branch --show-current)"' in wrapper_update
+assert "feature/simplify-compositor-management" not in wrapper_update
 assert "swaybg_command -" in CONFIG
 assert "swaylock -f" not in CONFIG
 assert "Mod4+Control+l exec swaylock" not in CONFIG
