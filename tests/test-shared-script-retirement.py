@@ -22,6 +22,8 @@ for path in ("config/hypr/hyprland.lua", "compositors/sway/config",
 harness = (
     "set -Eeuo pipefail\n"
     "HOME_DIR=\"$1\"\n"
+    "TARGET_USER=\"$(id -un)\"\n"
+    "run_target() { \"$@\"; }\n"
     "log() { printf 'OK:%s\\n' \"$*\"; }\n"
     "warn() { printf 'WARN:%s\\n' \"$*\"; }\n"
     + pattern.group() + "\ncleanup_retired_shared_default_apps\n"
