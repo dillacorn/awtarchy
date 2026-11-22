@@ -39,7 +39,7 @@ Singleton {
     readonly property string cpuTempScript: configHome + "/hypr/scripts/cpu_temp.sh"
     readonly property string systemTempScript: configHome + "/hypr/scripts/system_temperatures.sh"
     readonly property string memoryTopologyScript: configHome + "/hypr/scripts/memory_topology.sh"
-    readonly property string idleScript: configHome + "/hypr/scripts/idle_inhibitor_global.sh"
+    readonly property string idleScript: configHome + "/awtarchy/scripts/idle_inhibitor_global.sh"
 
     PwObjectTracker {
         objects: [Pipewire.defaultAudioSink]
