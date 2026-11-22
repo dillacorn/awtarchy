@@ -287,8 +287,8 @@ bindsym Mod1+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
 bindsym Mod1+Control+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
 # Super+Shift+Space is a Quickshell launcher alias; retired Fuzzel is not used.
 bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle
-bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
-bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
+bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
+bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
 
 # ───────────────────────────────────────────────────────────────────────────────
 # DEFAULT MODE (ALT modifier; SUPER app/meta)
@@ -515,8 +515,8 @@ mode "noalt" {
     bindsym Mod1+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
     bindsym Mod1+Control+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
     bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle
-    bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
-    bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
+    bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
+    bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
     bindsym Mod1+Tab exec python3 $trial/focus-cycle.py next
     bindsym Mod1+Shift+Tab exec python3 $trial/focus-cycle.py prev
     bindsym Mod4+q kill
@@ -626,7 +626,7 @@ mode "vm" {
     bindsym Mod4+Mod1+f floating toggle
     bindsym Mod4+Mod1+p exec bash $trial/ipc.sh launcher toggle
     bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
-    bindsym Mod4+Mod1+c exec foot --app-id awtarchy-qalc --title Qalc bash $HOME/.config/hypr/scripts/qalc-terminal.sh
+    bindsym Mod4+Mod1+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
     bindsym Mod4+Mod1+Control+v exec python3 $trial/toggle-utility.py wiremix
     bindsym Mod4+Mod1+x exec bash $trial/capture.sh area
     bindsym Mod4+Mod1+s exec bash $trial/capture.sh window
