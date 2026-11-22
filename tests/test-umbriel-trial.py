@@ -51,12 +51,14 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     home = Path(temp)
     cfg = home / ".config"
     native = cfg / "umbriel/awtarchy/config/config.toml"
+    entry = cfg / "umbriel/config.toml"
     shell_file = cfg / "quickshell/awtarchy-umbriel/shell.qml"
     network_file = cfg / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
-    for path in (native, shell_file, network_file):
+    for path in (entry, native, shell_file, network_file):
         path.parent.mkdir(parents=True, exist_ok=True)
     original_config = (TRIAL / "config.toml").read_text()
     native.write_text(original_config)
+    entry.write_text((TRIAL / "native-config.toml").read_text())
     shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
     network_file.write_text(
         'readonly property bool vpnLayerCaptureSupported: false\n'
@@ -89,6 +91,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     approved = gate()
     assert approved.returncode == 0, approved.stderr
     assert gate(dict(env, FAKE_UMBRIEL_FAIL="1")).returncode != 0
+    entry.write_text("# Missing managed include\n")
+    assert gate().returncode != 0, "A native session without the rules must fail"
+    entry.write_text((TRIAL / "native-config.toml").read_text())
     shell_file.write_text("// no AppId pragma\n")
     assert gate().returncode != 0, "Missing QS app id must fail closed"
     shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
