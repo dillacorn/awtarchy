@@ -644,7 +644,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
 with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
     root = Path(temp)
     home = root / "home"
-    target = home / ".config/umbriel/awtarchy"
+    target = home / ".config/umbriel/awtarchy/scripts"
     target.mkdir(parents=True)
     fakebin = root / "bin"
     fakebin.mkdir()
