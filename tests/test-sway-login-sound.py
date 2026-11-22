@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PREFS = ROOT / "config/hypr/scripts/screenshot_sound.sh"
+PREFS = ROOT / "config/awtarchy/scripts/screenshot_sound.sh"
+LEGACY = ROOT / "config/hypr/scripts/screenshot_sound.sh"
 HYPR = ROOT / "config/hypr/scripts/quickshell_ready_sound.sh"
 SWAY = ROOT / "compositors/sway/login-sound.sh"
 SOUND = ROOT / "config/hypr/sounds/awtarchy-login.mp3"
@@ -46,7 +47,10 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-login-sound-") as base:
     events.touch()
 
     shutil.copy2(SOUND, trial / "awtarchy-login.mp3")
-    shutil.copy2(PREFS, trial / "screenshot_sound.sh")
+    shared = config / "awtarchy/scripts"
+    shared.mkdir(parents=True)
+    shutil.copy2(PREFS, shared / "screenshot_sound.sh")
+    shutil.copy2(LEGACY, trial / "screenshot_sound.sh")
     shutil.copy2(SWAY, trial / "login-sound.sh")
     assert hashlib.sha256((trial / "awtarchy-login.mp3").read_bytes()).hexdigest() == expected
 

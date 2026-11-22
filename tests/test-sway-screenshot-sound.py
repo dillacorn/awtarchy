@@ -10,7 +10,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-HELPER = ROOT / "config/hypr/scripts/screenshot_sound.sh"
+HELPER = ROOT / "config/awtarchy/scripts/screenshot_sound.sh"
+LEGACY = ROOT / "config/hypr/scripts/screenshot_sound.sh"
 SWAY_SETUP = ROOT / "compositors/sway/setup.sh"
 SWAY_SYNC = ROOT / "compositors/sway/sync.py"
 HYPR_AREA = ROOT / "config/hypr/scripts/screenshot_area.sh"
@@ -63,7 +64,15 @@ hash="$(python3 -c 'import hashlib,sys; data=sys.stdin.buffer.read(); print(len(
 printf '%s\n' "$hash" >>"$EVENTS"
 """)
     pw_mock.chmod(0o755)
-    env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(state),
+    config_dir = home / ".config"
+    shared_dir = config_dir / "awtarchy/scripts"
+    shared_dir.mkdir(parents=True)
+    (shared_dir / "screenshot_sound.sh").write_bytes(HELPER.read_bytes())
+    legacy_dir = config_dir / "hypr/scripts"
+    legacy_dir.mkdir(parents=True)
+    legacy = legacy_dir / "screenshot_sound.sh"
+    legacy.write_bytes(LEGACY.read_bytes())
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config_dir), XDG_STATE_HOME=str(state),
                PATH=str(tools) + os.pathsep + os.environ.get("PATH", ""),
                EVENTS=str(events))
 
@@ -73,6 +82,11 @@ printf '%s\n' "$hash" >>"$EVENTS"
 
     def config():
         return json.loads(run("get").stdout)
+
+    # Legacy compositor-local callers route to exactly the same shared state.
+    legacy_status = subprocess.run(["bash", str(legacy), "get"], env=env,
+                                   capture_output=True, text=True, timeout=6, check=True)
+    assert json.loads(legacy_status.stdout) == config()
 
     def count():
         return len(events.read_text().splitlines())

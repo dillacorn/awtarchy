@@ -8,6 +8,7 @@ while source paths, installed baselines, and Quickshell integrations move.
 | --- | --- |
 | Compositor-neutral scripts | `~/.config/awtarchy/scripts/` |
 | Shared default-app launcher | `~/.config/awtarchy/scripts/default_applications.py` |
+| Shared screenshot/login sound preferences and playback | `~/.config/awtarchy/scripts/screenshot_sound.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |
@@ -15,6 +16,12 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared Quickshell bar/flyout preferences | `~/.cache/awtarchy/quickshell-state.json` or XDG_CACHE_HOME equivalent |
 
 Only truly compositor-neutral helpers belong in the shared directory.
+The historical `hypr/scripts/screenshot_sound.sh`, Sway and Umbriel
+private screenshot-sound entrypoints are compatibility dispatchers to the
+single shared implementation. They preserve existing capture/Quick Settings
+paths while installed source and state live under Awtarchy's shared tree.
+Personalized old entrypoints remain protected by managed update baselines.
+
 Native commands must use the active compositor's IPC and fail visibly
 when that session is unavailable. Do not copy another compositor's
 keybindings, window rules, animations or input settings.

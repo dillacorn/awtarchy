@@ -71,11 +71,18 @@ workspace_target="$config/sway/workspaces"
 # The shared helper is installed separately, without touching old Hyprland dots.
 shared_app_source="$repo/config/awtarchy/scripts/default_applications.py"
 shared_app_target="$config/awtarchy/scripts/default_applications.py"
+shared_sound_source="$repo/config/awtarchy/scripts/screenshot_sound.sh"
+shared_sound_target="$config/awtarchy/scripts/screenshot_sound.sh"
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
 [[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
    ( -f "$shared_app_target" && ! -L "$shared_app_target" ) ]] ||
     { fail "Unsafe shared default-applications destination"; exit 1; }
+[[ -f "$shared_sound_source" && ! -L "$shared_sound_source" ]] ||
+    { fail "Missing safe shared screenshot sound helper"; exit 1; }
+[[ ! -e "$shared_sound_target" && ! -L "$shared_sound_target" ||
+   ( -f "$shared_sound_target" && ! -L "$shared_sound_target" ) ]] ||
+    { fail "Unsafe shared screenshot sound destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
@@ -120,6 +127,8 @@ done
 # Preserve a customized shared helper; do not adopt a user-owned replacement.
 [[ -e "$shared_app_target" ]] ||
     install -m 0644 -- "$shared_app_source" "$shared_app_target"
+[[ -e "$shared_sound_target" ]] ||
+    install -m 0755 -- "$shared_sound_source" "$shared_sound_target"
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then

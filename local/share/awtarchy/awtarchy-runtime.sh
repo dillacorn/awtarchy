@@ -4291,27 +4291,29 @@ copy_awtarchy_configs_stage() {
   for dir in "${config_dirs[@]}"; do
     if [[ -d "${REPO_DIR}/config/${dir}" ]]; then
       if [[ "$dir" == awtarchy ]]; then
-        local shared_src shared_dest directory
-        # The same helper serves every compositor. Never overwrite a custom
-        # script, or the user-owned default-applications.json in this folder.
-        local shared_src="${REPO_DIR}/config/awtarchy/scripts/default_applications.py"
-        local shared_dest="${HOME_DIR}/.config/awtarchy/scripts/default_applications.py"
-        [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
-          die "Missing safe shared default-applications helper"
+        local shared_src shared_dest directory helper
+        # Shared scripts are self-contained and safe to stage for any supported
+        # compositor. Never overwrite user-edited scripts or private settings.
         for directory in "${HOME_DIR}/.config/awtarchy" "${HOME_DIR}/.config/awtarchy/scripts"; do
           [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] ||
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        if [[ -e "$shared_dest" || -L "$shared_dest" ]]; then
-          if [[ -L "$shared_dest" || ! -f "$shared_dest" ]] ||
-             ! run_as_target cmp -s -- "$shared_src" "$shared_dest"; then
-            warn "PRESERVE personalized shared helper: $shared_dest"
+        for helper in default_applications.py screenshot_sound.sh; do
+          shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
+          shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
+          [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
+            die "Missing safe shared Awtarchy helper: $helper"
+          if [[ -e "$shared_dest" || -L "$shared_dest" ]]; then
+            if [[ -L "$shared_dest" || ! -f "$shared_dest" ]] ||
+               ! run_as_target cmp -s -- "$shared_src" "$shared_dest"; then
+              warn "PRESERVE personalized shared helper: $shared_dest"
+            fi
+          else
+            retry_command run_as_target install -m 0755 -- "$shared_src" "$shared_dest" ||
+              die "Could not install shared Awtarchy helper: $helper"
           fi
-        else
-          retry_command run_as_target install -m 0644 -- "$shared_src" "$shared_dest" ||
-            die "Could not install shared default-applications helper"
-        fi
+        done
       elif [[ "$dir" == hypr ]] && ! compositor_has_hyprland; then
         # Sway reuses Awtarchy desktop helpers, but Sway-only must not replace
         # existing Hyprland Lua/idle/privacy compositor configuration.
@@ -4412,12 +4414,15 @@ EOF
   if [[ -d "${HOME_DIR}/.config/hypr/scripts" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/scripts" -type f -exec chmod +x {} + 2>/dev/null || true
   fi
-  # Only the installed shared script is executable; preferences stay private.
-  if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" &&
-        ! -L "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ]]; then
-    run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ||
-      die "Could not set shared default-applications helper permissions"
-  fi
+  # Shared scripts are executable; user preferences remain private.
+  local shared_helper
+  for shared_helper in default_applications.py screenshot_sound.sh; do
+    if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
+          ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
+      run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||
+        die "Could not set shared helper permissions: $shared_helper"
+    fi
+  done
   if [[ -d "${HOME_DIR}/.config/hypr/themes" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/themes" -type f -exec chmod +x {} + 2>/dev/null || true
   fi
