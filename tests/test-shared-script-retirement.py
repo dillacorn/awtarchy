@@ -9,6 +9,13 @@ ROOT = Path(__file__).resolve().parents[1]
 runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
 pattern = re.search(r"(?ms)^cleanup_retired_shared_default_apps\(\) \{\n.*?^\}\n", runtime)
 assert pattern, "Missing safe post-update duplicate retirement"
+# The maintenance command may be launched under sudo; both source and
+# destination ownership must be validated for TARGET_USER, never EUID.
+assert pattern.group().count('stat -c %u --') == 2
+assert pattern.group().count('id -u "$TARGET_USER"') == 2
+assert 'run_target rm -f -- "$legacy"' in pattern.group()
+assert '! -O "$legacy"' not in pattern.group()
+assert '! -O "$shared"' not in pattern.group()
 assert 'commit_baseline "$target_home" "$source_label" "$active_theme"\n  cleanup_retired_shared_default_apps' in runtime
 assert runtime.count('if [[ "$rel" == ".config/hypr/scripts/default_applications.py" ]]; then') == 2
 assert not (ROOT / "config/hypr/scripts/default_applications.py").exists()
