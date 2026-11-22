@@ -4,6 +4,8 @@ import importlib.util
 import os
 from pathlib import Path
 import pty
+import shutil
+import subprocess
 import tempfile
 from unittest import mock
 
@@ -98,5 +100,36 @@ with tempfile.TemporaryDirectory() as temp:
     finally:
         os.close(master)
         os.close(slave)
+
+# The historical Python path must dispatch to the single shared source
+# without invoking any recoloring when passed an invalid argument list.
+legacy = ROOT / "config/hypr/scripts/foot_theme_live.py"
+assert "runpy.run_path" in legacy.read_text()
+for backend in ("config/hypr/scripts/quickshell_theme_apply.sh",
+                "compositors/sway/theme-apply.sh",
+                "compositors/umbriel/theme-apply.sh"):
+    body = (ROOT / backend).read_text()
+    assert 'FOOT_LIVE_THEME="$CONFIG_HOME/awtarchy/scripts/foot_theme_live.py"' in body
+    assert 'FOOT_LIVE_THEME="$CONFIG_HOME/hypr/scripts/foot_theme_live.py"' not in body
+runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
+assert "for helper in default_applications.py screenshot_sound.sh foot_theme_live.py; do" in runtime
+assert 'warn "PRESERVE customized Foot helper:' in runtime
+
+with tempfile.TemporaryDirectory(prefix="awtarchy-foot-compat-") as temp:
+    config = Path(temp) / ".config"
+    shared = config / "awtarchy/scripts"
+    shared.mkdir(parents=True)
+    target = shared / "foot_theme_live.py"
+    shutil.copy2(SCRIPT, target)
+    env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(config))
+    forwarded = subprocess.run(["python3", str(legacy)], env=env,
+                               capture_output=True, text=True, timeout=10)
+    assert forwarded.returncode == 2, forwarded.stderr
+    assert "usage: foot_theme_live.py FOOT_INI" in forwarded.stderr
+    target.unlink()
+    missing = subprocess.run(["python3", str(legacy)], env=env,
+                             capture_output=True, text=True, timeout=10)
+    assert missing.returncode != 0
+    assert "Missing or unsafe shared Foot theme helper" in missing.stderr
 
 print("PASS: Foot live OSC colors, PTY targeting, session and PolicyKit isolation")
