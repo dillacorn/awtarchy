@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Offline release publication gate and retired publisher regression tests."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import re
+import tempfile
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+PATH = ROOT / ".github/scripts/check-release-readiness.py"
+spec = importlib.util.spec_from_file_location("awtarchy_release_readiness", PATH)
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+
+
+class Response:
+    def __init__(self, value):
+        self.value = json.dumps(value).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        pass
+
+    def read(self, limit):
+        return self.value[:limit]
+
+
+def issue(number, *, pr=False, state="open"):
+    value = {"number": number, "state": state}
+    if pr:
+        value["pull_request"] = {"url": "https://api.github.com/example"}
+    return value
+
+
+assert gate.ALLOWED_OPEN_ISSUES == frozenset({229, 295})
+assert gate.classify([issue(229), issue(295)]) == ([], [])
+assert gate.classify([issue(229, pr=True), issue(295), issue(355),
+                      issue(374, pr=True), issue(386)]) == (
+    [355, 386], [229, 374])
+assert gate.classify([]) == ([], [])
+
+calls = []
+pages = [
+    [issue(n) for n in range(1, 101)],
+    [issue(374, pr=True), issue(229, pr=True)],
+]
+def opener(request, timeout):
+    calls.append((request.full_url, request.get_header("Authorization"), timeout))
+    return Response(pages[len(calls) - 1])
+
+fetched = gate.fetch_open_items("dillacorn/awtarchy", "fake-test-token", opener)
+assert len(fetched) == 102
+assert len(calls) == 2
+assert all(value[1] == "Bearer fake-test-token" and value[2] == 20
+           for value in calls)
+assert calls[1][0].endswith("page=2")
+
+for malformed in ({"message": "API failure"}, [issue(1, state="closed")],
+                  [{"number": "386", "state": "open"}],
+                  [{"number": 0, "state": "open"}]):
+    try:
+        gate.fetch_open_items("dillacorn/awtarchy", "token",
+                              lambda request, timeout: Response(malformed))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Malformed GitHub response was accepted")
+
+try:
+    gate.fetch_open_items("dillacorn/awtarchy", "", opener)
+except ValueError:
+    pass
+else:
+    raise AssertionError("Unauthenticated release readiness allowed")
+
+# All existing publisher workflows are historical one-shots. New publishers
+# must use the fail-closed live gate before issuing their release write.
+workflows = sorted((ROOT / ".github/workflows").glob("publish-v*.yml"))
+assert workflows, "No release workflows were inspected"
+for workflow in workflows:
+    text = workflow.read_text(encoding="utf-8")
+    assert "gh release create " in text, workflow
+    retired = re.search(r"(?m)^    if: \$\{\{ false \}\}$", text)
+    if retired:
+        continue
+    guard = text.find("python3 .github/scripts/check-release-readiness.py")
+    release = text.find("gh release create ")
+    assert 0 <= guard < release, (
+        f"Unprotected publishing workflow: {workflow.name}")
+
+print("PASS: release-readiness API, pagination, exceptions, PRs, and retired workflows")

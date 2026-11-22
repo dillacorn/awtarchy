@@ -8,6 +8,9 @@ on:
       - INSTALL.md
       - UPDATING.md
       - .github/scripts/validate-stable-release-notes.py
+      - .github/scripts/check-release-readiness.py
+      - '.github/workflows/publish-v*.yml'
+      - tests/test-release-readiness.py
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -19,6 +22,9 @@ on:
       - INSTALL.md
       - UPDATING.md
       - .github/scripts/validate-stable-release-notes.py
+      - .github/scripts/check-release-readiness.py
+      - '.github/workflows/publish-v*.yml'
+      - tests/test-release-readiness.py
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -39,3 +45,5 @@ jobs:
         run: bash tests/test-stable-release-notes-validator.sh
       - name: Canonical installation and update docs
         run: bash tests/test-install-update-docs.sh
+      - name: Release readiness and publication safety contracts
+        run: python3 tests/test-release-readiness.py

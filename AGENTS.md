@@ -526,6 +526,30 @@ Before Git writes, verify repository, current branch/ref, remote state, and the 
 
 ## Releases and tags
 
+### Mandatory open-work release gate
+
+**No Awtarchy stable release may be published while any GitHub issue or pull
+request remains open, except issues #229 and #295.** This includes draft PRs,
+active regression investigations, and issues whose code is staged but not
+runtime-confirmed. CI success and a mergeable PR never substitute for closing
+required work with supporting evidence.
+
+Before creating **any** new release/tag, query the live repository using
+`GH_TOKEN=<authenticated-token> GITHUB_REPOSITORY=dillacorn/awtarchy python3
+.github/scripts/check-release-readiness.py`; its nonzero status is a hard
+publication stop. Automated publishers must run that script **immediately
+before the release write**, in addition to validating exact main-branch CI,
+release notes, target SHA and existing tag state. A failed API request or
+ambiguous issue inventory blocks publication. No version increment, merge,
+or temporary workaround bypasses this rule. Do not claim unfinished issues
+are fixed to clear a release gate.
+
+All historical one-use publishing workflows through v4.3.9 are retired so
+cleanup cannot accidentally trigger republication of deleted old releases.
+Future publishing workflows must implement the live release-readiness gate.
+This does not retroactively unpublish v4.3.9 (published before the new gate).
+
+
 ### Standard stable release notes
 
 Inspect the latest published stable release for release-specific context, but do not blindly copy its structure, length, or repeated setup text. `INSTALL.md` and `UPDATING.md` are the canonical user instructions for installation and maintenance; release notes should link to them instead of duplicating them.

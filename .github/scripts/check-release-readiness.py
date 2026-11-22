@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Fail closed when Awtarchy has unfinished GitHub issues or pull requests.
+
+All open issues block releases except #229 and #295; all open PRs, including
+drafts, are blockers. Use again immediately before any release write.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+ALLOWED_OPEN_ISSUES = frozenset({229, 295})
+MAX_PAGES = 100
+MAX_BYTES = 16 * 1024 * 1024
+
+
+def fetch_open_items(repo: str, token: str, opener=urlopen) -> list[dict]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise ValueError("Invalid repository identity")
+    if not token.strip():
+        raise ValueError("GitHub authentication is required")
+    all_items: list[dict] = []
+    for page in range(1, MAX_PAGES + 1):
+        request = Request(
+            f"https://api.github.com/repos/{repo}/issues"
+            f"?state=open&per_page=100&page={page}",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "awtarchy-release-readiness",
+            },
+        )
+        with opener(request, timeout=20) as response:
+            payload = response.read(MAX_BYTES + 1)
+        if len(payload) > MAX_BYTES:
+            raise ValueError("GitHub issue response exceeds the safe limit")
+        items = json.loads(payload)
+        if not isinstance(items, list) or len(items) > 100:
+            raise ValueError("GitHub did not return the expected issue list")
+        for item in items:
+            if (
+                not isinstance(item, dict)
+                or type(item.get("number")) is not int
+                or item["number"] <= 0
+                or item.get("state") != "open"
+            ):
+                raise ValueError("GitHub returned an invalid open issue/PR")
+        all_items.extend(items)
+        if len(items) < 100:
+            return all_items
+    raise ValueError("Issue pagination exceeded the safe limit")
+
+
+def classify(items: list[dict]) -> tuple[list[int], list[int]]:
+    issues: set[int] = set()
+    pull_requests: set[int] = set()
+    for item in items:
+        number = item["number"]
+        if item.get("pull_request") is not None:
+            pull_requests.add(number)
+        elif number not in ALLOWED_OPEN_ISSUES:
+            issues.add(number)
+    return sorted(issues), sorted(pull_requests)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
+    args = parser.parse_args()
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    try:
+        items = fetch_open_items(args.repo, token)
+        issues, prs = classify(items)
+    except (ValueError, TypeError, HTTPError, URLError, OSError) as error:
+        # Fail closed, without exposing response bodies or authentication.
+        print(f"BLOCKED: unable to verify GitHub release readiness ({type(error).__name__})",
+              file=sys.stderr)
+        return 2
+    if issues or prs:
+        if issues:
+            print("BLOCKED: unresolved issues: " +
+                  ", ".join(f"#{number}" for number in issues), file=sys.stderr)
+        if prs:
+            print("BLOCKED: open pull requests: " +
+                  ", ".join(f"#{number}" for number in prs), file=sys.stderr)
+        return 1
+    print("PASS: no open issues except #229/#295 and no open PRs")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
