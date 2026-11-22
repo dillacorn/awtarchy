@@ -308,6 +308,11 @@ def render(repo: Path, destination: Path):
         }
     }
 
+    Process {
+        id: vpnPositionProcess
+        // Failed placement must not change the independent capture gate.
+    }
+
 """
                         text = text.replace(before_ipc, private_vpn + before_ipc, 1)
                     if source.name == "Bar.qml":
