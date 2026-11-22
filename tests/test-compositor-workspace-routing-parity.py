@@ -128,7 +128,14 @@ for app_id, title in (
     assert get_umbriel(app_id, title) is None
     assert get_sway(app_id, title, xwayland=True) is None
 
-assert all(rule.get("default_focused") is not False
+# Umbriel's native default_focused opening rule prevents an app routed to
+# another workspace from stealing focus. Keep regular new windows focusable:
+# there is no unqualified global default_focused = false window rule.
+assert all(rule.get("default_focused") is False
            for rule in umbriel_rules
-           if "default_workspace" in rule), "Workspace routing must not suppress focus globally"
-print("PASS: Hyprland, Umbriel and Sway workspace routing parity including XWayland YouTube Music.")
+           if "default_workspace" in rule), "Routed Umbriel apps must not steal focus"
+assert all("default_focused" not in rule
+           for rule in umbriel_rules
+           if "default_workspace" not in rule), "Do not suppress ordinary window focus"
+assert umbriel["general"]["focus_on_activate"] is False
+print("PASS: Hyprland/Sway/Umbriel routing parity and Umbriel background focus protection.")
