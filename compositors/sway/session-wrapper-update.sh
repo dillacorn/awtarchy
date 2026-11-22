@@ -70,7 +70,7 @@ fi
 # launchers. Never infer ownership from the filename alone.
 stock_hash="$(git hash-object --no-filters -- "$target")"
 case "$stock_hash" in
-    77c9d91310dc7b1b70989ac620ab2a90b04a9427|9c5e76d6156fec32f311eb218b265adb664cfb6d|ffe175ba53f95f7480e478eeae63814609f8ca58)
+    77c9d91310dc7b1b70989ac620ab2a90b04a9427|9c5e76d6156fec32f311eb218b265adb664cfb6d|ffe175ba53f95f7480e478eeae63814609f8ca58|d551c02191456082c1b4e1b78d9a01f29de33d91)
         ;;
     *)
         printf 'PRESERVE: Sway Ly launcher was customized; no root file modified\n'
