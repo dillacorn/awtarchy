@@ -10,6 +10,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_SOURCE = ROOT / "compositors/sway/capture.sh"
 SOUND_SOURCE = ROOT / "config/hypr/scripts/screenshot_sound.sh"
+SHARED_SOUND_SOURCE = ROOT / "config/awtarchy/scripts/screenshot_sound.sh"
 
 with tempfile.TemporaryDirectory(prefix="sway-satty-contract-") as directory:
     root = Path(directory)
@@ -17,6 +18,9 @@ with tempfile.TemporaryDirectory(prefix="sway-satty-contract-") as directory:
     bin_dir.mkdir()
     (root / "run").mkdir()
     (root / "home").mkdir()
+    shared_sound = root / "home/.config/awtarchy/scripts"
+    shared_sound.mkdir(parents=True)
+    shutil.copyfile(SHARED_SOUND_SOURCE, shared_sound / "screenshot_sound.sh")
     trial = root / "trial"
     trial.mkdir()
     SCRIPT = trial / "capture.sh"
