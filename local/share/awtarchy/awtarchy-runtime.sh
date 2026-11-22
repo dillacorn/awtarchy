@@ -8223,7 +8223,7 @@ select_update_mode() {
   local choice=""
   while true; do
     printf '\nUpdate mode:\n' >/dev/tty
-    printf '  1. Update managed files and preserve hyprland.lua customizations (recommended)\n' >/dev/tty
+    printf '  1. Update managed files and preserve Hyprland/Yazi customizations (recommended)\n' >/dev/tty
     printf '  2. Clean-slate managed files\n' >/dev/tty
     printf '  3. Cancel\n' >/dev/tty
     printf 'Choose [1]: ' >/dev/tty
