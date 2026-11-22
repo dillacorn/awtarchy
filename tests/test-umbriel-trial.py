@@ -59,6 +59,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     original_config = (TRIAL / "config.toml").read_text()
     native.write_text(original_config)
     entry.write_text((TRIAL / "native-config.toml").read_text())
+    for name in ("theme.toml", "display.toml", "capture-rules.toml", "floating-rules.toml"):
+        (native.parent / name).write_text("# fixture\n")
     shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
     network_file.write_text(
         'readonly property bool vpnLayerCaptureSupported: false\n'
@@ -91,6 +93,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     approved = gate()
     assert approved.returncode == 0, approved.stderr
     assert gate(dict(env, FAKE_UMBRIEL_FAIL="1")).returncode != 0
+    override = native.parent / "capture-rules.toml"
+    override.write_text('[[window_rule]]\nmatch.app_id = "^awtarchy-umbriel-quickshell$"\nblock_capture = false\n')
+    assert gate().returncode != 0, "Later include must not revoke protection"
+    override.write_text("# fixture\n")
     entry.write_text("# Missing managed include\n")
     assert gate().returncode != 0, "A native session without the rules must fail"
     entry.write_text((TRIAL / "native-config.toml").read_text())
