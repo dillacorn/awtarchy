@@ -422,7 +422,8 @@ for marker in (
     assert "quickshell" in packages and "foot" in packages, packages
     if "install-sway" in marker:
         for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
-                    "kvantum-theme-materia", "qt5-wayland", "qt6-wayland"):
+                    "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
+                    "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt"):
             assert pkg in packages, (pkg, packages)
     assert "fuzzel" not in packages, packages
 

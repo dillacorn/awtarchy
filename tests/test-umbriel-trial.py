@@ -64,7 +64,8 @@ assert "color_scheme_path=/usr/share/qt6ct/colors/darker.conf" in qt6
 umbriel_install = (TRIAL / "manage.sh").read_text()
 qt_deps = umbriel_install.split("for app in ", 1)[1].split("; do", 1)[0].split()
 for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
-            "kvantum-theme-materia", "qt5-wayland", "qt6-wayland"):
+            "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
+            "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt"):
     assert pkg in qt_deps, (pkg, qt_deps)
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key. Bind it to

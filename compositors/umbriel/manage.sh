@@ -120,7 +120,8 @@ fi
 # Keep Awtarchy's existing Qt5/Qt6 dark palette usable even when the user
 # installed Umbriel without selecting the Hyprland package group.
 for app in quickshell foot wdisplays swayidle jq python wl-clipboard cliphist xdg-desktop-portal-gtk grim slurp satty \
-    qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia qt5-wayland qt6-wayland; do
+    qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia qt5-wayland qt6-wayland \
+    papirus-icon-theme materia-gtk-theme pcmanfm-qt; do
     if ! pacman -Qq "$app" >/dev/null 2>&1; then
         sudo pacman -S --needed -- "$app"
     fi

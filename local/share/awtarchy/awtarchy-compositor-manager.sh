@@ -169,7 +169,8 @@ if [[ "$operation" == install-sway ]]; then
       grim slurp satty wl-clipboard cliphist xdg-desktop-portal-gtk \
       libnotify jq python pipewire lxqt-policykit playerctl \
       qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia \
-      qt5-wayland qt6-wayland; do
+      qt5-wayland qt6-wayland papirus-icon-theme materia-gtk-theme \
+      pcmanfm-qt; do
     add_pkg "$pkg"
   done
   bash "$repo/compositors/sway/setup.sh" --check
