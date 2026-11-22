@@ -57,8 +57,13 @@ for _ in {1..100}; do
     "python3 - ${cache_dir} state_LVDS-1.tsv preview_LVDS-1.tsv 10000 ${watch_pid}" \
     | head -n1 || true)"
   [[ -n $child_pid ]] && break
-  kill -0 "$watch_pid" >/dev/null 2>&1 \
-    || fail "DDC watcher exited before starting its Python child"
+  if ! kill -0 "$watch_pid" >/dev/null 2>&1; then
+    printf 'DDC watcher stderr:\n' >&2
+    sed -n '1,100p' "${TMP}/watch.err" >&2 || true
+    printf 'DDC watcher stdout:\n' >&2
+    sed -n '1,100p' "${TMP}/watch.out" >&2 || true
+    fail "DDC watcher exited before starting its Python child"
+  fi
   sleep 0.05
 done
 [[ -n $child_pid ]] || fail "DDC watcher did not start its Python child"
