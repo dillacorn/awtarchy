@@ -42,8 +42,13 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     state.mkdir(parents=True)
     (cfg / "quickshell").mkdir()
     shutil.copy2(RESTORE, cfg / "hypr/scripts/quickshell_theme_restore.sh")
-    shutil.copy2(ROOT / "config/awtarchy/scripts/foot_theme_live.py",
-                 cfg / "awtarchy/scripts/foot_theme_live.py")
+    # Do not send OSC color changes to real Foot terminals running tests.
+    # Exercise the shared-helper path with an isolated fixture instead.
+    (cfg / "awtarchy/scripts/foot_theme_live.py").write_text(
+        'from pathlib import Path\n'
+        'import os\n'
+        'with Path(os.environ["THEME_TEST_LOG"]).open("a") as output:\n'
+        '    output.write("foot-live\\n")\n')
     for src, relative, _ in SCRIPTS.values():
         dest = cfg / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -127,6 +132,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         assert_palette(compositor)
         assert "hyprctl:" not in log.read_text(), "Login restore reloaded Hyprland"
         assert "systemctl:" not in log.read_text(), "Login restore restarted PolicyKit"
+    assert "foot-live" in log.read_text(), "Shared Foot helper not reached"
     assert "sway:pink" in log.read_text()
     assert (cfg / "umbriel/awtarchy/theme.toml").is_file()
     assert (state / "active-theme-sway").read_text() == "pink\n"
