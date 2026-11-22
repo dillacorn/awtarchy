@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     (state / "active-theme-sway").write_text(themes["sway"] + "\n")
     (state / "active-theme-umbriel").write_text(themes["umbriel"] + "\n")
     log = home / "actions.log"
+    log.write_text("")
     fake = home / "bin"
     fake.mkdir()
     for name in ("hyprctl", "systemctl"):
