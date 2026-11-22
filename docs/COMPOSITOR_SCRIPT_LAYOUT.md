@@ -11,6 +11,7 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared screenshot/login sound preferences and playback | `~/.config/awtarchy/scripts/screenshot_sound.sh` |
 | Shared live Foot terminal recoloring | `~/.config/awtarchy/scripts/foot_theme_live.py` |
 | Compositor-aware theme restoration | `~/.config/awtarchy/scripts/quickshell_theme_restore.sh` |
+| Shared Quickshell application state implementation | `~/.config/awtarchy/scripts/quickshell_application_state.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |
@@ -29,7 +30,11 @@ its old `hypr/scripts/quickshell_theme_restore.sh` retained as a compatibility
 adapter. Login paths and live-update palette restoration call the shared
 implementation directly. No compositor-specific theme preferences are merged. They preserve existing capture/Quick Settings
 paths while installed source and state live under Awtarchy's shared tree.
-Personalized old entrypoints remain protected by managed update baselines.
+Sway and Umbriel use private `application-state.sh` wrappers with the exact
+compositor shell manager path, calling the one shared Quickshell state backend.
+The original Hyprland state entrypoint remains installed and unchanged for
+compatibility. Personal edits to compositor wrappers and shared destinations
+remain protected by managed update baselines.
 
 Firefox's Umbriel/Sway wake-lock selection is a **native compositor/session environment** rule,
 not a shared polling script. `MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` forces
