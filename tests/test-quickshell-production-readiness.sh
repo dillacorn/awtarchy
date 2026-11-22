@@ -238,7 +238,7 @@ assert_contains "${REPO_ROOT}/config/quickshell/awtarchy/SystemState.qml" 'const
 assert_contains "${REPO_ROOT}/config/quickshell/awtarchy/SystemState.qml" 'sink.audio.volume = maximum;'
 assert_not_contains "${REPO_ROOT}/config/quickshell/awtarchy/SystemState.qml" 'sink.audio.volume > 1.0'
 assert_not_contains "${REPO_ROOT}/config/quickshell/awtarchy/SystemState.qml" 'sink.audio.volume = 1.0'
-assert_contains "${REPO_ROOT}/config/quickshell/awtarchy/Bar.qml" 'configHome + "/hypr/scripts/quickshell_volume.sh"'
+assert_contains "${REPO_ROOT}/config/quickshell/awtarchy/Bar.qml" 'configHome + "/awtarchy/scripts/quickshell_volume.sh"'
 assert_contains "${REPO_ROOT}/config/quickshell/awtarchy/Bar.qml" 'String(AudioLimitState.limitPercent)'
 assert_contains "${REPO_ROOT}/config/quickshell/awtarchy/AudioLimitState.qml" 'Quickshell.execDetached([volumeScript, "set", String(limitPercent)])'
 assert_not_contains "${REPO_ROOT}/config/quickshell/awtarchy/Bar.qml" '"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@"'
@@ -263,7 +263,7 @@ chmod +x "${volume_test_bin}/wpctl"
 PATH="${volume_test_bin}:$PATH" \
   XDG_RUNTIME_DIR="$volume_test_runtime" \
   AWTARCHY_VOLUME_TEST_STATE="$volume_test_state" \
-  bash "${REPO_ROOT}/config/hypr/scripts/quickshell_volume.sh" up 125
+  bash "${REPO_ROOT}/config/awtarchy/scripts/quickshell_volume.sh" up 125
 [[ $(<"$volume_test_state") == 105 ]] \
   || fail 'Bar volume did not increase from 100% to 105% with a 125% limit'
 assert_not_contains "${REPO_ROOT}/config/quickshell/awtarchy/FlyoutSettings.qml" 'text: "Maximum output volume"'

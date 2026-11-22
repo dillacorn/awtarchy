@@ -4,7 +4,7 @@ IFS=$'\n\t'
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 MOUSE_SCRIPT="${AWTARCHY_TEST_MOUSE_SCRIPT:-${ROOT}/config/hypr/scripts/toggle_mouse_submap.sh}"
-VOLUME_SCRIPT="${AWTARCHY_TEST_VOLUME_SCRIPT:-${ROOT}/config/hypr/scripts/quickshell_volume.sh}"
+VOLUME_SCRIPT="${AWTARCHY_TEST_VOLUME_SCRIPT:-${ROOT}/config/awtarchy/scripts/quickshell_volume.sh}"
 SYSTEM_STATE="${ROOT}/config/quickshell/awtarchy/SystemState.qml"
 KEYBOARD_LOCK_STATE="${ROOT}/config/quickshell/awtarchy/KeyboardLockState.qml"
 BAR_QML="${ROOT}/config/quickshell/awtarchy/Bar.qml"

@@ -103,6 +103,10 @@ def expected_files(repo, home, temporary):
     if shared_obs.is_symlink() or not shared_obs.is_file():
         raise ValueError("Missing or unsafe shared OBS guard")
     result[home / ".config/awtarchy/scripts/obs_output_active.sh"] = shared_obs.read_bytes()
+    shared_volume = repo / "config/awtarchy/scripts/quickshell_volume.sh"
+    if shared_volume.is_symlink() or not shared_volume.is_file():
+        raise ValueError("Missing or unsafe shared volume helper")
+    result[home / ".config/awtarchy/scripts/quickshell_volume.sh"] = shared_volume.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
@@ -539,6 +543,7 @@ def main():
                 ".config/awtarchy/scripts/quickshell_application_state.sh",
                 ".config/awtarchy/scripts/idle_inhibitor_global.sh",
                 ".config/awtarchy/scripts/obs_output_active.sh",
+                ".config/awtarchy/scripts/quickshell_volume.sh",
                 ".config/sway/workspaces",
                 ".local/bin/sway",
                 ".config/sway/config",
@@ -594,7 +599,8 @@ def main():
                            ".config/awtarchy/scripts/quickshell_theme_restore.sh",
                            ".config/awtarchy/scripts/quickshell_application_state.sh",
                            ".config/awtarchy/scripts/idle_inhibitor_global.sh",
-                           ".config/awtarchy/scripts/obs_output_active.sh"):
+                           ".config/awtarchy/scripts/obs_output_active.sh",
+                           ".config/awtarchy/scripts/quickshell_volume.sh"):
                     # Older installs may lack the shared folder. Guard every
                     # parent: a linked ~/.config/awtarchy is not permission
                     # to write into another user's customized config tree.

@@ -266,6 +266,10 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_obs.is_symlink() or not shared_obs.is_file():
         raise ValueError("Missing or unsafe shared OBS guard")
     result[home / ".config/awtarchy/scripts/obs_output_active.sh"] = shared_obs.read_bytes()
+    shared_volume = repo / "config/awtarchy/scripts/quickshell_volume.sh"
+    if shared_volume.is_symlink() or not shared_volume.is_file():
+        raise ValueError("Missing or unsafe shared volume helper")
+    result[home / ".config/awtarchy/scripts/quickshell_volume.sh"] = shared_volume.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"

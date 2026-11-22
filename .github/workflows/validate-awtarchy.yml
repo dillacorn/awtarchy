@@ -111,6 +111,7 @@ jobs:
           bash -n config/awtarchy/scripts/obs_output_active.sh
           bash -n config/hypr/scripts/quickshell_theme_catalog.sh
           bash -n config/hypr/scripts/quickshell_volume.sh
+          bash -n config/awtarchy/scripts/quickshell_volume.sh
           bash -n config/hypr/scripts/quickshell_wireguard.sh
           bash -n config/hypr/scripts/usb_refresh_fixer.sh
           bash -n config/hypr/scripts/restore_brightness.sh
@@ -271,6 +272,7 @@ jobs:
             config/hypr/scripts/quickshell_theme_restore.sh \
             config/awtarchy/scripts/quickshell_theme_restore.sh \
             config/hypr/scripts/quickshell_volume.sh \
+            config/awtarchy/scripts/quickshell_volume.sh \
             config/hypr/scripts/quickshell_wireguard.sh \
             config/hypr/scripts/usb_refresh_fixer.sh \
             config/hypr/scripts/restore_brightness.sh \
@@ -446,6 +448,7 @@ jobs:
           python3 tests/test-theme-login-restore.py
           bash tests/test-foot-ssh-term.sh
           python3 tests/test-foot-live-theme.py
+          python3 tests/test-shared-volume-paths.py
           bash tests/test-launcher-keyboard-focus.sh
           python3 tests/test-launcher-pointer-selection.py
           python3 tests/test-clipboard-pointer-selection.py

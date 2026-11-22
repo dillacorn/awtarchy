@@ -11,7 +11,7 @@ Singleton {
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")
     readonly property string configPath: configHome + "/wiremix/wiremix.toml"
-    readonly property string volumeScript: configHome + "/hypr/scripts/quickshell_volume.sh"
+    readonly property string volumeScript: configHome + "/awtarchy/scripts/quickshell_volume.sh"
     readonly property int minimumPercent: 100
     readonly property int maximumPercent: 200
     readonly property int stepPercent: 5
