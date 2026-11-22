@@ -761,6 +761,20 @@ title_bar = "off"
 shadow = false
 block_capture = true
 
+# Every Umbriel Quickshell flyout starts capture-protected. Public is an
+# explicit opt-in selected by its eye; changing the title refreshes this
+# dynamic rule immediately without remapping or changing global config.
+# Pending windows stay invisible while their XDG position is established.
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Pending$"
+opacity = 0.0
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Public$"
+block_capture = false
+
 # The existing WireGuard profile editor launches Foot with this exact app-id.
 # Keep imported private keys readable locally, but exclude its XDG window from
 # screenshots and screen shares. This does not protect Quickshell layer-shell.
