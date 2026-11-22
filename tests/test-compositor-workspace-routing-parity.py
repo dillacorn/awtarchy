@@ -134,6 +134,9 @@ for app_id, title in (
 assert all(rule.get("default_focused") is False
            for rule in umbriel_rules
            if "default_workspace" in rule), "Routed Umbriel apps must not steal focus"
+assert all(rule.get("match", {}).get("is_dialog") is False
+           for rule in umbriel_rules
+           if "default_workspace" in rule), "Dialog focus must not be suppressed by app routing"
 assert all("default_focused" not in rule
            for rule in umbriel_rules
            if "default_workspace" not in rule), "Do not suppress ordinary window focus"
