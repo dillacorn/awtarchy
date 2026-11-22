@@ -71,14 +71,27 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     fakebin = home / "fakebin"
     fakebin.mkdir()
     umbrella = fakebin / "umbriel"
+    # Real Umbriel CLI returns no text on a successful 'msg' action; its
+    # raw socket reply is JSON, but the CLI unwraps that before printing.
     umbrella.write_text(
         '#!/usr/bin/env bash\n'
-        'if [[ "$1" != msg || "$2" != config-reload ]]; then\n'
-        '  printf \'{"err":"unsupported"}\\n\'\n'
-        'elif [[ "__DOLLAR__{FAKE_UMBRIEL_FAIL:-0}" == 1 ]]; then\n'
-        '  printf \'{"err":"reload refused"}\\n\'\n'
+        'if [[ "$1" == config && "$2" == validate ]]; then\n'
+        '  if [[ "__DOLLAR__{FAKE_UMBRIEL_VALIDATE_FAIL:-0}" == 1 ]]; then\n'
+        '    printf "invalid native config\\n" >&2\n'
+        '    false\n'
+        '  else\n'
+        '    printf \'{"valid":true,"diagnostics":[]}\\n\'\n'
+        '  fi\n'
+        'elif [[ "$1" == msg && "$2" == config-reload ]]; then\n'
+        '  if [[ "__DOLLAR__{FAKE_UMBRIEL_FAIL:-0}" == 1 ]]; then\n'
+        '    printf "error: reload refused\\n" >&2\n'
+        '    false\n'
+        '  else\n'
+        '    : # success: no stdout, status zero\n'
+        '  fi\n'
         'else\n'
-        '  printf \'{"ok":null}\\n\'\n'
+        '  printf "unsupported Umbriel command\\n" >&2\n'
+        '  false\n'
         'fi\n'
     )
     umbrella.write_text(umbrella.read_text().replace("__DOLLAR__", "$"))
@@ -93,6 +106,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     approved = gate()
     assert approved.returncode == 0, approved.stderr
     assert gate(dict(env, FAKE_UMBRIEL_FAIL="1")).returncode != 0
+    assert gate(dict(env, FAKE_UMBRIEL_VALIDATE_FAIL="1")).returncode != 0
+    assert "json.load" not in vpn_gate.read_text(), "Raw socket JSON is not CLI output"
     override = native.parent / "capture-rules.toml"
     override.write_text('[[window_rule]]\nmatch.app_id = "^awtarchy-umbriel-quickshell$"\nblock_capture = false\n')
     assert gate().returncode != 0, "Later include must not revoke protection"
