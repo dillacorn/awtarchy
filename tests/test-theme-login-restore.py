@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     (cfg / "hypr/hyprland.lua").write_text(
         'active_border = "rgba(a0a0a0ff)",\n'
         'inactive_border = "rgba(4b4b4bff)",\n')
-    themes = {"hyprland": "gruvbox", "sway": "pink", "umbriel": "electric_blue"}
+    themes = {"hyprland": "gruvbox", "sway": "pink", "umbriel": "catppuccin-frappé"}
     for theme in themes.values():
         shutil.copy2(ROOT / "config/hypr/themes" / theme, cfg / "hypr/themes" / theme)
         shutil.copy2(ROOT / "config/foot/themes" / (theme + ".ini"),
@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     assert "sway:pink" in log.read_text()
     assert (cfg / "umbriel/awtarchy/theme.toml").is_file()
     assert (state / "active-theme-sway").read_text() == "pink\n"
-    assert (state / "active-theme-umbriel").read_text() == "electric_blue\n"
+    assert (state / "active-theme-umbriel").read_text() == "catppuccin-frappé\n"
 
     # An optional compositor with no selection inherits Hyprland only once.
     (state / "active-theme-sway").unlink()
