@@ -16,8 +16,10 @@ native = tomllib.loads((UMBRIEL / "native-config.toml").read_text())
 assert config["appearance"]["border_width"] == 1
 assert config["appearance"]["corner_radius"] == 0
 assert config["appearance"]["outer_border_width"] == 0
-assert config["animation"]["windows_in"]["style"] == "popin"
-assert config["animation"]["windows_in"]["scale"] == .87
+assert config["animation"]["windows_in"]["style"] == "fade"
+assert config["animation"]["windows_out"]["style"] == "fade"
+assert "scale" not in config["animation"]["windows_in"]
+assert "scale" not in config["animation"]["windows_out"]
 assert config["animation"]["workspaces"]["enabled"] is False
 assert config["animation"]["layers"]["enabled"] is True
 assert config["keybinds"]["Super+Ctrl+M"].endswith("toggle-utility.py displays")
