@@ -492,6 +492,16 @@ When recovery behavior is requested, preserve a safe rollback/fallback path wher
 
 ## Yazi
 
+The managed Git/stable updater's `--mode preserve` must retain personalized
+`~/.config/yazi/` files **in place**. Yazi users customize Awtarchy-managed
+Lua, keymaps, theme files and plugin sources; a sibling `.backup` alone does
+not preserve their active behavior. In preserve mode, the `USER`, `LEGACY`,
+`BOTH` and `ORPHANED` update-plan classes for Yazi remain untouched,
+with clear manual-merge warnings. `NEW` and `OUTDATED` stock files still
+update, and the user's explicit `--mode clean` remains available. Never
+auto-delete a modified retired Yazi plugin. Keep the regression coverage
+in `tests/test-yazi-installation.sh` when changing updater classifications.
+
 ### Rename text selection
 
 WGDot-aligned input editing: Ctrl+A resets an old visual anchor and selects the entire field; Backspace/Delete remove only the active visual selection or their usual single character, with a final native `insert` clearing a pending delete operation. Ctrl+Z dispatches `escape`, `undo`, `insert --append` so native text undo works within unsubmitted Yazi rename/create/tab-name prompts; it must never be bound in manager mode or represented as undo for committed filesystem changes. Plain Left/Right, Ctrl+Left/Right and Home/End continue canceling selection before movement. Ctrl+T creates a tab from an explicit current-folder target through `AwtarchyYaziCreateCurrentTab()` (Yazi `tab_create` with `raw = true`) so the new tab automatically follows its folder name instead of inheriting the source tab's custom name. Keep current word-selection bindings, including the known Yazi stable reverse-direction off-by-one limitation (`NCTH yes` can select `H yes` / `NCTH y` when reversing Ctrl+Shift+Arrows). Native Yazi input selection and Foot terminal mouse-selected text are separate; do not claim mouse selection cancels the prior Ctrl+A visual anchor without an upstream input API. Preserve Awtarchy-specific Foot, Wayland clipboard, tab manager, and mouse-restore integration.
