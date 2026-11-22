@@ -47,10 +47,18 @@ fi
     exit 1
 }
 IFS= read -r theme <"$state_file" || true
-[[ ${#theme} -ge 1 && ${#theme} -le 100 && "$theme" =~ ^[[:alnum:]][[:alnum:]_.-]*$ ]] || {
+# Match the theme catalog's Unicode-aware filename policy regardless
+# of the current shell locale (e.g. catppuccin-frappé).
+if ! python3 - "$theme" <<'PY'
+import sys
+name = sys.argv[1]
+sys.exit(0 if (1 <= len(name) <= 100 and name[0].isalnum()
+               and all(c.isalnum() or c in "-._" for c in name)) else 1)
+PY
+then
     printf 'Invalid selected Awtarchy theme in %s\n' "$state_file" >&2
     exit 1
-}
+fi
 theme_file="$config_home/hypr/themes/$theme"
 [[ -f "$theme_file" && ! -L "$theme_file" && -O "$theme_file" ]] || {
     printf 'Missing or unsafe Awtarchy theme source: %s\n' "$theme" >&2
