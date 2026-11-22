@@ -1,51 +1,22 @@
 #!/usr/bin/env bash
-# github.com/dillacorn/awtarchy
-# Serialized default output volume control for the Awtarchy bar.
-
+# Legacy Hyprland entrypoint. The compositor-neutral implementation is shared
+# by Hyprland, Sway and Umbriel under ~/.config/awtarchy/scripts/.
 set -euo pipefail
-IFS=$'\n\t'
 
-ACTION="${1:-}"
-VALUE="${2:-}"
-
-case "$ACTION" in
-  up|down|set) ;;
-  *)
-    printf 'Usage: %s {up|down|set} PERCENT\n' "${0##*/}" >&2
-    exit 2
-    ;;
-esac
-
-[[ $VALUE =~ ^[0-9]+([.][0-9]+)?$ ]] || {
-  printf 'ERROR: invalid volume percentage: %s\n' "$VALUE" >&2
-  exit 2
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+[[ "$config_home" == /* ]] || {
+    printf 'Awtarchy volume: expected absolute XDG_CONFIG_HOME\n' >&2
+    exit 1
 }
-
-for command in wpctl python3 flock; do
-  command -v "$command" >/dev/null 2>&1 || {
-    printf 'ERROR: required command not found: %s\n' "$command" >&2
-    exit 127
-  }
+for directory in "$config_home" "$config_home/awtarchy" "$config_home/awtarchy/scripts"; do
+    [[ -d "$directory" && ! -L "$directory" && -O "$directory" ]] || {
+        printf 'Awtarchy volume: missing or unsafe shared scripts directory: %s\n' "$directory" >&2
+        exit 1
+    }
 done
-
-runtime_root="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/awtarchy-runtime}"
-lock_dir="${runtime_root}/awtarchy"
-umask 077
-mkdir -p -- "$lock_dir"
-# Wheel events launch separate helpers, so protect the full read/modify/write.
-exec {volume_lock_fd}>"${lock_dir}/quickshell-volume.lock"
-flock -x "$volume_lock_fd"
-
-limit_ratio="$(python3 -c 'import sys; print(max(0.0, min(2.0, float(sys.argv[1]) / 100.0)))' "$VALUE")"
-
-case "$ACTION" in
-  up)
-    wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+ --limit "$limit_ratio"
-    ;;
-  down)
-    wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- --limit "$limit_ratio"
-    ;;
-  set)
-    wpctl set-volume @DEFAULT_AUDIO_SINK@ "${VALUE}%" --limit "$limit_ratio"
-    ;;
-esac
+helper="$config_home/awtarchy/scripts/quickshell_volume.sh"
+[[ -f "$helper" && ! -L "$helper" && -O "$helper" ]] || {
+    printf 'Awtarchy volume: missing or unsafe shared volume helper: %s\n' "$helper" >&2
+    exit 1
+}
+bash "$helper" "$@"
