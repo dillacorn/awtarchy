@@ -16,7 +16,7 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 
 ## Managed paths
 
-- `~/.config/umbriel/config.toml` includes `~/.config/umbriel/awtarchy/`.
+- `~/.config/umbriel/config.toml` includes the native Awtarchy Umbriel profile, its independent `awtarchy/display.toml` and separate theme/window-rule includes.
 - `~/.config/quickshell/awtarchy-umbriel/` holds the separate Quickshell shell.
 - `~/.local/state/awtarchy/umbriel-managed-baseline.json` records managed hashes.
 
@@ -25,7 +25,7 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 | Setting | Where to edit |
 | --- | --- |
 | Native keybindings, submaps, layout, window rules and animations | `~/.config/umbriel/awtarchy/config.toml` |
-| Umbriel display profile | `~/.config/umbriel/awtarchy/migrated.toml` (historical filename; display-only transition tracked in #347) |
+| Umbriel display profile | `~/.config/umbriel/awtarchy/display.toml` (one-time guarded initial import; existing saved state wins) |
 | Saved `wdisplays` changes | `~/.config/umbriel/awtarchy/display-settings.toml` (user-owned; optional late include) |
 | Border and appearance theme | `~/.config/umbriel/awtarchy/theme.toml` |
 | Quickshell layout | Shared Awtarchy Quickshell state, not a source compositor config |
@@ -35,6 +35,8 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 only makes the current configuration easier to navigate.
 
 `awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
+
+The older `awtarchy/migrated.toml` may contain imported keybindings and window rules. It is preserved as historical data, **not** loaded as a live include. Only its compatible `[output]` values are eligible for guarded extraction into the new display profile. Hyprland/Sway keybindings, window rules, input and appearance are never imported; native Umbriel settings remain authoritative.
 
 ## Differences
 

@@ -26,7 +26,7 @@ assert any(w["match"].get("app_id") == "^(wdisplays|network[.]cycles[.]wdisplays
 assert "wdisplays" in (UMBRIEL / "manage.sh").read_text()
 assert "awtarchy/theme.toml" in native["include"]["files"]
 assert native["include"]["files"].index("awtarchy/theme.toml") < (
-    native["include"]["files"].index("awtarchy/migrated.toml"))
+    native["include"]["files"].index("awtarchy/display.toml"))
 subprocess.run(["bash", "-n", str(UMBRIEL / "theme-apply.sh")], check=True)
 
 spec = importlib.util.spec_from_file_location("umbriel_theme", UMBRIEL / "theme-colors.py")
