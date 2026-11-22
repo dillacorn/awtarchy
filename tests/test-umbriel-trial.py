@@ -481,10 +481,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert (sound / "awtarchy-login.mp3").read_bytes() == (
             ROOT / "config/hypr/sounds/awtarchy-login.mp3").read_bytes()
         login_script = (sound / "login-sound.sh").read_text()
-        assert '${XDG_CURRENT_DESKTOP,,}" == umbriel' in login_script
-        assert "awtarchy-umbriel-login-sound.lock" in login_script
-        assert "is-enabled login" in login_script
-        assert "pw-play" in login_script
+        shared_login = home / ".config/awtarchy/scripts/login_sound.sh"
+        assert shared_login.read_bytes() == (ROOT / "config/awtarchy/scripts/login_sound.sh").read_bytes()
+        assert 'bash "$helper" umbriel' in login_script
+        assert 'awtarchy-$mode-login-sound.lock' in shared_login.read_text()
+        assert "is-enabled login" in shared_login.read_text()
+        assert "pw-play" in shared_login.read_text()
         assert 'bash "$trial/login-sound.sh"' in (sound / "session.sh").read_text()
         assert 'dirname -- "${BASH_SOURCE[0]}"' in (TRIAL / "capture.sh").read_text()
         assert '$HOME/.config/hypr/scripts/screenshot_sound.sh' not in (TRIAL / "capture.sh").read_text()

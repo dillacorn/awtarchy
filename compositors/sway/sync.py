@@ -83,6 +83,10 @@ def expected_files(repo, home, temporary):
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")
     result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
+    shared_login = repo / "config/awtarchy/scripts/login_sound.sh"
+    if shared_login.is_symlink() or not shared_login.is_file():
+        raise ValueError("Missing or unsafe shared login sound helper")
+    result[home / ".config/awtarchy/scripts/login_sound.sh"] = shared_login.read_bytes()
     shared_foot = repo / "config/awtarchy/scripts/foot_theme_live.py"
     if shared_foot.is_symlink() or not shared_foot.is_file():
         raise ValueError("Missing or unsafe shared Foot theme helper")
@@ -542,6 +546,7 @@ def main():
             new_helper = key in (
                 ".config/awtarchy/scripts/default_applications.py",
                 ".config/awtarchy/scripts/screenshot_sound.sh",
+                ".config/awtarchy/scripts/login_sound.sh",
                 ".config/awtarchy/scripts/foot_theme_live.py",
                 ".config/awtarchy/scripts/quickshell_theme_restore.sh",
                 ".config/awtarchy/scripts/quickshell_application_state.sh",
@@ -600,6 +605,7 @@ def main():
                     directory.mkdir(mode=0o700, exist_ok=True)
                 if key in (".config/awtarchy/scripts/default_applications.py",
                            ".config/awtarchy/scripts/screenshot_sound.sh",
+                           ".config/awtarchy/scripts/login_sound.sh",
                            ".config/awtarchy/scripts/foot_theme_live.py",
                            ".config/awtarchy/scripts/quickshell_theme_restore.sh",
                            ".config/awtarchy/scripts/quickshell_application_state.sh",

@@ -1844,6 +1844,7 @@ except (OSError, UnicodeError):
 required = [
     ".config/awtarchy/scripts/default_applications.py",
     ".config/awtarchy/scripts/screenshot_sound.sh",
+    ".config/awtarchy/scripts/login_sound.sh",
     ".config/awtarchy/scripts/foot_theme_live.py",
     ".config/awtarchy/scripts/quickshell_theme_restore.sh",
     ".config/awtarchy/scripts/quickshell_application_state.sh",

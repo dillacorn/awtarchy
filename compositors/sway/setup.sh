@@ -73,6 +73,8 @@ shared_app_source="$repo/config/awtarchy/scripts/default_applications.py"
 shared_app_target="$config/awtarchy/scripts/default_applications.py"
 shared_sound_source="$repo/config/awtarchy/scripts/screenshot_sound.sh"
 shared_sound_target="$config/awtarchy/scripts/screenshot_sound.sh"
+shared_login_source="$repo/config/awtarchy/scripts/login_sound.sh"
+shared_login_target="$config/awtarchy/scripts/login_sound.sh"
 shared_foot_source="$repo/config/awtarchy/scripts/foot_theme_live.py"
 shared_foot_target="$config/awtarchy/scripts/foot_theme_live.py"
 shared_restore_source="$repo/config/awtarchy/scripts/quickshell_theme_restore.sh"
@@ -97,6 +99,11 @@ shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
 [[ ! -e "$shared_sound_target" && ! -L "$shared_sound_target" ||
    ( -f "$shared_sound_target" && ! -L "$shared_sound_target" ) ]] ||
     { fail "Unsafe shared screenshot sound destination"; exit 1; }
+[[ -f "$shared_login_source" && ! -L "$shared_login_source" ]] ||
+    { fail "Missing safe shared login sound source"; exit 1; }
+[[ ! -e "$shared_login_target" && ! -L "$shared_login_target" ||
+   ( -f "$shared_login_target" && ! -L "$shared_login_target" ) ]] ||
+    { fail "Unsafe shared login sound destination"; exit 1; }
 [[ -f "$shared_foot_source" && ! -L "$shared_foot_source" ]] ||
     { fail "Missing safe shared Foot theme helper"; exit 1; }
 [[ ! -e "$shared_foot_target" && ! -L "$shared_foot_target" ||
@@ -178,6 +185,8 @@ done
     install -m 0644 -- "$shared_app_source" "$shared_app_target"
 [[ -e "$shared_sound_target" ]] ||
     install -m 0755 -- "$shared_sound_source" "$shared_sound_target"
+[[ -e "$shared_login_target" ]] ||
+    install -m 0755 -- "$shared_login_source" "$shared_login_target"
 [[ -e "$shared_foot_target" ]] ||
     install -m 0755 -- "$shared_foot_source" "$shared_foot_target"
 [[ -e "$shared_restore_target" ]] ||

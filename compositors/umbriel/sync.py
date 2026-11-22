@@ -225,7 +225,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
             else:
                 result[home / ".local/state/awtarchy/active-theme-umbriel"] = (
                     name + "\n").encode()
-    for name in ("session.sh", "application-state.sh", "diagnose-session.sh", "awtwall.sh", "ipc.sh", "monitor-info.py", "workspace-state.py",
+    for name in ("session.sh", "application-state.sh", "diagnose-session.sh", "awtwall.sh", "login-sound.sh", "ipc.sh", "monitor-info.py", "workspace-state.py",
                  "workspace-events.py", "capture.sh", "toggle-utility.py",
                  "display-settings.py", "lock.sh", "lock-manager.sh", "lock-capture.sh",
                  "idle-action.sh", "idle-manager.py", "swayidle.conf",
@@ -246,6 +246,10 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")
     result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
+    shared_login = repo / "config/awtarchy/scripts/login_sound.sh"
+    if shared_login.is_symlink() or not shared_login.is_file():
+        raise ValueError("Missing or unsafe shared login sound helper")
+    result[home / ".config/awtarchy/scripts/login_sound.sh"] = shared_login.read_bytes()
     shared_foot = repo / "config/awtarchy/scripts/foot_theme_live.py"
     if shared_foot.is_symlink() or not shared_foot.is_file():
         raise ValueError("Missing or unsafe shared Foot theme helper")
@@ -285,23 +289,9 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     # Carry Sway's tested, isolated login sound without touching installed
     # Hyprland, compositor configuration, or the shared sound preferences.
     audio = repo / "config/hypr/sounds/awtarchy-login.mp3"
-    login_source = repo / "compositors/sway/login-sound.sh"
-    if (not audio.is_file() or audio.is_symlink() or audio.stat().st_size < 100
-            or not login_source.is_file() or login_source.is_symlink()):
+    if (not audio.is_file() or audio.is_symlink() or audio.stat().st_size < 100):
         raise ValueError("Unsafe Awtarchy login audio source")
     result[target / "awtarchy-login.mp3"] = audio.read_bytes()
-    login = login_source.read_text(encoding="utf-8")
-    old_session = ('[[ "${XDG_CURRENT_DESKTOP:-}" == sway && -n "${SWAYSOCK:-}" &&\n'
-                   '   -n "${WAYLAND_DISPLAY:-}" ]] || exit 0')
-    new_session = ('[[ "${XDG_CURRENT_DESKTOP,,}" == umbriel &&\n'
-                   '   -n "${WAYLAND_DISPLAY:-}" ]] || exit 0')
-    if login.count(old_session) != 1:
-        raise ValueError("Sway login sound session guard changed")
-    login = login.replace(old_session, new_session, 1)
-    login = login.replace("sway/awtarchy-trial", "umbriel/awtarchy")
-    login = login.replace("awtarchy-sway-login-sound.lock",
-                          "awtarchy-umbriel-login-sound.lock")
-    result[target / "login-sound.sh"] = login.encode("utf-8")
     for dst, origin in sources.items():
         if origin.is_symlink() or not origin.is_file():
             raise ValueError("Unsafe Umbriel source " + str(origin))
