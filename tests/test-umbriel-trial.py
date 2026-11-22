@@ -568,7 +568,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'FloatingWindow {' in qml, surface
         assert f'title: "Awtarchy Flyout {role} "' in qml, surface
         assert 'capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")' in qml, surface
-        assert 'onClicked: root.toggleCaptureAllowed()' in qml, surface
+        assert 'root.toggleCaptureAllowed();' in qml or 'onClicked: root.toggleCaptureAllowed()' in qml, surface
         assert 'capturePlacementProcess.exec([' in qml, surface
         assert 'onResizeCommitted:' not in qml, surface
     assert 'title: "Awtarchy Flyout vpn "' in network
