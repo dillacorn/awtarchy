@@ -52,7 +52,7 @@ with patch.object(position_module, "require_session"), patch.object(
         position_module, "place_title") as placed:
     position_module.place_flyout("DP-1", "top", "notifications", 1850, 1920)
     placed.assert_called_once_with(
-        "DP-1", "Awtarchy Flyout notifications Pending", "top_right", 70, 0)
+        "DP-1", "Awtarchy Flyout notifications top Pending", "top_right", 70, 0)
 valid_pending = {**valid_vpn, "title": "Awtarchy Flyout vpn Pending"}
 assert position_module.find_window([valid_pending], "DP-1",
                                    "Awtarchy Flyout vpn Pending") == "vpn-13"
@@ -242,9 +242,9 @@ public_rules = [r for r in config["window_rule"]
                 and r.get("block_capture") is False]
 assert len(public_rules) == 1
 assert public_rules[0]["match"]["title"] == (
-    "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) "
+    "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
     "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
-    "|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|"
+    "|vpn (center|top|bottom|left|right|top-center|bottom-center|"
     "left-center|right-center)) Public$")
 vpn_initial_positions = {
     "center": ("center", 0, 0),
@@ -262,6 +262,16 @@ for placement, (anchor, x, y) in vpn_initial_positions.items():
               if r.get("match", {}) == {
                   "app_id": "^awtarchy-umbriel-quickshell$",
                   "title": f"^Awtarchy Flyout vpn {placement} (Pending|Protected|Public)$"}]
+    assert len(native) == 1, (placement, native)
+    assert native[0].get("default_position") == {
+        "anchor": anchor, "x": x, "y": y}, placement
+# Notification open uses the same native first-map rule as the other
+# bar surfaces. Repositioning a mapped panel preserves its exact title.
+for placement, (anchor, x, y) in vpn_initial_positions.items():
+    native = [r for r in config["window_rule"]
+              if r.get("match", {}) == {
+                  "app_id": "^awtarchy-umbriel-quickshell$",
+                  "title": f"^Awtarchy Flyout notifications {placement} (Pending|Protected|Public)$"}]
     assert len(native) == 1, (placement, native)
     assert native[0].get("default_position") == {
         "anchor": anchor, "x": x, "y": y}, placement
@@ -286,11 +296,15 @@ pending_rules = [r for r in config["window_rule"]
 assert len(pending_rules) == 1 and pending_rules[0]["opacity"] == 0.0
 assert pending_rules[0]["match"] == {
     "app_id": "^awtarchy-umbriel-quickshell$",
-    "title": ("^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) "
+    "title": ("^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
               "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
-              "|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|"
+              "|vpn (center|top|bottom|left|right|top-center|bottom-center|"
               "left-center|right-center)) Pending$"),
 }
+assert config["animation"]["windows_in"]["style"] == "fade"
+assert config["animation"]["windows_out"]["style"] == "fade"
+assert "scale" not in config["animation"]["windows_in"]
+assert "scale" not in config["animation"]["windows_out"]
 assert config["animation"]["windows_move"]["duration_ms"] == 165
 assert config["general"]["focus_on_activate"] is False
 window_rules = config["window_rule"]
@@ -651,17 +665,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
                            else "finishPreparedOpen")
         assert f'{expected_finish}(0, false);' in qml, surface
         assert f'title: "Awtarchy Flyout {role} "' in qml, surface
-        if surface == "Notifications.qml":
-            assert 'if (visible) capturePlacementDelay.restart();' in qml
-            assert 'title: "Awtarchy Flyout notifications " + ' in qml
-        else:
-            assert (f'title: "Awtarchy Flyout {role} " + placement + " " + '
-                    in qml), surface
-            assert 'Qt.callLater(() => {' in qml, surface
-            assert 'if (!visible || captureMappedOnce) return;' in qml, surface
-            assert 'captureMappedOnce = true;' in qml, surface
-            assert 'if (visible) capturePlacementDelay.restart();' not in qml, surface
-            assert 'if (!visible || !captureMappedOnce) return;' in qml, surface
+        assert (f'title: "Awtarchy Flyout {role} " + placement + " " + '
+                in qml), surface
+        assert 'Qt.callLater(() => {' in qml, surface
+        assert 'if (!visible || captureMappedOnce) return;' in qml, surface
+        assert 'captureMappedOnce = true;' in qml, surface
+        assert 'if (visible) capturePlacementDelay.restart();' not in qml, surface
+        assert 'if (!visible || !captureMappedOnce) return;' in qml, surface
         assert 'capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")' in qml, surface
         assert 'root.toggleCaptureAllowed();' in qml or 'onClicked: root.toggleCaptureAllowed()' in qml, surface
         assert 'capturePlacementProcess.exec([' in qml, surface
