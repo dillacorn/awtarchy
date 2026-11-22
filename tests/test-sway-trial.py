@@ -121,6 +121,33 @@ assert "exec fuzzel" not in CONFIG
 setup = (TRIAL / "setup.sh").read_text(encoding="utf-8")
 assert "foot fuzzel" not in setup
 assert "sources=(config awtwall.sh session.sh" in setup
+for entry in ("shared_awtwall_source", "shared_awtwall_target",
+              'install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"'):
+    assert entry in setup
+sync_source = (TRIAL / "sync.py").read_text()
+assert 'result[home / ".config/awtarchy/scripts/awtwall.sh"]' in sync_source
+assert sync_source.count('".config/awtarchy/scripts/awtwall.sh"') == 3
+shared_awtwall = ROOT / "config/awtarchy/scripts/awtwall.sh"
+assert shared_awtwall.is_file() and not shared_awtwall.is_symlink()
+assert '/usr/bin/awtwall' in shared_awtwall.read_text()
+for native in (TRIAL / "awtwall.sh", ROOT / "compositors/umbriel/awtwall.sh"):
+    assert 'awtarchy/scripts/awtwall.sh' in native.read_text()
+    with tempfile.TemporaryDirectory(prefix="awtarchy-awtwall-adapter-") as temp:
+        cfg = Path(temp) / ".config/awtarchy/scripts"
+        cfg.mkdir(parents=True)
+        helper = cfg / "awtwall.sh"
+        helper.write_text(r"""#!/usr/bin/env bash
+printf 'called: %s\n' "$1"
+""")
+        env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(Path(temp) / ".config"))
+        called = subprocess.run(["bash", str(native), "--random-current"],
+                                env=env, capture_output=True, text=True, timeout=8)
+        assert called.returncode == 0, (native, called.stderr)
+        assert called.stdout.strip() == "called: --random-current"
+        helper.unlink()
+        refused = subprocess.run(["bash", str(native), "--random-current"],
+                                 env=env, capture_output=True, text=True, timeout=8)
+        assert refused.returncode != 0 and "unsafe shared Awtwall" in refused.stderr
 assert "foot fuzzel" not in RUNTIME.split(
     "install_sway_repo_dependencies_stage() {", 1)[1].split(
         "\n}", 1)[0]

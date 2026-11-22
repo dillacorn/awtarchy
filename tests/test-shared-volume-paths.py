@@ -63,7 +63,8 @@ for path in ("config/quickshell/awtarchy/Bar.qml",
     assert "/hypr/scripts/quickshell_volume.sh" not in body, path
 
 runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
-assert runtime.count("obs_output_active.sh quickshell_volume.sh; do") == 2
+assert runtime.count("obs_output_active.sh quickshell_volume.sh awtwall.sh; do") == 2
+assert '".config/awtarchy/scripts/awtwall.sh"' in runtime
 assert '".config/awtarchy/scripts/quickshell_volume.sh"' in runtime
 sway_setup = (ROOT / "compositors/sway/setup.sh").read_text()
 for token in ("shared_volume_source", "shared_volume_target",

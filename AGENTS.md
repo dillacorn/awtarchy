@@ -142,6 +142,10 @@ the shared Awtarchy directory. Sway and Umbriel use tiny native
 the original Hyprland state script remains unchanged for compatibility.
 Do not make optional compositor application-state saves depend on installed
 Hyprland scripts.
+Awtwall executable selection is shared at
+`~/.config/awtarchy/scripts/awtwall.sh`; Sway and Umbriel retain
+their native `awtwall.sh` paths as compatibility adapters. Do not call
+shadowing user-local Awtwall when the packaged binary exists.
 The compositor-neutral OBS active-output guard lives at
 `~/.config/awtarchy/scripts/obs_output_active.sh` for Sway and Umbriel.
 Optional compositor sessions must not rely on installed Hyprland idle scripts.

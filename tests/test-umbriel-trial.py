@@ -192,6 +192,8 @@ assert config["general"]["autostart"] == [
 assert "tearing" not in (TRIAL / "config.toml").read_text().split(
     "[general]", 1)[1].split("[layout]", 1)[0]
 assert "umbriel-git" in (TRIAL / "manage.sh").read_text()
+assert 'awtarchy/scripts/awtwall.sh' in (TRIAL / "awtwall.sh").read_text()
+assert 'result[home / ".config/awtarchy/scripts/awtwall.sh"]' in (TRIAL / "sync.py").read_text()
 assert "yay -S --needed umbriel-git" in (TRIAL / "manage.sh").read_text()
 assert "/usr/share/wayland-sessions/umbriel.desktop" in (TRIAL / "manage.sh").read_text()
 assert "Ly visibility is not yet verified" in (TRIAL / "manage.sh").read_text()
@@ -465,7 +467,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
             TRIAL / "diagnose-session.sh").read_bytes()
         awtwall_launcher = home / ".config/umbriel/awtarchy/awtwall.sh"
         assert awtwall_launcher.is_file()
-        assert "/usr/bin/awtwall" in awtwall_launcher.read_text()
+        shared_awtwall = home / ".config/awtarchy/scripts/awtwall.sh"
+        assert shared_awtwall.read_bytes() == (ROOT / "config/awtarchy/scripts/awtwall.sh").read_bytes()
+        assert "awtarchy/scripts/awtwall.sh" in awtwall_launcher.read_text()
+        assert "/usr/bin/awtwall" in shared_awtwall.read_text()
         assert 'bash "$awtwall_launcher" --restore' in (
             home / ".config/umbriel/awtarchy/session.sh").read_text()
         assert (home / ".config/quickshell/awtarchy-umbriel/shell.qml").exists()

@@ -4299,7 +4299,7 @@ copy_awtarchy_configs_stage() {
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh; do
+        for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh awtwall.sh; do
           shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
           shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
           [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
@@ -4416,7 +4416,7 @@ EOF
   fi
   # Shared scripts are executable; user preferences remain private.
   local shared_helper
-  for shared_helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh; do
+  for shared_helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh awtwall.sh; do
     if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
           ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
       run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||
@@ -8400,7 +8400,8 @@ apply_plan() {
          [[ "$rel" == ".config/awtarchy/scripts/quickshell_application_state.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/idle_inhibitor_global.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/obs_output_active.sh" ]] ||
-         [[ "$rel" == ".config/awtarchy/scripts/quickshell_volume.sh" ]]; }; then
+         [[ "$rel" == ".config/awtarchy/scripts/quickshell_volume.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/awtwall.sh" ]]; }; then
       case "$class" in
         USER|LEGACY|BOTH)
           PRESERVED+=("$rel")

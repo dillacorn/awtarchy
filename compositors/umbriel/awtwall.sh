@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Prefer the packaged Awtwall if a user-local binary shadows it.
-# The custom user-local executable must remain untouched.
+# Native compositor entrypoint retained for existing keybindings.
+# Executable selection belongs to the shared Awtarchy helper.
 set -euo pipefail
-if [[ -x /usr/bin/awtwall ]]; then
-    /usr/bin/awtwall "$@"
-elif command -v awtwall >/dev/null 2>&1; then
-    awtwall "$@"
-else
-    printf 'Awtwall is not installed.\n' >&2
+shared="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/awtwall.sh"
+if [[ ! -f "$shared" || -L "$shared" || ! -O "$shared" ]]; then
+    printf 'Missing or unsafe shared Awtwall launcher: %s\n' "$shared" >&2
     false
 fi
+bash "$shared" "$@"
