@@ -39,6 +39,9 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
         ROOT / "config/hypr/scripts/screenshot_sound.sh"
     ).read_bytes()
 
+    shared_foot = home / ".config/awtarchy/scripts/foot_theme_live.py"
+    assert shared_foot in desired
+    assert desired[shared_foot] == (ROOT / "config/awtarchy/scripts/foot_theme_live.py").read_bytes()
     shared_sound = home / ".config/awtarchy/scripts/screenshot_sound.sh"
     assert shared_sound in desired
     assert desired[shared_sound] == (ROOT / "config/awtarchy/scripts/screenshot_sound.sh").read_bytes()
