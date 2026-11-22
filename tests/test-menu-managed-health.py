@@ -167,6 +167,15 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert "Umbriel has missing tracked session files" in warnings.stdout
     assert not (home / sway_session).exists()
     assert not (home / umbriel_session).exists()
+    # Even if the core backup manifest is absent, an independently tracked
+    # optional session should be diagnosed, but never rebuilt from guesses.
+    (baseline / "manifest.paths").unlink()
+    warnings = run(sway=1, umbriel=1)
+    assert "Sway has missing tracked session files" in warnings.stdout
+    assert "Umbriel has missing tracked session files" in warnings.stdout
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
+    (baseline / "manifest.paths").write_text("\n".join(optional) + "\n")
     # Malformed or linked baseline files cannot authorize a repair or warning.
     sway_baseline.write_text("{bad")
     umbriel_baseline.unlink()
