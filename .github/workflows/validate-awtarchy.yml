@@ -108,6 +108,7 @@ jobs:
           bash -n config/hypr/scripts/quickshell_theme_apply.sh
           bash -n config/hypr/scripts/quickshell_theme_restore.sh
           bash -n config/awtarchy/scripts/quickshell_theme_restore.sh
+          bash -n config/awtarchy/scripts/obs_output_active.sh
           bash -n config/hypr/scripts/quickshell_theme_catalog.sh
           bash -n config/hypr/scripts/quickshell_volume.sh
           bash -n config/hypr/scripts/quickshell_wireguard.sh

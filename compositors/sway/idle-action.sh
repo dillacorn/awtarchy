@@ -11,7 +11,7 @@ config="${XDG_CONFIG_HOME:-$HOME/.config}"
 trial="$config/sway/awtarchy-trial"
 lock="${AWTARCHY_SWAY_LOCK_SCRIPT:-$trial/lock.sh}"
 inhibitor="${AWTARCHY_SWAY_INHIBITOR_SCRIPT:-$config/awtarchy/scripts/idle_inhibitor_global.sh}"
-obs="${AWTARCHY_SWAY_OBS_SCRIPT:-$config/hypr/scripts/hypridle_action.sh}"
+obs="${AWTARCHY_SWAY_OBS_SCRIPT:-$config/awtarchy/scripts/obs_output_active.sh}"
 swaymsg="${AWTARCHY_SWAY_SWAYMSG:-swaymsg}"
 systemctl="${AWTARCHY_SWAY_SYSTEMCTL:-systemctl}"
 
@@ -23,7 +23,7 @@ guard_reason() {
         return 0
     fi
     # Shared OBS detector checks real recording/streaming/replay activity,
-    # not merely whether OBS is open. It does not require Hyprland IPC.
+    # not merely whether OBS is open. No Hyprland files or IPC required.
     if [[ -f "$obs" ]] && bash "$obs" obs-active >/dev/null 2>&1; then
         printf 'active OBS output\n'
         return 0

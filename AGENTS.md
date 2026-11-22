@@ -140,6 +140,10 @@ the shared Awtarchy directory. Sway and Umbriel use tiny native
 the original Hyprland state script remains unchanged for compatibility.
 Do not make optional compositor application-state saves depend on installed
 Hyprland scripts.
+The compositor-neutral OBS active-output guard lives at
+`~/.config/awtarchy/scripts/obs_output_active.sh` for Sway and Umbriel.
+Optional compositor sessions must not rely on installed Hyprland idle scripts.
+Hyprland retains its existing native OBS detector for compatibility.
 The compositor-neutral `idle_inhibitor_global.sh` is likewise staged under
 `~/.config/awtarchy/scripts/`; `SystemState.qml` and both Sway/Umbriel idle
 actions must use that shared backend. Keep the legacy Hyprland copy for

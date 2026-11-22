@@ -13,6 +13,7 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Compositor-aware theme restoration | `~/.config/awtarchy/scripts/quickshell_theme_restore.sh` |
 | Shared Quickshell application state implementation | `~/.config/awtarchy/scripts/quickshell_application_state.sh` |
 | Shared Keep Awake / Always Awake inhibitor backend | `~/.config/awtarchy/scripts/idle_inhibitor_global.sh` |
+| Shared OBS output idle guard for Sway/Umbriel | `~/.config/awtarchy/scripts/obs_output_active.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |

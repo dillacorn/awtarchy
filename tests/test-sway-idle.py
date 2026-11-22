@@ -24,6 +24,7 @@ assert "pidfd_open" in manager_source and "pidfd_send_signal" in manager_source
 assert "exec_always python3 $trial/idle-manager.py start" in (TRIAL / "config").read_text()
 assert "idle-manager.py" in (TRIAL / "setup.sh").read_text()
 assert '$config/awtarchy/scripts/idle_inhibitor_global.sh' in ((TRIAL / "idle-action.sh").read_text())
+assert '$config/awtarchy/scripts/obs_output_active.sh' in ((TRIAL / "idle-action.sh").read_text())
 assert 'configHome + "/awtarchy/scripts/idle_inhibitor_global.sh"' in (ROOT / "config/quickshell/awtarchy/SystemState.qml").read_text()
 assert (ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes() == (ROOT / "config/hypr/scripts/idle_inhibitor_global.sh").read_bytes()
 assert '".config/sway/awtarchy-trial/idle-manager.py"' in (TRIAL / "sync.py").read_text()
