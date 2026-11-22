@@ -70,11 +70,11 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
         rel + "\n" + awtwall_rel + "\n" + login_rel + "\n")
     login_target = live / "login_sound.sh"
 
-    def run(candidate_home=home, candidate_state=state, hyprland=0, sway=0, umbriel=0):
+    def run(candidate_home=home, candidate_state=state, hyprland=0, sway=0, umbriel=0, code=health):
         return subprocess.run(
             [sys.executable, "-", str(candidate_home), str(candidate_state),
              str(hyprland), str(sway), str(umbriel)],
-            input=health, text=True, capture_output=True, timeout=8,
+            input=code, text=True, capture_output=True, timeout=8,
         )
 
     result = run()
@@ -194,6 +194,29 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     umbriel_baseline.write_text(json.dumps({"version": 1, "hashes": {
         umbriel_session: hashlib.sha256((backup / umbriel_session).read_bytes()).hexdigest()
     }}))
+    # Missing package session entries are diagnosed without requiring Ly
+    # or writing under /usr/share; simulate those locations in a sandbox.
+    sway_desktop = home / "fake-sway.desktop"
+    umbriel_desktop = home / "fake-umbriel.desktop"
+    session_probe = health.replace(
+        'Path("/usr/share/wayland-sessions/sway.desktop")',
+        "Path(" + repr(str(sway_desktop)) + ")").replace(
+        'Path("/usr/share/wayland-sessions/umbriel.desktop")',
+        "Path(" + repr(str(umbriel_desktop)) + ")")
+    assert session_probe != health
+    probed = run(sway=1, umbriel=1, code=session_probe)
+    assert probed.returncode == 0, probed.stderr
+    assert "Sway package login session entry missing or unsafe" in probed.stdout
+    assert "Umbriel package login session entry missing or unsafe" in probed.stdout
+    sway_desktop.write_text("[Desktop Entry]\nName=Sway\n")
+    umbriel_desktop.write_text("[Desktop Entry]\nName=Umbriel\n")
+    clean = run(sway=1, umbriel=1, code=session_probe)
+    assert "package login session entry missing or unsafe" not in clean.stdout
+    sway_desktop.unlink()
+    umbriel_desktop.unlink()
+    absent = run(code=session_probe)
+    assert "package login session entry missing or unsafe" not in absent.stdout
+
     (home / sway_session).unlink()
     (home / umbriel_session).unlink()
     (backup / sway_session).unlink()

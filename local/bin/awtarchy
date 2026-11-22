@@ -1809,6 +1809,19 @@ def report_missing_optional(label, installed, baseline_file, critical_paths):
               + ", ".join(missing))
         print("Awtarchy health: no verified stock bytes available for automatic recovery; "
               "review the normal compositor installation/update workflow. Personal files preserved.")
+    # Session launchers are package-owned and cannot be recreated safely by
+    # a nonprivileged menu health check. Do not require Ly, which may not be
+    # installed at all (a TTY-only desktop is supported).
+    session_entry = {
+        "Sway": Path("/usr/share/wayland-sessions/sway.desktop"),
+        "Umbriel": Path("/usr/share/wayland-sessions/umbriel.desktop"),
+    }.get(label)
+    if session_entry is not None and (
+            session_entry.is_symlink() or not session_entry.is_file()):
+        print("Awtarchy health: " + label + " package login session entry missing or unsafe: "
+              + str(session_entry))
+        print("Awtarchy health: cannot restore a system-owned session entry without "
+              "package review; personal files preserved.")
 
 
 def report_all_missing():
