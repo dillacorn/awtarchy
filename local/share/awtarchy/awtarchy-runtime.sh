@@ -8447,7 +8447,8 @@ cleanup_retired_shared_default_apps() {
     warn "Preserved unowned, linked or nonregular legacy default-app helper: $legacy"
     return 0
   fi
-  if [[ ! -f "$shared" || -L "$shared" || ! -O "$shared" ]] \
+  if [[ ! -f "$shared" || -L "$shared" ||
+        "$(stat -c %u -- "$shared" 2>/dev/null)" != "$(id -u "$TARGET_USER")" ]] \
       || ! cmp -s -- "$legacy" "$shared"; then
     warn "Preserved customized legacy default-app helper: $legacy"
     return 0
