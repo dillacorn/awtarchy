@@ -234,11 +234,57 @@ def persist(home: Path, before: dict, after: dict) -> bool:
     return True
 
 
+def scale_status(name: str, outputs: dict | None = None) -> dict:
+    """Return Quickshell's current per-connector scale and pixel dimensions."""
+    require(isinstance(name, str) and CONNECTOR.fullmatch(name) is not None,
+            "Invalid monitor name")
+    states = snapshot() if outputs is None else outputs
+    current = states.get(name)
+    require(isinstance(current, dict) and current.get("enabled") is True,
+            "Monitor is unavailable or disabled: " + name)
+    mode = current.get("mode")
+    match = re.fullmatch(r"([0-9]+)x([0-9]+)@[0-9]+(?:\.[0-9]+)?", mode or "")
+    require(match is not None, "Invalid active monitor mode")
+    return {"scale": current["scale"], "width": int(match.group(1)),
+            "height": int(match.group(2))}
+
+
+def scale_value(raw: str, width: int, height: int) -> float:
+    """Mirror the Quickshell whole-logical-pixel policy; never guess a mode."""
+    try:
+        scale = Decimal(raw)
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError("Invalid display scale") from None
+    require(scale.is_finite() and Decimal("1") <= scale <= Decimal("4"),
+            "Display scale must be between 1 and 4")
+    require(all((Decimal(size) / scale) % 1 == 0 for size in (width, height)),
+            "Display scale is incompatible with the monitor resolution")
+    return float(scale)
+
+
+def set_scale(home: Path, name: str, raw: str) -> dict:
+    """Use the existing wdisplays persistence/rollback owner, not another file."""
+    before = snapshot()
+    current = scale_status(name, before)
+    new_scale = scale_value(raw, current["width"], current["height"])
+    after = {connector: dict(state) for connector, state in before.items()}
+    after[name]["scale"] = new_scale
+    persist(home, before, after)
+    return scale_status(name)
+
+
 def main() -> None:
     require(os.environ.get("XDG_CURRENT_DESKTOP", "").casefold() == "umbriel" and
             bool(os.environ.get("WAYLAND_DISPLAY")), "An active Umbriel session is required")
+    if len(sys.argv) == 3 and sys.argv[1] == "status":
+        print(json.dumps(scale_status(sys.argv[2]), separators=(",", ":")))
+        return
+    if len(sys.argv) == 4 and sys.argv[1] == "set":
+        print(json.dumps(set_scale(Path.home(), sys.argv[2], sys.argv[3]),
+                         separators=(",", ":")))
+        return
     require(len(sys.argv) == 2 and sys.argv[1] in ("run", "save"),
-            "Usage: display-settings.py run | save")
+            "Usage: display-settings.py run | save | status MONITOR | set MONITOR SCALE")
     before = snapshot() if sys.argv[1] == "run" else None
     if before is not None:
         # The GUI is the editor. Its live changes become durable only on a
