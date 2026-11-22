@@ -75,12 +75,19 @@ bash -n "$tmp/apply-plan.sh"
   mkdir -p -- "$HOME_DIR" "$TMPD"
   PRESERVED=()
   CHANGED=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
   FAILED=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
   ROLLBACK_PATHS=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
   REMOVED=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
   MERGED=()
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
   validate_plan_row() { [[ "$1" =~ ^(NEW|OUTDATED|USER|LEGACY|BOTH|ORPHANED)$ ]]; }
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
   warn() { printf '%s\n' "$*" >>"$tmp/yazi-warnings"; }
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
   install_live_file() {
     local rel="$1" source="$2" dest="$3"
     [[ -f "$source" ]] || return 1
@@ -88,6 +95,7 @@ bash -n "$tmp/apply-plan.sh"
     cp -- "$source" "$dest"
     CHANGED+=("$rel")
   }
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
   remove_live_file() {
     local rel="$1" dest="$2"
     rm -f -- "$dest"
@@ -137,6 +145,7 @@ bash -n "$tmp/apply-plan.sh"
   done
 
   # Deliberately selecting clean mode must still permit replacing Yazi.
+  # shellcheck disable=SC2034 # observed by dynamically sourced apply_plan
   UPDATE_MODE=clean
   printf 'USER\t.config/yazi/init.lua\t%s\t%s\t%s\n' \
     "$HOME_DIR/.config/yazi/init.lua" "$tmp/yazi-release/.config/yazi/init.lua" \
