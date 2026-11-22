@@ -108,11 +108,22 @@ start_lock() {
         esac
     fi
 
+    # Snapshot the compositor's active output before the session lock takes
+    # over keyboard focus. Failure never prevents the secure lock from starting.
+    local focus_helper="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/quickshell_lock_focus_monitor.sh"
+    local preferred_monitor=""
+    if [[ -f "$focus_helper" && ! -L "$focus_helper" ]]; then
+        preferred_monitor="$(timeout 1 bash "$focus_helper" 2>>"$LOG_FILE")" || preferred_monitor=""
+    fi
+    [[ "$preferred_monitor" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || preferred_monitor=""
+
     if [[ -n "$capture_dir" ]]; then
         AWTARCHY_LOCK_CAPTURE_DIR="$capture_dir" \
+            AWTARCHY_LOCK_PREFERRED_MONITOR="$preferred_monitor" \
             nohup "$QS_BIN" -c "$CONFIG_NAME" >>"$LOG_FILE" 2>&1 &
     else
         env -u AWTARCHY_LOCK_CAPTURE_DIR \
+            AWTARCHY_LOCK_PREFERRED_MONITOR="$preferred_monitor" \
             nohup "$QS_BIN" -c "$CONFIG_NAME" >>"$LOG_FILE" 2>&1 &
     fi
     disown 2>/dev/null || true
