@@ -1720,3 +1720,8 @@ bb187cdaf3d6448a8b4d078df5098b39f4fd6ff7f8ab8b2417e39f3ab9dbedf3	.config/awtarch
 # 2026-11-22 shared Keep Awake backend for Sway, Umbriel and Hyprland.
 83624f2948cb52c3b2462183db84530d91a117a09a35f120f4fa4e59b50a2e3a	.config/awtarchy/scripts/idle_inhibitor_global.sh
 4b28c1feef3fa061f26ad65bdfce3b9d43e4b953176ad2c0c6edbc18c8071951	.config/quickshell/awtarchy/SystemState.qml
+
+# 2026-11-22 shared volume control across all maintained compositors.
+9dbee826e4d934545ef630c8f0a3e1e488d31db4c0533095f83016669422396e	.config/quickshell/awtarchy/Bar.qml
+b448c39220308639be01d4987d4dd5ab2c5483c2b9636f829e9330c92a2adf92	.config/quickshell/awtarchy/AudioLimitState.qml
+eacbd9ee31cdbc78f80fa24646a8fe3603a841c34e16363d1141cf8b6fb71104	.config/awtarchy/scripts/quickshell_volume.sh
