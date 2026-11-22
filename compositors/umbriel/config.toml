@@ -755,7 +755,7 @@ match.app_id = "^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]g
 default_workspace = "2"
 
 [[window_rule]]
-match.app_id = "^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"
+match.app_id = "^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|brave-app[.]revolt[.]chat__-.*|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"
 default_workspace = "3"
 
 [[window_rule]]
@@ -763,11 +763,21 @@ match.app_id = "^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lut
 default_workspace = "4"
 
 [[window_rule]]
-match.app_id = "^(Spotify|com[.]spotify[.]Client)$"
+# Include the XWayland YouTube Music desktop app and browser music webapps.
+match.app_id = "^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"
+default_workspace = "5"
+
+# Hyprland also routes this client by title (including unknown app IDs).
+[[window_rule]]
+match.title = "^.*YouTube Music.*$"
 default_workspace = "5"
 
 [[window_rule]]
-match.app_id = "^(org[.]telegram[.]desktop|Telegram|Messages)$"
+match.app_id = "^(org[.]telegram[.]desktop|brave-web[.]telegram[.]org__a_-.*|brave-messages[.]google[.]com__-.*|Telegram|Messages)$"
+default_workspace = "6"
+
+[[window_rule]]
+match.title = "^Telegram Web$"
 default_workspace = "6"
 
 [[window_rule]]
