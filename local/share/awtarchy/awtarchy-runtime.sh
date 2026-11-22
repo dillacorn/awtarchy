@@ -8411,6 +8411,20 @@ apply_plan() {
           ;;
       esac
     fi
+    # #396: Users extend Awtarchy's Yazi Lua, keybindings, themes and plugin
+    # sources in place. A backup is not equivalent to keeping their active
+    # customizations: never replace or remove a modified Yazi file in preserve
+    # mode. Unmodified managed files still receive upstream updates. An older
+    # release or absent baseline is not authority to overwrite personal code.
+    if [[ "$UPDATE_MODE" == "preserve" && "$rel" == .config/yazi/* ]]; then
+      case "$class" in
+        USER|LEGACY|BOTH|ORPHANED)
+          PRESERVED+=("$rel")
+          warn "PRESERVE customized Yazi file: $rel (review upstream changes manually)"
+          continue
+          ;;
+      esac
+    fi
     case "$class" in
       NEW|OUTDATED)
         install_live_file "$rel" "$target_file" "$local_file" 0 || return 1
