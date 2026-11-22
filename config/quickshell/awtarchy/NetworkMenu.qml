@@ -18,6 +18,8 @@ Singleton {
     property string wifiPassword: ""
     property string actionMessage: ""
     property string vpnPrivacyError: ""
+    // The optional compositor renderers override this at build time.
+    readonly property bool vpnLayerCaptureSupported: true
     property bool settingsOpen: false
     property bool vpnOpen: false
     property bool vpnPrivacyOpening: false
@@ -584,6 +586,11 @@ Singleton {
     function openVpnView() {
         if (vpnOpen || vpnPrivacyOpening)
             return;
+        if (!vpnLayerCaptureSupported) {
+            actionMessage = "VPN panel blocked";
+            vpnPrivacyError = "This compositor cannot exclude Quickshell VPN flyouts from screenshots or screen shares. The VPN panel remains closed.";
+            return;
+        }
         if (vpnPrivacyProcess.running) {
             actionMessage = "VPN privacy protection is still initializing";
             return;
@@ -978,7 +985,7 @@ Singleton {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.margins: 6
-                    visible: root.vpnOpen
+                    visible: root.vpnOpen && root.vpnLayerCaptureSupported
                     standalone: true
                     active: visible && networkWindow.visible
                     textScale: root.effectiveTextScale
