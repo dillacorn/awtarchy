@@ -20,7 +20,7 @@ UTILITIES = {
                  ("python3", str(CONFIG / "umbriel/awtarchy/display-settings.py"), "run"), True),
     "default-apps": (("awtarchy-default-apps",),
         ("foot", "--app-id", "awtarchy-default-apps", "--title",
-         "awtarchy-default-apps", "python3", str(SCRIPTS / "default_applications.py"), "tui"), True),
+         "awtarchy-default-apps", "python3", str(CONFIG / "awtarchy/scripts/default_applications.py"), "tui"), True),
     "smtty": (("smtty",), (str(SCRIPTS / "default_terminal.sh"),
         "--class", "smtty", "--", "smtty"), False),
     "smtty-O": (("smtty-O",), (str(SCRIPTS / "default_terminal.sh"),

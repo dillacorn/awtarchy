@@ -353,6 +353,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        shared = home / ".config/awtarchy/scripts/default_applications.py"
+        assert shared.read_bytes() == (
+            ROOT / "config/awtarchy/scripts/default_applications.py").read_bytes()
+        assert "/awtarchy/scripts/default_applications.py" in (
+            TRIAL / "config.toml").read_text()
         assert (home / ".config/umbriel/awtarchy/diagnose-session.sh").read_bytes() == (
             TRIAL / "diagnose-session.sh").read_bytes()
         awtwall_launcher = home / ".config/umbriel/awtarchy/awtwall.sh"

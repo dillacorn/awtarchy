@@ -3814,7 +3814,10 @@ def managed_line(lines: list[str], key: str) -> str:
     line = candidates[0]
     # Newer releases delegate the terminal choice to Awtarchy's default-app launcher.
     # Older Foot-based release targets must remain valid for historical migrations.
-    if key == "terminal" and line == 'local terminal = "python3 ~/.config/hypr/scripts/default_applications.py launch terminal"':
+    if key == "terminal" and line in (
+        'local terminal = "python3 ~/.config/hypr/scripts/default_applications.py launch terminal"',
+        'local terminal = "python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"',
+    ):
         return line
     if "foot" not in line or "alacritty" in line:
         raise ValueError(f"staged command is not Foot-based: {key}")
@@ -4283,11 +4286,33 @@ copy_awtarchy_configs_stage() {
     retry_command run_as_target chmod 0644 "$dest"
   done
 
-  local -a config_dirs=(hypr quickshell foot gtk-3.0 Kvantum fastfetch pcmanfm-qt yazi xdg-desktop-portal qt5ct qt6ct lsfg-vk wiremix cava micro ddcutil)
+  local -a config_dirs=(awtarchy hypr quickshell foot gtk-3.0 Kvantum fastfetch pcmanfm-qt yazi xdg-desktop-portal qt5ct qt6ct lsfg-vk wiremix cava micro ddcutil)
   local dir
   for dir in "${config_dirs[@]}"; do
     if [[ -d "${REPO_DIR}/config/${dir}" ]]; then
-      if [[ "$dir" == hypr ]] && ! compositor_has_hyprland; then
+      if [[ "$dir" == awtarchy ]]; then
+        local shared_src shared_dest directory
+        # The same helper serves every compositor. Never overwrite a custom
+        # script, or the user-owned default-applications.json in this folder.
+        local shared_src="${REPO_DIR}/config/awtarchy/scripts/default_applications.py"
+        local shared_dest="${HOME_DIR}/.config/awtarchy/scripts/default_applications.py"
+        [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
+          die "Missing safe shared default-applications helper"
+        for directory in "${HOME_DIR}/.config/awtarchy" "${HOME_DIR}/.config/awtarchy/scripts"; do
+          [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] ||
+            die "Unsafe shared Awtarchy directory: $directory"
+          create_directory "$directory"
+        done
+        if [[ -e "$shared_dest" || -L "$shared_dest" ]]; then
+          if [[ -L "$shared_dest" || ! -f "$shared_dest" ]] ||
+             ! run_as_target cmp -s -- "$shared_src" "$shared_dest"; then
+            warn "PRESERVE personalized shared helper: $shared_dest"
+          fi
+        else
+          retry_command run_as_target install -m 0644 -- "$shared_src" "$shared_dest" ||
+            die "Could not install shared default-applications helper"
+        fi
+      elif [[ "$dir" == hypr ]] && ! compositor_has_hyprland; then
         # Sway reuses Awtarchy desktop helpers, but Sway-only must not replace
         # existing Hyprland Lua/idle/privacy compositor configuration.
         log "Sway-only: preserving Hyprland compositor config; copying shared desktop helpers."
@@ -4377,12 +4402,21 @@ EOF
   done
 
   for dir in "${config_dirs[@]}"; do
+    # ~/.config/awtarchy contains private user preferences, including the
+    # default-applications.json file. Never mass-chmod this directory.
+    [[ "$dir" == awtarchy ]] && continue
     [[ -d "${HOME_DIR}/.config/${dir}" ]] || continue
     run_as_target find "${HOME_DIR}/.config/${dir}" -type d -exec chmod 0755 {} + 2>/dev/null || true
     run_as_target find "${HOME_DIR}/.config/${dir}" -type f -exec chmod 0644 {} + 2>/dev/null || true
   done
   if [[ -d "${HOME_DIR}/.config/hypr/scripts" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/scripts" -type f -exec chmod +x {} + 2>/dev/null || true
+  fi
+  # Only the installed shared script is executable; preferences stay private.
+  if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" &&
+        ! -L "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ]]; then
+    run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ||
+      die "Could not set shared default-applications helper permissions"
   fi
   if [[ -d "${HOME_DIR}/.config/hypr/themes" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/themes" -type f -exec chmod +x {} + 2>/dev/null || true
@@ -6475,6 +6509,7 @@ copy_target() {
 normalize_managed_executables() {
   local root="$1" rel dir
   for rel in \
+    .config/awtarchy/scripts \
     .config/hypr/scripts \
     .config/hypr/themes \
     .config/waybar/scripts
@@ -7637,7 +7672,7 @@ augment_baseline_from_local_git_history() {
           | awk 'NR == 1 { print $1 }'
       )"
       case "$rel" in
-        .config/hypr/scripts/*|.config/hypr/themes/*|.config/waybar/scripts/*)
+        .config/awtarchy/scripts/*|.config/hypr/scripts/*|.config/hypr/themes/*|.config/waybar/scripts/*)
           chmod 0755 "${augmented_home}/${rel}"
           ;;
         *)
@@ -7684,7 +7719,7 @@ validate_managed_relative_path() {
     .bashrc|.bash_profile|.Xresources|.config/mimeapps.list|.config/gamemode.ini)
       return 0
       ;;
-    .config/hypr/*|.config/quickshell/*|.config/alacritty/*|.config/foot/*|.config/gtk-3.0/*|\
+    .config/awtarchy/scripts/*|.config/hypr/*|.config/quickshell/*|.config/alacritty/*|.config/foot/*|.config/gtk-3.0/*|\
     .config/Kvantum/*|.config/SpeedCrunch/*|.config/fastfetch/*|\
     .config/pcmanfm-qt/*|.config/yazi/*|.config/xdg-desktop-portal/*|\
     .config/qt5ct/*|.config/qt6ct/*|.config/lsfg-vk/*|.config/wiremix/*|\
@@ -7733,6 +7768,8 @@ def valid_rel(raw):
         return False
     parts = path.parts
     if raw in {".bashrc", ".bash_profile", ".Xresources", ".config/mimeapps.list", ".config/gamemode.ini"}:
+        return True
+    if len(parts) >= 4 and parts[:3] == (".config", "awtarchy", "scripts"):
         return True
     if len(parts) >= 3 and parts[0] == ".config" and parts[1] in CONFIG_ROOTS:
         return True

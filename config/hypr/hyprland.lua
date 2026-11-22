@@ -570,9 +570,9 @@ local hypr_scripts = "~/.config/hypr/scripts"
 local launch = "~/.config/hypr/scripts/launch_handler.sh"
 
 -- Core apps (define before anything that uses them)
-local terminal = "python3 ~/.config/hypr/scripts/default_applications.py launch terminal"
-local web_browser = "python3 ~/.config/hypr/scripts/default_applications.py launch browser"
-local file_manager = "python3 ~/.config/hypr/scripts/default_applications.py launch file-manager"
+local terminal = "python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
+local web_browser = "python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
+local file_manager = "python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 local default_apps = "bash ~/.config/hypr/scripts/default_applications.sh"
 local calculator = "foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
 local yazi = "foot -f 'JetBrainsMono Nerd Font Mono:size=12' yazi"

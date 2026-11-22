@@ -18,7 +18,7 @@ alias hypr='XDG_SESSION_TYPE=wayland exec start-hyprland'
 
 # --- Environment Variables ---
 # Default editor for command-line editing. Read Awtarchy preferences if available.
-_awtarchy_default_apps="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/default_applications.py"
+_awtarchy_default_apps="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/default_applications.py"
 if [[ -r "$_awtarchy_default_apps" ]] && command -v python3 >/dev/null 2>&1; then
   _awtarchy_editor="$(python3 "$_awtarchy_default_apps" get editor 2>/dev/null)"
   export EDITOR="${_awtarchy_editor:-micro}"
