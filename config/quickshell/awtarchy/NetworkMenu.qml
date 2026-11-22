@@ -587,6 +587,10 @@ Singleton {
         if (vpnOpen || vpnPrivacyOpening)
             return;
         if (!vpnLayerCaptureSupported) {
+            // Make the explanation visible even when the user clicked the VPN
+            // shield while the flyout settings panel was expanded.
+            settingsOpen = false;
+            settingsPanel.resetCopySelection();
             actionMessage = "VPN panel blocked";
             vpnPrivacyError = "This compositor cannot exclude Quickshell VPN flyouts from screenshots or screen shares. The VPN panel remains closed.";
             return;
