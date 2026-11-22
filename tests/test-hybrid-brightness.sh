@@ -363,6 +363,12 @@ env \
   "$BAR_MODULE" up
 preview_file="$cache_home/hypr-ddc-brightness/preview_LVDS-1.tsv"
 read -r preview_once preview_max _preview_ts <"$preview_file"
+# Reproduce the reported CI race: a previous asynchronous hardware-cache write
+# can land after the first optimistic wheel target but still represent an older
+# brightness value. The next scroll must advance from the live preview.
+state_file="$cache_home/hypr-ddc-brightness/state_LVDS-1.tsv"
+read -r previous_cur previous_max _previous_ts <"$state_file"
+printf '%s\t%s\t%s\n' "$previous_cur" "$previous_max" "$((_preview_ts + 1))" >"$state_file"
 env \
   PATH="${fakebin}:$PATH" \
   HOME="$TMP" \
