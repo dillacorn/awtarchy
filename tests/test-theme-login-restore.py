@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 RESTORE = ROOT / "config/hypr/scripts/quickshell_theme_restore.sh"
@@ -96,6 +97,60 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         background = re.search(r'^QS_BACKGROUND="(#[0-9a-fA-F]{6})"$',
                                theme_source, re.MULTILINE).group(1)
         assert ui["background"].lower() == background.lower(), (compositor, ui)
+        theme_values = dict(re.findall(r'(?m)^([A-Z_]+)="([^"]+)"
+                 else "-" + compositor))).read_text().strip() == theme
+
+    for compositor in ("hyprland", "sway", "umbriel", "hyprland"):
+        restore(compositor)
+        assert_palette(compositor)
+        assert "hyprctl:" not in log.read_text(), "Login restore reloaded Hyprland"
+        assert "systemctl:" not in log.read_text(), "Login restore restarted PolicyKit"
+    assert "sway:pink" in log.read_text()
+    assert (cfg / "umbriel/awtarchy/theme.toml").is_file()
+    assert (state / "active-theme-sway").read_text() == "pink\n"
+    assert (state / "active-theme-umbriel").read_text() == "catppuccin-frappé\n"
+
+    # An optional compositor with no selection inherits Hyprland only once.
+    (state / "active-theme-sway").unlink()
+    restore("sway")
+    themes["sway"] = "gruvbox"
+    assert_palette("sway")
+
+    # Do not silently replace a broken local preference with another theme.
+    before = (cfg / "foot/foot.ini").read_bytes()
+    (state / "active-theme-umbriel").write_text("../unsafe\n")
+    restore("umbriel", False)
+    assert (cfg / "foot/foot.ini").read_bytes() == before
+    (state / "active-theme-umbriel").unlink()
+    (state / "active-theme-umbriel").symlink_to(state / "active-theme")
+    restore("umbriel", False)
+    assert (cfg / "foot/foot.ini").read_bytes() == before
+    (state / "active-theme-umbriel").unlink()
+    (state / "active-theme").unlink()
+    (state / "active-theme-sway").unlink()
+    restore("umbriel")
+    assert (cfg / "foot/foot.ini").read_bytes() == before
+
+print("PASS: compositor-specific login palette restore and Foot/Micro isolation")
+, theme_source))
+        for key, source in (("background", "QS_BACKGROUND"), ("foreground", "QS_FOREGROUND"),
+                            ("hover", "QS_HOVER"), ("focus", "QS_FOCUS"),
+                            ("active", "QS_ACTIVE"), ("urgent", "QS_URGENT"),
+                            ("charging", "QS_CHARGING"), ("critical", "QS_CRITICAL"),
+                            ("dark", "QS_DARK"), ("muted", "QS_MUTED")):
+            assert ui[key].lower() == theme_values[source].lower(), (compositor, key)
+        assert ui["lockAccent"].lower() == "#" + theme_values["NEW_ACTIVE_BORDER"][:6].lower()
+        settings = json.loads((cfg / "micro/settings.json").read_text())
+        assert settings["colorscheme"] == theme_values["MICRO_COLORSCHEME"]
+        assert settings["autosave"] == 1, "Micro personalized setting was lost"
+        if compositor == "hyprland":
+            lua = (cfg / "hypr/hyprland.lua").read_text()
+            assert f'active_border = "rgba({theme_values["NEW_ACTIVE_BORDER"]})"' in lua
+            assert f'inactive_border = "rgba({theme_values["NEW_INACTIVE_BORDER"]})"' in lua
+        if compositor == "umbriel":
+            native = tomllib.loads((cfg / "umbriel/awtarchy/theme.toml").read_text())
+            assert native["colors"]["border"]["focused"].lower() == "#" + theme_values["NEW_ACTIVE_BORDER"].lower()
+            assert native["colors"]["border"]["unfocused"].lower() == "#" + theme_values["NEW_INACTIVE_BORDER"].lower()
         assert (state / ("active-theme" + ("" if compositor == "hyprland"
                  else "-" + compositor))).read_text().strip() == theme
 
