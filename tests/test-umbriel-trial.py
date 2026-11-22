@@ -41,6 +41,18 @@ assert position_module.anchors_for("launcher", "top", -1, 1920) == ("top_left", 
 assert position_module.anchors_for("quick-settings", "bottom", -1, 1920) == ("bottom", 0, 0)
 assert position_module.anchors_for("network", "top", -1, 1920) == ("top_right", 8, 0)
 assert position_module.anchors_for("notifications", "top", 1850, 1920) == ("top_right", 70, 0)
+# Live layout changes use the exact Pending title; opening common surfaces
+# uses the native first-frame rule without executing a placement command.
+with patch.object(position_module, "require_session"), patch.object(
+        position_module, "place_title") as placed:
+    position_module.place_flyout("DP-1", "bottom", "quick-settings", -1, 1920)
+    placed.assert_called_once_with(
+        "DP-1", "Awtarchy Flyout quick-settings bottom Pending", "bottom", 0, 0)
+with patch.object(position_module, "require_session"), patch.object(
+        position_module, "place_title") as placed:
+    position_module.place_flyout("DP-1", "top", "notifications", 1850, 1920)
+    placed.assert_called_once_with(
+        "DP-1", "Awtarchy Flyout notifications Pending", "top_right", 70, 0)
 valid_pending = {**valid_vpn, "title": "Awtarchy Flyout vpn Pending"}
 assert position_module.find_window([valid_pending], "DP-1",
                                    "Awtarchy Flyout vpn Pending") == "vpn-13"
@@ -230,9 +242,10 @@ public_rules = [r for r in config["window_rule"]
                 and r.get("block_capture") is False]
 assert len(public_rules) == 1
 assert public_rules[0]["match"]["title"] == (
-    "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|"
-    "network|bluetooth|battery|vpn (center|top|bottom|left|right|"
-    "top-center|bottom-center|left-center|right-center)) Public$")
+    "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) "
+    "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
+    "|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|"
+    "left-center|right-center)) Public$")
 vpn_initial_positions = {
     "center": ("center", 0, 0),
     "top": ("top_right", 8, 0),
@@ -252,14 +265,31 @@ for placement, (anchor, x, y) in vpn_initial_positions.items():
     assert len(native) == 1, (placement, native)
     assert native[0].get("default_position") == {
         "anchor": anchor, "x": x, "y": y}, placement
+# The common bar flyouts must have a first-frame native anchor for EVERY
+# supported bar edge, not only a post-map process and 190 ms reveal wait.
+for regex, sample_role in (
+        ("launcher", "launcher"),
+        ("clipboard|quick-settings", "quick-settings"),
+        ("network|bluetooth|battery", "network")):
+    for placement in position_module.POSITIONS:
+        anchor, x, y = position_module.anchors_for(sample_role, placement, -1, 1920)
+        rule = [r for r in config["window_rule"]
+                if r.get("match", {}) == {
+                    "app_id": "^awtarchy-umbriel-quickshell$",
+                    "title": (f"^Awtarchy Flyout ({regex}) {placement} "
+                              "(Pending|Protected|Public)$")}]
+        assert len(rule) == 1, (regex, placement, rule)
+        assert rule[0]["default_position"] == {
+            "anchor": anchor, "x": x, "y": y}, (regex, placement)
 pending_rules = [r for r in config["window_rule"]
                  if r.get("match", {}).get("title", "").endswith(" Pending$")]
 assert len(pending_rules) == 1 and pending_rules[0]["opacity"] == 0.0
 assert pending_rules[0]["match"] == {
     "app_id": "^awtarchy-umbriel-quickshell$",
-    "title": ("^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|"
-              "network|bluetooth|battery|vpn (center|top|bottom|left|right|"
-              "top-center|bottom-center|left-center|right-center)) Pending$"),
+    "title": ("^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) "
+              "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
+              "|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|"
+              "left-center|right-center)) Pending$"),
 }
 assert config["animation"]["windows_move"]["duration_ms"] == 165
 assert config["general"]["focus_on_activate"] is False
@@ -562,7 +592,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'vpnFadeDelay.stop();' in vpn_window
     assert 'property bool vpnPositionReady: false' in vpn_window
     assert 'id: vpnFadeDelay' in vpn_window
-    assert 'interval: 190' in vpn_window
+    assert 'interval: 0' in vpn_window
     assert 'opacity: protectedVpnWindow.vpnPositionReady ? 1 : 0' in vpn_window
     assert 'enabled: FlyoutManager.animationsEnabled' in vpn_window
     assert 'duration: 140' in vpn_window
@@ -616,6 +646,17 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'CaptureEyeButton {' in qml, surface
         assert 'FloatingWindow {' in qml, surface
         assert f'title: "Awtarchy Flyout {role} "' in qml, surface
+        if surface == "Notifications.qml":
+            assert 'if (visible) capturePlacementDelay.restart();' in qml
+            assert 'title: "Awtarchy Flyout notifications " + ' in qml
+        else:
+            assert (f'title: "Awtarchy Flyout {role} " + placement + " " + '
+                    in qml), surface
+            assert 'Qt.callLater(() => {' in qml, surface
+            assert 'if (!visible || captureMappedOnce) return;' in qml, surface
+            assert 'captureMappedOnce = true;' in qml, surface
+            assert 'if (visible) capturePlacementDelay.restart();' not in qml, surface
+            assert 'if (!visible || !captureMappedOnce) return;' in qml, surface
         assert 'capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")' in qml, surface
         assert 'root.toggleCaptureAllowed();' in qml or 'onClicked: root.toggleCaptureAllowed()' in qml, surface
         assert 'capturePlacementProcess.exec([' in qml, surface
@@ -634,9 +675,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
             assert 'width: root.configuredPanelWidth' in qml
             assert ('height: root.settingsOpen ? root.settingsModePanelHeight'
                     ' : root.configuredPanelHeight') in qml
-            assert ('onImplicitHeightChanged: {\n'
-                    '            if (visible) {\n'
-                    '                capturePositionReady = false;') in qml
+            assert 'onImplicitHeightChanged: reanchorOnChange()' in qml
+            assert 'onWidthChanged: reanchorOnChange()' in qml
+            assert 'onHeightChanged: reanchorOnChange()' in qml
             assert 'resizeForSettingsMode()' in qml
     assert network.count('readonly property string activeMonitorName:') == 1
     clipboard = (rendered / "ClipboardMenu.qml").read_text()
