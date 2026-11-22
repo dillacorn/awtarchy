@@ -104,7 +104,7 @@ fi
 
 if [[ ${FAKE_BRIGHTNESS_NO_CACHE:-0} != 1 ]]; then
   # Mirror the production controller: the completed state is atomically moved.
-  cache_tmp="${FAKE_BRIGHTNESS_CACHE_DIR}/state_LVDS-1.tsv.tmp.$"
+  cache_tmp="${FAKE_BRIGHTNESS_CACHE_DIR}/state_LVDS-1.tsv.tmp.$$"
   printf '60\t100\t%s\n' "$(date +%s%3N)" >"$cache_tmp"
   mv -f -- "$cache_tmp" "${FAKE_BRIGHTNESS_CACHE_DIR}/state_LVDS-1.tsv"
 fi
