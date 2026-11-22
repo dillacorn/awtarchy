@@ -87,6 +87,10 @@ def expected_files(repo, home, temporary):
     if shared_foot.is_symlink() or not shared_foot.is_file():
         raise ValueError("Missing or unsafe shared Foot theme helper")
     result[home / ".config/awtarchy/scripts/foot_theme_live.py"] = shared_foot.read_bytes()
+    shared_restore = repo / "config/awtarchy/scripts/quickshell_theme_restore.sh"
+    if shared_restore.is_symlink() or not shared_restore.is_file():
+        raise ValueError("Missing or unsafe shared theme restore helper")
+    result[home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"] = shared_restore.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
@@ -519,6 +523,7 @@ def main():
                 ".config/awtarchy/scripts/default_applications.py",
                 ".config/awtarchy/scripts/screenshot_sound.sh",
                 ".config/awtarchy/scripts/foot_theme_live.py",
+                ".config/awtarchy/scripts/quickshell_theme_restore.sh",
                 ".config/sway/workspaces",
                 ".local/bin/sway",
                 ".config/sway/config",
@@ -570,7 +575,8 @@ def main():
                     directory.mkdir(mode=0o700, exist_ok=True)
                 if key in (".config/awtarchy/scripts/default_applications.py",
                            ".config/awtarchy/scripts/screenshot_sound.sh",
-                           ".config/awtarchy/scripts/foot_theme_live.py"):
+                           ".config/awtarchy/scripts/foot_theme_live.py",
+                           ".config/awtarchy/scripts/quickshell_theme_restore.sh"):
                     # Older installs may lack the shared folder. Guard every
                     # parent: a linked ~/.config/awtarchy is not permission
                     # to write into another user's customized config tree.
