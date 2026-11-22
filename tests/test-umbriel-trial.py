@@ -494,7 +494,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         scheduler = sound / "scripts/scheduler.sh"
         assert scheduler.read_bytes() == (TRIAL.parent / "sway/scheduler.sh").read_bytes()
         for script in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
-            assert (sound / script).read_bytes() == (
+            assert (sound / "scripts" / script).read_bytes() == (
                 ROOT / "config/hypr/scripts" / script).read_bytes()
         subprocess.run(["bash", "-n", str(scheduler)], check=True)
         env = {**os.environ, "XDG_STATE_HOME": str(home / ".local/state"),

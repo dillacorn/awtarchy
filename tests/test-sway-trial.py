@@ -284,7 +284,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-appstate-parity-") as tmp:
     for wm, path_to_manager, wrapper in (
         ("sway", "sway/awtarchy-trial/quickshell.sh",
          TRIAL / "application-state.sh"),
-        ("umbriel", "umbriel/awtarchy/quickshell.sh",
+        ("umbriel", "umbriel/awtarchy/scripts/quickshell.sh",
          ROOT / "compositors/umbriel/application-state.sh"),
     ):
         manager = cfg / path_to_manager
