@@ -1837,8 +1837,8 @@ def report_all_missing():
     report_missing_optional("Umbriel", sys.argv[5] == "1",
         native_state / "umbriel-managed-baseline.json", (
         ".config/umbriel/awtarchy/config/config.toml",
-        ".config/umbriel/awtarchy/session.sh",
-        ".config/umbriel/awtarchy/quickshell.sh",
+        ".config/umbriel/awtarchy/scripts/session.sh",
+        ".config/umbriel/awtarchy/scripts/quickshell.sh",
         ".config/umbriel/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-umbriel/shell.qml",
     ))
@@ -1910,13 +1910,13 @@ if sys.argv[4] == "1" and verified_profile_marker(
     ]
 if sys.argv[5] == "1" and verified_profile_marker(
         ".config/umbriel/awtarchy/config/config.toml",
-        ".config/umbriel/awtarchy/session.sh"):
+        ".config/umbriel/awtarchy/scripts/session.sh"):
     has_optional_profile = True
     required += [
         ".config/umbriel/config.toml",
         ".config/umbriel/awtarchy/config/config.toml",
-        ".config/umbriel/awtarchy/session.sh",
-        ".config/umbriel/awtarchy/quickshell.sh",
+        ".config/umbriel/awtarchy/scripts/session.sh",
+        ".config/umbriel/awtarchy/scripts/quickshell.sh",
         ".config/umbriel/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-umbriel/shell.qml",
         ".local/bin/umbriel",

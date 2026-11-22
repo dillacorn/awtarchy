@@ -53,7 +53,7 @@ def render(repo: Path, destination: Path):
                 if text.count(before) != 1:
                     raise ValueError("Source Screen Share Guard path changed")
                 text = text.replace(before,
-                    "/umbriel/awtarchy/screenshare-guard.sh")
+                    "/umbriel/awtarchy/scripts/screenshare-guard.sh")
                 description = ("Block sensitive windows from screenshots and screen sharing. "
                                "Unlocked changes last for this session; lock a row to remember it.")
                 if text.count(description) != 1:
@@ -77,7 +77,7 @@ def render(repo: Path, destination: Path):
                         if text.count(old_script) != 1 or text.count(old_command) != 2:
                             raise ValueError("Umbriel display-scale UI source changed")
                         text = text.replace(
-                            old_script, "/umbriel/awtarchy/display-settings.py", 1)
+                            old_script, "/umbriel/awtarchy/scripts/display-settings.py", 1)
                         text = text.replace(
                             old_command, '["python3", root.displayScaleScript,')
                     if source.name == "Launcher.qml":
@@ -156,7 +156,7 @@ def render(repo: Path, destination: Path):
                     text = text.replace("SwayFocusGrab", "UmbrielFocusGrab")
                     text = text.replace("SwayDragBridge", "UmbrielDragBridge")
                     text = text.replace("SwayFlyoutWindow", "UmbrielFlyoutWindow")
-                    text = text.replace("/sway/awtarchy-trial/", "/umbriel/awtarchy/")
+                    text = text.replace("/sway/awtarchy-trial/", "/umbriel/awtarchy/scripts/")
                     text = text.replace("/quickshell/awtarchy-sway/", "/quickshell/awtarchy-umbriel/")
                     text = text.replace("awtarchy-sway", "awtarchy-umbriel")
                     text = text.replace("active-theme-sway", "active-theme-umbriel")
@@ -213,8 +213,8 @@ def render(repo: Path, destination: Path):
                             "Toggle Umbriel mouse mode (Alt still required to drag/resize)",
                             "Toggle Umbriel mouse mode (Alt+drag/resize)")
                         text = text.replace(
-                            "/umbriel/awtarchy/mode-control.sh",
-                            "/umbriel/awtarchy/mode-control.py")
+                            "/umbriel/awtarchy/scripts/mode-control.sh",
+                            "/umbriel/awtarchy/scripts/mode-control.py")
                         # The state manager stages .py with 0644, so the
                         # bar must invoke it through the Python interpreter.
                         old = '[bar.mouseSubmapScript, "toggle", "mouse"]'
@@ -256,7 +256,7 @@ def render(repo: Path, destination: Path):
                         if text.count(source_helper) != 1:
                             raise ValueError("Umbriel global floating source helper changed")
                         text = text.replace(source_helper,
-                            "/umbriel/awtarchy/floating-windows.sh")
+                            "/umbriel/awtarchy/scripts/floating-windows.sh")
                         original_state = "/awtarchy-floating-windows-state"
                         if text.count(original_state) != 1:
                             raise ValueError("Umbriel global floating state path changed")
@@ -277,7 +277,7 @@ def render(repo: Path, destination: Path):
                         # must read the same shared file during an Umbriel login.
                         text = text.replace(
                             "/hypr/scripts/screenshot_sound.sh",
-                            "/umbriel/awtarchy/screenshot_sound.sh")
+                            "/umbriel/awtarchy/scripts/screenshot_sound.sh")
                     if "swaymsg " in text or "hyprctl " in text or "import Quickshell.I3" in text:
                         raise ValueError("Unported compositor-specific QML: " + source.name)
             (result / target).write_text(text, encoding="utf-8")

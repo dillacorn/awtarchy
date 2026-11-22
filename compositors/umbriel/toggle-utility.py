@@ -17,7 +17,7 @@ UTILITIES = {
     "wiremix": (("Wiremix",), ("foot", "--app-id", "Wiremix", "--title", "Wiremix",
                            "wiremix", "-p", "auto", "-f", "30"), True),
     "displays": (("wdisplays", "network.cycles.wdisplays"),
-                 ("python3", str(CONFIG / "umbriel/awtarchy/display-settings.py"), "run"), True),
+                 ("python3", str(CONFIG / "umbriel/awtarchy/scripts/display-settings.py"), "run"), True),
     "default-apps": (("awtarchy-default-apps",),
         ("foot", "--app-id", "awtarchy-default-apps", "--title",
          "awtarchy-default-apps", "python3", str(CONFIG / "awtarchy/scripts/default_applications.py"), "tui"), True),
@@ -27,7 +27,7 @@ UTILITIES = {
         "--class", "smtty-O", "--hold", "--", "smtty", "-O"), False),
     "wallpicker": (("wallpicker",),
         ("foot", "--app-id", "wallpicker", "bash",
-         str(CONFIG / "umbriel/awtarchy/awtwall.sh"), "--resume"), False),
+         str(CONFIG / "umbriel/awtarchy/scripts/awtwall.sh"), "--resume"), False),
     "awtarchy-tips-tui": (("awtarchy-tips-tui",), ("foot", "--app-id",
         "awtarchy-tips-tui", str(SCRIPTS / "awtarchy-tips-tui.sh")), False),
 }

@@ -49,7 +49,7 @@ monitor_under_cursor() {
     bar = once(bar,
         '  if [[ "${XDG_CURRENT_DESKTOP:-}" == "sway" && -n "${SWAYSOCK:-}" ]]; then',
         '  if [[ "${XDG_CURRENT_DESKTOP,,}" == "umbriel" ]]; then\n'
-        '    quickshell_manager="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/quickshell.sh"\n'
+        '    quickshell_manager="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/scripts/quickshell.sh"\n'
         '    profile="awtarchy-umbriel"\n'
         '  elif [[ "${XDG_CURRENT_DESKTOP:-}" == "sway" && -n "${SWAYSOCK:-}" ]]; then')
 
@@ -80,7 +80,7 @@ def port_quicksettings(repo: Path) -> dict[str, bytes]:
         if path.is_symlink() or not path.is_file():
             raise ValueError("Missing or unsafe shared Quick Settings adapter " + str(path))
         body = path.read_text(encoding="utf-8")
-        body = body.replace("Sway", "Umbriel").replace("sway/awtarchy-trial", "umbriel/awtarchy")
+        body = body.replace("Sway", "Umbriel").replace("sway/awtarchy-trial", "umbriel/awtarchy/scripts")
         body = body.replace("awtarchy-sway-submap", "awtarchy-umbriel-submap")
         if name == "ddc.sh":
             body = body.replace('"${SWAYSOCK:-}"', '"${WAYLAND_DISPLAY:-}"')
@@ -188,6 +188,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     config = home / ".config"
     target = config / "umbriel/awtarchy"
     target_config = target / "config"
+    target_scripts = target / "scripts"
     sources = {
         config / "umbriel/config.toml": src / "native-config.toml",
         target_config / "config.toml": src / "config.toml",
@@ -238,7 +239,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
                  "screenshare-guard.sh", "screenshare-guard.py",
                  "sensitive-capture.sh",
                  "floating-windows.sh", "floating-windows.py", "position.sh", "runtime-rules.sh", "theme-apply.sh", "theme-colors.py"):
-        sources[target / name] = src / name
+        sources[target_scripts / name] = src / name
     # Native wrapper dispatches Quickshell save/copy/reset through the one
     # shared implementation; its compositor-specific manager path is explicit.
     # Default applications are a genuinely shared helper, not Hyprland state.
@@ -284,12 +285,12 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     result[home / ".config/awtarchy/scripts/awtwall.sh"] = shared_awtwall.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
-    sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"
+    sources[target_scripts / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"
     # Sched-ext uses the same restricted Awtarchy core and authorization
     # across compositors, staged privately rather than calling Hyprland.
-    sources[target / "scheduler.sh"] = repo / "compositors/sway/scheduler.sh"
+    sources[target_scripts / "scheduler.sh"] = repo / "compositors/sway/scheduler.sh"
     for name in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
-        sources[target / name] = repo / "config/hypr/scripts" / name
+        sources[target_scripts / name] = repo / "config/hypr/scripts" / name
     # Carry Sway's tested, isolated login sound without touching installed
     # Hyprland, compositor configuration, or the shared sound preferences.
     audio = repo / "config/hypr/sounds/awtarchy-login.mp3"
@@ -342,16 +343,16 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         result[config / "quickshell/awtarchy-umbriel" / asset.name] = (
             initial_quickshell_palette if asset.name == "theme.json"
             else asset.read_bytes())
-    result[target / "quickshell.sh"] = manager.read_bytes()
+    result[target_scripts / "quickshell.sh"] = manager.read_bytes()
     # Keep native Umbriel IPC intact by forwarding every non-TTY/argument call.
     launcher = src / "tty-launch.sh"
     if launcher.is_symlink() or not launcher.is_file():
         raise ValueError("Missing safe Umbriel TTY launcher")
     result[home / ".local/bin/umbriel"] = launcher.read_bytes()
     for name, content in port_brightness(repo).items():
-        result[target / name] = content
+        result[target_scripts / name] = content
     for name, content in port_quicksettings(repo).items():
-        result[target / name] = content
+        result[target_scripts / name] = content
     return result
 
 
@@ -359,6 +360,7 @@ def safe_directories(home: Path):
     for relative in (".config", ".config/awtarchy", ".config/awtarchy/scripts",
                      ".config/umbriel",
                      ".config/umbriel/awtarchy", ".config/umbriel/awtarchy/config",
+                     ".config/umbriel/awtarchy/scripts",
                      ".config/umbriel/awtarchy/assets",
                      ".config/quickshell", ".config/quickshell/awtarchy-umbriel",
                      ".local", ".local/bin", ".local/state", ".local/state/awtarchy"):
@@ -491,6 +493,23 @@ def reconcile(repo: Path, home: Path, mode: str):
             extra_display = (modern, data)
         elif baseline.get(str(former.relative_to(home))) != digest(data):
             personalized[modern] = data
+
+    # Migrate only verified user-modified legacy script copies. New installs
+    # place their compositor-specific adapters under scripts/. Older root
+    # files remain untouched for independently customized native configs.
+    for modern in desired:
+        if not modern.is_relative_to(target_root / "scripts"):
+            continue
+        previous = target_root / modern.name
+        if (previous.is_symlink() or previous.exists() and
+                (not previous.is_file()
+                 or previous.stat().st_uid != os.geteuid())):
+            raise ValueError("Unsafe legacy Umbriel script: " + str(previous))
+        if modern.exists() or not previous.is_file():
+            continue
+        old_data = previous.read_bytes()
+        if baseline.get(str(previous.relative_to(home))) != digest(old_data):
+            personalized[modern] = old_data
 
     updated = dict(baseline)
     new_files = changes = preserved = 0

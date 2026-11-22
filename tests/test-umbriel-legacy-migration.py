@@ -44,23 +44,23 @@ with tempfile.TemporaryDirectory(prefix="umbriel-release-migration-") as temp:
         old_state.write_text(json.dumps({"version": 1, "hashes": legacy_hashes}))
         new_state.unlink()
         # Customized legacy script must be copied but not added to a managed baseline.
-        edited = old_dir / "awtwall.sh"
+        edited = old_dir / "scripts/awtwall.sh"
         edited.write_bytes(edited.read_bytes() + b"\n# PERSONAL EDIT\n")
         sync.reconcile(ROOT, home, "preview")
         assert not new_dir.exists() and not new_state.exists()
         sync.reconcile(ROOT, home, "apply")
         assert native.read_bytes() == (ROOT / "compositors/umbriel/native-config.toml").read_bytes()
-        assert (new_dir / "awtwall.sh").read_bytes().endswith(b"# PERSONAL EDIT\n")
+        assert (new_dir / "scripts/awtwall.sh").read_bytes().endswith(b"# PERSONAL EDIT\n")
         assert edited.read_bytes().endswith(b"# PERSONAL EDIT\n")
         assert old_dir.is_dir() and old_state.is_file()
         baseline = json.loads(new_state.read_text())["hashes"]
-        assert ".config/umbriel/awtarchy/awtwall.sh" not in baseline
+        assert ".config/umbriel/awtarchy/scripts/awtwall.sh" not in baseline
         tty = home / ".local/bin/umbriel"
         assert tty.read_bytes() == (ROOT / "compositors/umbriel/tty-launch.sh").read_bytes()
         assert tty.stat().st_mode & stat.S_IXUSR
         # Repeat after adoption; stale old personalization cannot override active files.
         sync.reconcile(ROOT, home, "apply")
-        assert (new_dir / "awtwall.sh").read_bytes().endswith(b"# PERSONAL EDIT\n")
+        assert (new_dir / "scripts/awtwall.sh").read_bytes().endswith(b"# PERSONAL EDIT\n")
 
 # Reconcile a pre-#354 flat Umbriel install into config/ without dropping
 # monitor state, edited capture rules, themes, or personal display overrides.
@@ -85,6 +85,21 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
             hashes.pop(str(recent.relative_to(home)), None)
             recent.unlink()
         structured.rmdir()
+        scripts_dir = config_root / "scripts"
+        old_scripts = {}
+        for recent in scripts_dir.iterdir():
+            if not recent.is_file():
+                raise AssertionError("Unexpected staged legacy script type")
+            former = config_root / recent.name
+            original = recent.read_bytes()
+            former.write_bytes(original)
+            old_scripts[recent.name] = original
+            hashes[str(former.relative_to(home))] = hashlib.sha256(original).hexdigest()
+            hashes.pop(str(recent.relative_to(home)), None)
+            recent.unlink()
+        scripts_dir.rmdir()
+        script_edit = config_root / "awtwall.sh"
+        script_edit.write_bytes(script_edit.read_bytes() + b"\n# personalized awtwall\n")
         native.write_bytes(native.read_bytes().replace(
             b"awtarchy/config/", b"awtarchy/"))
         hashes[str(native.relative_to(home))] = hashlib.sha256(native.read_bytes()).hexdigest()
@@ -104,6 +119,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
 
         sync.reconcile(ROOT, home, "preview")
         assert not structured.exists(), "Preview changed user filesystem"
+        assert not scripts_dir.exists(), "Preview changed user scripts"
         sync.reconcile(ROOT, home, "apply")
         assert native.read_bytes() == (ROOT / "compositors/umbriel/native-config.toml").read_bytes()
         assert (structured / "config.toml").read_bytes() == original_files["config.toml"]
@@ -113,6 +129,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
         for name in names:
             assert (config_root / name).read_bytes() == original_files[name]
         assert old_settings.read_bytes() == original_settings
+        assert (scripts_dir / "awtwall.sh").read_bytes().endswith(
+            b"# personalized awtwall\n")
+        for name, old_bytes in old_scripts.items():
+            assert (config_root / name).read_bytes() == (
+                old_bytes + (b"\n# personalized awtwall\n"
+                             if name == "awtwall.sh" else b""))
         # A second run uses the organized profile and retains personalized data.
         sync.reconcile(ROOT, home, "apply")
         assert (structured / "config.toml").read_bytes() == original_files["config.toml"]

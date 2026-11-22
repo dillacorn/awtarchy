@@ -41,13 +41,13 @@ assert mod.UTILITIES["btop"][2] is True
 assert mod.UTILITIES["wiremix"][2] is True
 assert mod.UTILITIES["displays"] == (
     ("wdisplays", "network.cycles.wdisplays"),
-    ("python3", str(mod.CONFIG / "umbriel/awtarchy/display-settings.py"), "run"), True)
+    ("python3", str(mod.CONFIG / "umbriel/awtarchy/scripts/display-settings.py"), "run"), True)
 assert mod.classify(tiled, focused, ("btop",), True) == ((), False)
 assert mod.matches_identity(window("wd", identity="network.cycles.wdisplays"),
                             {"wdisplays", "network.cycles.wdisplays"})
 wallpicker = mod.UTILITIES["wallpicker"][1]
 assert wallpicker[:4] == ("foot", "--app-id", "wallpicker", "bash")
-assert wallpicker[-2:] == (str(mod.CONFIG / "umbriel/awtarchy/awtwall.sh"), "--resume")
+assert wallpicker[-2:] == (str(mod.CONFIG / "umbriel/awtarchy/scripts/awtwall.sh"), "--resume")
 
 with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel",
                               "WAYLAND_DISPLAY": "wayland-1"}):

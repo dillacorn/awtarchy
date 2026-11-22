@@ -99,7 +99,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-theme-test-") as temporary:
     assert 'activeSurface = surface;' in owner
     picker = (rendered_dir / "ThemePicker.qml").read_text()
     assert "onCloseRequested(exceptSurface)" in picker
-    assert "/umbriel/awtarchy/theme-apply.sh" in picker
+    assert "/umbriel/awtarchy/scripts/theme-apply.sh" in picker
     assert "active-theme-umbriel" in picker
     assert "/sway/awtarchy-trial/" not in picker
     assert "/hypr/scripts/quickshell_theme_apply.sh" not in picker

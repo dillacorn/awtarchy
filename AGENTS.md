@@ -201,7 +201,9 @@ upgrade paths, and test optional-compositor-only installations.
 - Existing installed `awtarchy-trial` state directories remain supported
   until an explicit preservation-first migration is implemented and verified.
 - Native Umbriel TOML fragments now reside in
-  `~/.config/umbriel/awtarchy/config/`. The sync tool reads prior
+  `~/.config/umbriel/awtarchy/config/`. Native session adapters are under
+  `~/.config/umbriel/awtarchy/scripts/`; old flat scripts stay
+  on disk during upgrades for personalized config compatibility. The sync tool reads prior
   `awtarchy/*.toml` files, preserves modified content, migrates the optional
   user-authored display editor include, and retains original paths.
   Old files must never be removed automatically.

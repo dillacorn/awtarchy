@@ -163,17 +163,17 @@ resize_actions = {
 for mod in ("Alt", "Super"):
     for key, direction in resize_actions.items():
         assert keybinds[f"{mod}+Ctrl+{key}"] == (
-            "spawn python3 ~/.config/umbriel/awtarchy/resize.py " + direction)
+            "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py " + direction)
     for direction in ("Left", "Right", "Up", "Down"):
         assert keybinds[mod + "+Ctrl+Shift+" + direction] == (
             "workspace-move-to-output-" + direction.lower())
 for key, direction in resize_actions.items():
     assert keybinds[f"submap[noalt],Super+Ctrl+{key}"] == (
-        "spawn python3 ~/.config/umbriel/awtarchy/resize.py " + direction)
+        "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py " + direction)
 for key, direction in {"Y": "left", "O": "right",
                        "U": "up", "I": "down"}.items():
     assert keybinds[f"Alt+{key}"] == (
-        "spawn python3 ~/.config/umbriel/awtarchy/resize.py " + direction)
+        "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py " + direction)
 assert not any(action.startswith(("window-modify-width-", "window-modify-height-",
                                   "window-modify-primary-", "window-modify-secondary-"))
                for action in keybinds.values())
@@ -189,7 +189,7 @@ for mode in ("noalt", "mouse", "vm"):
 assert 'boolean:transient:true' in (TRIAL / "mode-control.py").read_text()
 assert "submap: ON" in (TRIAL / "mode-control.py").read_text()
 assert config["general"]["autostart"] == [
-    "bash ~/.config/umbriel/awtarchy/session.sh"]
+    "bash ~/.config/umbriel/awtarchy/scripts/session.sh"]
 assert "tearing" not in (TRIAL / "config.toml").read_text().split(
     "[general]", 1)[1].split("[layout]", 1)[0]
 assert "umbriel-git" in (TRIAL / "manage.sh").read_text()
@@ -340,7 +340,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'readonly property bool vpnLayerCaptureSupported: false' in network
     assert 'if (!vpnLayerCaptureSupported) {' in network
     assert 'visible: root.vpnOpen && root.vpnLayerCaptureSupported' in network
-    assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/sensitive-capture.sh"' in network
+    assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/scripts/sensitive-capture.sh"' in network
     assert 'vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"])' in network
     assert 'root.vpnPrivacyError = "Cannot verify screenshot or screen-share protection' in network
     assert 'visible: root.vpnPrivacyError.length > 0 && !root.settingsOpen' in network
@@ -393,15 +393,15 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'visible: root.quickSettingsSectionVisible("submap")' in quick
     bridge = (rendered / "UmbrielBridge.qml").read_text()
     assert "workspace-events.py" in bridge and "SplitParser" in bridge
-    assert "/umbriel/awtarchy/workspace-events.py" in bridge
-    assert "/umbriel/awtarchy/toggle-utility.py" in bridge
+    assert "/umbriel/awtarchy/scripts/workspace-events.py" in bridge
+    assert "/umbriel/awtarchy/scripts/toggle-utility.py" in bridge
     assert "/umbriel/awtarchy-trial/" not in bridge
     assert "interval: 700" not in bridge
     guard = (rendered / "ScreenShareGuardCard.qml").read_text()
-    assert "/umbriel/awtarchy/screenshare-guard.sh" in guard
+    assert "/umbriel/awtarchy/scripts/screenshare-guard.sh" in guard
     assert "Quickshell flyouts are not protected in Umbriel." in guard
     floating = (rendered / "FloatingWindowsState.qml").read_text()
-    assert "/umbriel/awtarchy/floating-windows.sh" in floating
+    assert "/umbriel/awtarchy/scripts/floating-windows.sh" in floating
     assert "awtarchy-umbriel-floating-windows-state" in floating
     assert "awtarchy-umbriel" in (rendered / "shell.qml").read_text()
     bar_labels = (rendered / "Bar.qml").read_text()
@@ -438,7 +438,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         installed_env = tomllib.loads(installed_config.read_text())["environment"]
         assert installed_env["QT_QPA_PLATFORMTHEME"] == "qt5ct:qt6ct"
         assert installed_env["QT6CT_PLATFORM_PLUGIN"] == "qt6ct"
-        gate_target = home / ".config/umbriel/awtarchy/sensitive-capture.sh"
+        gate_target = home / ".config/umbriel/awtarchy/scripts/sensitive-capture.sh"
         assert gate_target.read_bytes() == vpn_gate.read_bytes()
         assert os.access(gate_target, os.X_OK), "Umbriel VPN privacy gate is not executable"
         restore_shared = home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"
@@ -464,34 +464,34 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         sync.reconcile(ROOT, home, "apply")
         assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
         assert "keybinds" not in tomllib.loads(display.read_text())
-        assert (home / ".config/umbriel/awtarchy/diagnose-session.sh").read_bytes() == (
+        assert (home / ".config/umbriel/awtarchy/scripts/diagnose-session.sh").read_bytes() == (
             TRIAL / "diagnose-session.sh").read_bytes()
-        awtwall_launcher = home / ".config/umbriel/awtarchy/awtwall.sh"
+        awtwall_launcher = home / ".config/umbriel/awtarchy/scripts/awtwall.sh"
         assert awtwall_launcher.is_file()
         shared_awtwall = home / ".config/awtarchy/scripts/awtwall.sh"
         assert shared_awtwall.read_bytes() == (ROOT / "config/awtarchy/scripts/awtwall.sh").read_bytes()
         assert "awtarchy/scripts/awtwall.sh" in awtwall_launcher.read_text()
         assert "/usr/bin/awtwall" in shared_awtwall.read_text()
         assert 'bash "$awtwall_launcher" --restore' in (
-            home / ".config/umbriel/awtarchy/session.sh").read_text()
+            home / ".config/umbriel/awtarchy/scripts/session.sh").read_text()
         assert (home / ".config/quickshell/awtarchy-umbriel/shell.qml").exists()
         sound = home / ".config/umbriel/awtarchy"
-        assert (sound / "screenshot_sound.sh").read_bytes() == (
+        assert (sound / "scripts/screenshot_sound.sh").read_bytes() == (
             ROOT / "config/hypr/scripts/screenshot_sound.sh").read_bytes()
         assert (sound / "assets/awtarchy-login.mp3").read_bytes() == (
             ROOT / "config/hypr/sounds/awtarchy-login.mp3").read_bytes()
-        login_script = (sound / "login-sound.sh").read_text()
+        login_script = (sound / "scripts/login-sound.sh").read_text()
         shared_login = home / ".config/awtarchy/scripts/login_sound.sh"
         assert shared_login.read_bytes() == (ROOT / "config/awtarchy/scripts/login_sound.sh").read_bytes()
         assert 'bash "$helper" umbriel' in login_script
         assert 'awtarchy-$mode-login-sound.lock' in shared_login.read_text()
         assert "is-enabled login" in shared_login.read_text()
         assert "pw-play" in shared_login.read_text()
-        assert 'bash "$trial/login-sound.sh"' in (sound / "session.sh").read_text()
+        assert 'bash "$trial/login-sound.sh"' in (sound / "scripts/session.sh").read_text()
         assert 'dirname -- "${BASH_SOURCE[0]}"' in (TRIAL / "capture.sh").read_text()
         assert '$HOME/.config/hypr/scripts/screenshot_sound.sh' not in (TRIAL / "capture.sh").read_text()
-        subprocess.run(["bash", "-n", str(sound / "login-sound.sh")], check=True)
-        scheduler = sound / "scheduler.sh"
+        subprocess.run(["bash", "-n", str(sound / "scripts/login-sound.sh")], check=True)
+        scheduler = sound / "scripts/scheduler.sh"
         assert scheduler.read_bytes() == (TRIAL.parent / "sway/scheduler.sh").read_bytes()
         for script in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
             assert (sound / script).read_bytes() == (
@@ -510,13 +510,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
                                   "bar-position", "DP-1", "top"],
                                   env=env, capture_output=True, text=True, timeout=10)
         assert rejected.returncode != 0
-        steam_helper = home / ".config/umbriel/awtarchy/steam-layout.sh"
+        steam_helper = home / ".config/umbriel/awtarchy/scripts/steam-layout.sh"
         assert steam_helper.read_bytes() == (TRIAL / "steam-layout.sh").read_bytes()
         assert os.access(steam_helper, os.X_OK)
-        helper = home / ".config/umbriel/awtarchy/application-state.sh"
+        helper = home / ".config/umbriel/awtarchy/scripts/application-state.sh"
         assert helper.is_file()
         assert "/awtarchy/scripts/quickshell_application_state.sh" in helper.read_text()
-        assert "/umbriel/awtarchy/quickshell.sh" in helper.read_text()
+        assert "/umbriel/awtarchy/scripts/quickshell.sh" in helper.read_text()
         shared_state = home / ".config/awtarchy/scripts/quickshell_application_state.sh"
         source_state = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
         assert shared_state.read_bytes() == source_state.read_bytes()
@@ -525,11 +525,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert shared_idle.read_bytes() == (
             ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes()
         assert os.access(shared_idle, os.X_OK)
-        settings = home / ".config/umbriel/awtarchy/quicksettings.py"
+        settings = home / ".config/umbriel/awtarchy/scripts/quicksettings.py"
         assert "mode-control.py" in settings.read_text()
         assert "toggle-utility.py" in settings.read_text()
         assert ".casefold() != \"umbriel\"" in settings.read_text()
-        wrapper = home / ".config/umbriel/awtarchy/quicksettings.sh"
+        wrapper = home / ".config/umbriel/awtarchy/scripts/quicksettings.sh"
         assert '== umbriel' in wrapper.read_text()
         assert "${XDG_CURRENT_DESKTOP,,}" in wrapper.read_text()
         personal = home / ".config/quickshell/awtarchy-umbriel/Bar.qml"
@@ -538,7 +538,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         # baseline was saved. An explicit re-stage must adopt only exact
         # managed contents, restore missing files, and preserve the custom bar.
         initial_baseline = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
-        restored_manager = home / ".config/umbriel/awtarchy/quickshell.sh"
+        restored_manager = home / ".config/umbriel/awtarchy/scripts/quickshell.sh"
         expected_manager = restored_manager.read_bytes()
         initial_baseline.unlink()
         restored_manager.unlink()
@@ -548,7 +548,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert restored_manager.read_bytes() == expected_manager
         assert initial_baseline.is_file()
         adopted = json.loads(initial_baseline.read_text())["hashes"]
-        assert ".config/umbriel/awtarchy/quickshell.sh" in adopted
+        assert ".config/umbriel/awtarchy/scripts/quickshell.sh" in adopted
         assert ".config/quickshell/awtarchy-umbriel/Bar.qml" not in adopted
         assert personal.read_text() == "personal Umbriel bar; do not overwrite"
         native = home / ".config/umbriel/config.toml"
@@ -571,7 +571,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         # Simulate an updated immutable release: preview must be read-only,
         # apply must back up the exact old managed file, and a customized
         # Quickshell component must remain untouched.
-        session = home / ".config/umbriel/awtarchy/session.sh"
+        session = home / ".config/umbriel/awtarchy/scripts/session.sh"
         original_session = session.read_bytes()
         desired_original = sync.desired_files
 

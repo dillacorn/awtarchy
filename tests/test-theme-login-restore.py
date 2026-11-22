@@ -18,7 +18,7 @@ SCRIPTS = {
     "sway": (ROOT / "compositors/sway/theme-apply.sh",
              "sway/awtarchy-trial/theme-apply.sh", "awtarchy-sway"),
     "umbriel": (ROOT / "compositors/umbriel/theme-apply.sh",
-                "umbriel/awtarchy/theme-apply.sh", "awtarchy-umbriel"),
+                "umbriel/awtarchy/scripts/theme-apply.sh", "awtarchy-umbriel"),
 }
 for script in [RESTORE, LEGACY_RESTORE, *(item[0] for item in SCRIPTS.values()),
                ROOT / "compositors/sway/session.sh",
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
     shutil.copy2(ROOT / "compositors/umbriel/theme-colors.py",
-                 cfg / "umbriel/awtarchy/theme-colors.py")
+                 cfg / "umbriel/awtarchy/scripts/theme-colors.py")
     sway_border = cfg / "sway/awtarchy-trial/theme-colors.sh"
     sway_border.write_text('#!/usr/bin/env bash\nprintf "sway:%s\\n" "$*" >>"$THEME_TEST_LOG"\n')
     (cfg / "foot/foot.ini").write_bytes(

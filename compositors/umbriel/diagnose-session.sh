@@ -61,7 +61,7 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 printf '\n=== UMBRIEL MANAGED SESSION ===\n'
-managed="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy"
+managed="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/scripts"
 for script in session.sh quickshell.sh mode-control.py workspace-events.py; do
     path="$managed/$script"
     if [[ -f "$path" && ! -L "$path" ]]; then

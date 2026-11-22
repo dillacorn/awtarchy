@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
     renderer.render(ROOT, output)
     qml = (output / "DisplayScaleSettings.qml").read_text(encoding="utf-8")
     assert qml.count('["python3", root.displayScaleScript,') == 2
-    assert "/umbriel/awtarchy/display-settings.py" in qml
+    assert "/umbriel/awtarchy/scripts/display-settings.py" in qml
     assert "/hypr/scripts/quickshell_display_scale.sh" not in qml
     assert '["bash", root.displayScaleScript,' not in qml
 

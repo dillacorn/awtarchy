@@ -22,7 +22,7 @@ for path in ("lock.sh", "lock-manager.sh", "lock-capture.sh"):
 with tempfile.TemporaryDirectory(prefix="awtarchy-umbriel-lock-test-") as directory:
     work = Path(directory)
     config = work / "config"
-    manager = config / "umbriel/awtarchy/lock-manager.sh"
+    manager = config / "umbriel/awtarchy/scripts/lock-manager.sh"
     manager.parent.mkdir(parents=True)
     log = work / "actions.txt"
     manager.write_text(
@@ -70,12 +70,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-umbriel-power-render-") as dir
                    check=True, timeout=75)
     menu = (destination / "PowerMenu.qml").read_text()
     actions = {
-        "l": "/umbriel/awtarchy/lock.sh lock-prepared",
-        "h": "/umbriel/awtarchy/lock.sh hibernate",
+        "l": "/umbriel/awtarchy/scripts/lock.sh lock-prepared",
+        "h": "/umbriel/awtarchy/scripts/lock.sh hibernate",
         "r": "systemctl reboot",
         "s": "systemctl poweroff",
         "o": "umbriel msg session-quit skip-confirmation",
-        "z": "/umbriel/awtarchy/lock.sh suspend"
+        "z": "/umbriel/awtarchy/scripts/lock.sh suspend"
     }
     for key, cmd in actions.items():
         assert f'key: "{key}"' in menu, key
