@@ -764,7 +764,6 @@ default_workspace = "4"
 
 [[window_rule]]
 # Include the XWayland YouTube Music desktop app and browser music webapps.
-[[window_rule]]
 match.app_id = "^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"
 default_workspace = "5"
 
