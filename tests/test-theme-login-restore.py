@@ -97,42 +97,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         background = re.search(r'^QS_BACKGROUND="(#[0-9a-fA-F]{6})"$',
                                theme_source, re.MULTILINE).group(1)
         assert ui["background"].lower() == background.lower(), (compositor, ui)
-        theme_values = dict(re.findall(r'(?m)^([A-Z_]+)="([^"]+)"
-                 else "-" + compositor))).read_text().strip() == theme
-
-    for compositor in ("hyprland", "sway", "umbriel", "hyprland"):
-        restore(compositor)
-        assert_palette(compositor)
-        assert "hyprctl:" not in log.read_text(), "Login restore reloaded Hyprland"
-        assert "systemctl:" not in log.read_text(), "Login restore restarted PolicyKit"
-    assert "sway:pink" in log.read_text()
-    assert (cfg / "umbriel/awtarchy/theme.toml").is_file()
-    assert (state / "active-theme-sway").read_text() == "pink\n"
-    assert (state / "active-theme-umbriel").read_text() == "catppuccin-frappé\n"
-
-    # An optional compositor with no selection inherits Hyprland only once.
-    (state / "active-theme-sway").unlink()
-    restore("sway")
-    themes["sway"] = "gruvbox"
-    assert_palette("sway")
-
-    # Do not silently replace a broken local preference with another theme.
-    before = (cfg / "foot/foot.ini").read_bytes()
-    (state / "active-theme-umbriel").write_text("../unsafe\n")
-    restore("umbriel", False)
-    assert (cfg / "foot/foot.ini").read_bytes() == before
-    (state / "active-theme-umbriel").unlink()
-    (state / "active-theme-umbriel").symlink_to(state / "active-theme")
-    restore("umbriel", False)
-    assert (cfg / "foot/foot.ini").read_bytes() == before
-    (state / "active-theme-umbriel").unlink()
-    (state / "active-theme").unlink()
-    (state / "active-theme-sway").unlink()
-    restore("umbriel")
-    assert (cfg / "foot/foot.ini").read_bytes() == before
-
-print("PASS: compositor-specific login palette restore and Foot/Micro isolation")
-, theme_source))
+        theme_values = dict(re.findall(r'(?m)^([A-Z_]+)="([^"]+)"$', theme_source))
         for key, source in (("background", "QS_BACKGROUND"), ("foreground", "QS_FOREGROUND"),
                             ("hover", "QS_HOVER"), ("focus", "QS_FOCUS"),
                             ("active", "QS_ACTIVE"), ("urgent", "QS_URGENT"),
