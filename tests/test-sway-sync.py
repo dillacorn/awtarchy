@@ -101,6 +101,64 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert tty.stat().st_mode & 0o111, "New Sway TTY command must be executable"
     updated = json.loads(manifest.read_text())
     assert updated[str(tty.relative_to(home))] == digest(desired[tty])
+    # Repair missing files only when the baseline proves they were installed
+    # as Sway-managed assets. Regression: missing wallpaper and sched-ext
+    # helpers used to stay broken after an otherwise successful update.
+    recovery = tuple(sorted(sway_sync.MISSING_STOCK_RECOVERY_KEYS))
+    for key in recovery:
+        path = home / key
+        assert path.exists() and key in updated, key
+        path.unlink()
+    review = run("review")
+    for key in recovery:
+        assert "WOULD RESTAGE: " + key in review, (key, review)
+        assert not (home / key).exists(), "Review must be read-only"
+    report = run("apply")
+    for key in recovery:
+        assert "RESTAGE: " + key in report, (key, report)
+        path = home / key
+        assert path.read_bytes() == desired[path]
+        assert json.loads(manifest.read_text())[key] == digest(desired[path])
+    # A deliberately customized helper remains personal and must not be
+    # replaced even when the old baseline still identifies its path.
+    personalized = home / recovery[0]
+    personalized.write_bytes(b"#!/usr/bin/env bash\necho personal\n")
+    assert "PRESERVE modified file" in run("apply")
+    assert personalized.read_bytes() == b"#!/usr/bin/env bash\necho personal\n"
+    # An older installed baseline may not yet know these four helpers. The
+    # Sway-private path and current setup manifest prove their managed role,
+    # so a missing required file is safely staged and becomes tracked.
+    untracked_key = recovery[1]
+    untracked = home / untracked_key
+    untracked.unlink()
+    untracked_baseline = json.loads(manifest.read_text())
+    untracked_baseline.pop(untracked_key)
+    manifest.write_text(json.dumps(untracked_baseline, indent=2) + "\n")
+    review = run("review")
+    assert "WOULD RESTAGE: " + untracked_key in review
+    assert not untracked.exists()
+    assert "RESTAGE: " + untracked_key in run("apply")
+    assert untracked.read_bytes() == desired[untracked]
+    assert json.loads(manifest.read_text())[untracked_key] == digest(desired[untracked])
+    # Unknown missing files must still NOT be staged blindly. The explicit
+    # recovery allowlist must not become a general session reset.
+    unrelated = home / ".config/sway/awtarchy-trial/quicksettings.py"
+    unrelated_key = str(unrelated.relative_to(home))
+    assert unrelated in desired and unrelated.exists()
+    unrelated.unlink()
+    unrelated_baseline = json.loads(manifest.read_text())
+    unrelated_baseline.pop(unrelated_key)
+    manifest.write_text(json.dumps(unrelated_baseline, indent=2) + "\n")
+    assert "MISSING (manual re-stage required): " + unrelated_key in run("review")
+    run("apply")
+    assert not unrelated.exists()
+    unrelated.write_bytes(desired[unrelated])
+    restored_baseline = json.loads(manifest.read_text())
+    restored_baseline[unrelated_key] = digest(desired[unrelated])
+    manifest.write_text(json.dumps(restored_baseline, indent=2) + "\n")
+    # Isolate the remainder of the existing baseline-recording tests from
+    # the deliberately personalized helper used in this regression.
+    personalized.write_bytes(desired[personalized])
     # Native Sway entrypoint customizations are always preserved.
     native.write_text("# personal Sway config\\nset $mod Mod4\\n")
     assert "PRESERVE modified file: .config/sway/config" in run("review")
