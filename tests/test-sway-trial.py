@@ -287,6 +287,18 @@ for path, fragments in (
     data = path.read_text(encoding="utf-8")
     for fragment in fragments:
         assert fragment in data, (str(path), fragment)
+# Fuzzel was retired in favor of Quickshell. Neither compositor
+# install action may pull it back in, regardless of legacy ownership lists.
+install_package_blocks = re.findall(
+    r'(?ms)^  for pkg in (.+?)\n    add_pkg "\$pkg"',
+    MANAGER,
+)
+assert len(install_package_blocks) == 2, install_package_blocks
+for block in install_package_blocks:
+    packages = block.replace("\\\n", " ").split()
+    assert "quickshell" in packages and "foot" in packages, packages
+    assert "fuzzel" not in packages, packages
+
 for phrase in ("pacman -R --print", "pacman -R --noconfirm",
                "managed-packages", "update-sway", "install-hyprland",
                "remove-hyprland"):

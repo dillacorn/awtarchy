@@ -165,7 +165,7 @@ drop_pkg() {
 }
 if [[ "$operation" == install-sway ]]; then
   for pkg in sway swaybg swayidle nwg-displays xdg-desktop-portal-wlr \
-      quickshell qt6-multimedia qt6-multimedia-ffmpeg foot fuzzel \
+      quickshell qt6-multimedia qt6-multimedia-ffmpeg foot \
       grim slurp satty wl-clipboard cliphist xdg-desktop-portal-gtk \
       libnotify jq python pipewire lxqt-policykit playerctl; do
     add_pkg "$pkg"
@@ -239,7 +239,7 @@ elif [[ "$operation" == install-hyprland ]]; then
   # Awtarchy scripts, shaders, configuration and shared shell files.
   python3 "$repo/compositors/sway/stage-hyprland.py" --preview --repo "$repo"
   for pkg in hyprland hyprland-qt-support hyprpaper hypridle hyprpicker hyprsunset \
-      xdg-desktop-portal-hyprland quickshell foot fuzzel mako grim slurp \
+      xdg-desktop-portal-hyprland quickshell foot mako grim slurp \
       wl-clipboard cliphist jq python pipewire playerctl; do
     add_pkg "$pkg"
   done
@@ -281,7 +281,7 @@ else
       [[ "$pkg" == "$target" ]] && continue
       # Keep explicitly shared runtime dependencies, even when tracked.
       case "$pkg" in
-        quickshell|foot|fuzzel|mako|grim|slurp|wl-clipboard|cliphist|xdg-desktop-portal-gtk|jq|python|pipewire|playerctl)
+        quickshell|foot|mako|grim|slurp|wl-clipboard|cliphist|xdg-desktop-portal-gtk|jq|python|pipewire|playerctl)
           printf 'Preserving shared dependency: %s\n' "$pkg"
           continue ;;
       esac

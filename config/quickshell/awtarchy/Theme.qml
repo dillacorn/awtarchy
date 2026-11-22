@@ -52,7 +52,7 @@ Singleton {
     readonly property color subtleActive: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.10)
     readonly property color strongHover: Qt.rgba(115 / 255, 121 / 255, 148 / 255, 0.25)
 
-    // Fuzzel and Mako use the configured background without transparency.
+    // Use the configured background for solid popup surfaces.
     readonly property color popupBackground: background
 
     // Match the existing wlogout button CSS exactly.
