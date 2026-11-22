@@ -12,6 +12,56 @@ ShellRoot {
     id: root
 
     property bool unlockRequested: false
+
+    // The compositor decides keyboard focus for secure lock surfaces. Only
+    // route non-sensitive visual feedback to the pre-lock focused output.
+    // With no trustworthy focus information, retain the original per-surface
+    // behavior; all outputs remain covered by WlSessionLock.
+    readonly property string preferredLockMonitor: {
+        const name = String(Quickshell.env("AWTARCHY_LOCK_PREFERRED_MONITOR") || "");
+        return /^[A-Za-z0-9._-]{1,128}$/.test(name) ? name : "";
+    }
+    readonly property bool routePasswordFeedback: preferredLockMonitor.length > 0
+    property string clickedFeedbackMonitor: ""
+    readonly property string passwordFeedbackMonitor: {
+        if (!routePasswordFeedback)
+            return "";
+        const names = Quickshell.screens.map(screen => String(screen.name || ""));
+        if (clickedFeedbackMonitor.length > 0
+                && names.indexOf(clickedFeedbackMonitor) >= 0)
+            return clickedFeedbackMonitor;
+        if (names.indexOf(preferredLockMonitor) >= 0)
+            return preferredLockMonitor;
+        return names.length > 0 ? names[0] : "";
+    }
+    property int sharedPasswordMaskCount: 0
+    property int sharedSubmittedMaskCount: 0
+    property int sharedTypingEpoch: 0
+
+    function recordPasswordLength(length, growing) {
+        if (!routePasswordFeedback)
+            return;
+        sharedPasswordMaskCount = Math.max(0, Math.min(10, Math.floor(Number(length) || 0)));
+        if (growing)
+            sharedTypingEpoch += 1;
+    }
+
+    function recordPasswordSubmission(length) {
+        if (!routePasswordFeedback)
+            return;
+        sharedSubmittedMaskCount = Math.max(1, Math.min(10, Math.floor(Number(length) || 0)));
+    }
+
+    function selectPasswordFeedbackMonitor(name, currentLength) {
+        if (!routePasswordFeedback)
+            return;
+        const candidate = String(name || "");
+        if (!/^[A-Za-z0-9._-]{1,128}$/.test(candidate))
+            return;
+        clickedFeedbackMonitor = candidate;
+        recordPasswordLength(currentLength, false);
+    }
+
     property var lockMonitorProfiles: ({})
     property var lockLastEditedProfile: LockscreenPresentationState.sharedProfile(({}))
     readonly property int captureCleanupTransitionDuration: {
@@ -590,6 +640,14 @@ ShellRoot {
                 auth: lockAuth
                 theme: lockTheme
                 unlocking: root.unlockRequested
+                routeFeedback: root.routePasswordFeedback
+                feedbackMonitor: root.passwordFeedbackMonitor
+                sharedMaskCount: root.sharedPasswordMaskCount
+                sharedSubmittedMaskCount: root.sharedSubmittedMaskCount
+                sharedTypingEpoch: root.sharedTypingEpoch
+                onPasswordEdited: (length, growing) => root.recordPasswordLength(length, growing)
+                onPasswordSubmitted: length => root.recordPasswordSubmission(length)
+                onFeedbackMonitorSelected: (name, length) => root.selectPasswordFeedbackMonitor(name, length)
                 monitorProfiles: root.lockMonitorProfiles
                 lastEditedProfile: root.lockLastEditedProfile
                 randomFormationMode: root.randomFormationMode
