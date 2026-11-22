@@ -248,13 +248,20 @@ for placement, (anchor, x, y) in vpn_initial_positions.items():
     native = [r for r in config["window_rule"]
               if r.get("match", {}) == {
                   "app_id": "^awtarchy-umbriel-quickshell$",
-                  "title": f"^Awtarchy Flyout vpn {placement} (Protected|Public)$"}]
+                  "title": f"^Awtarchy Flyout vpn {placement} (Pending|Protected|Public)$"}]
     assert len(native) == 1, (placement, native)
     assert native[0].get("default_position") == {
         "anchor": anchor, "x": x, "y": y}, placement
 pending_rules = [r for r in config["window_rule"]
                  if r.get("match", {}).get("title", "").endswith(" Pending$")]
 assert len(pending_rules) == 1 and pending_rules[0]["opacity"] == 0.0
+assert pending_rules[0]["match"] == {
+    "app_id": "^awtarchy-umbriel-quickshell$",
+    "title": ("^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|"
+              "network|bluetooth|battery|vpn (center|top|bottom|left|right|"
+              "top-center|bottom-center|left-center|right-center)) Pending$"),
+}
+assert config["animation"]["windows_move"]["duration_ms"] == 165
 assert config["general"]["focus_on_activate"] is False
 window_rules = config["window_rule"]
 obs_dialog = next((r for r in window_rules
@@ -550,9 +557,16 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'screen: root.activeScreen' in network
     vpn_window = network.split('    FloatingWindow {\n        id: protectedVpnWindow', 1)[1].split('    IpcHandler {', 1)[0]
     assert 'title: "Awtarchy Flyout vpn " + root.placement + " "' in vpn_window
-    assert 'onVisibleChanged:' not in vpn_window, "VPN must not move after mapping"
+    assert 'onVisibleChanged:' in vpn_window
+    assert 'vpnFadeDelay.restart();' in vpn_window
+    assert 'vpnFadeDelay.stop();' in vpn_window
+    assert 'property bool vpnPositionReady: false' in vpn_window
+    assert 'id: vpnFadeDelay' in vpn_window
+    assert 'interval: 220' in vpn_window
+    assert 'opacity: protectedVpnWindow.vpnPositionReady ? 1 : 0' in vpn_window
+    assert 'enabled: FlyoutManager.animationsEnabled' in vpn_window
+    assert 'duration: 140' in vpn_window
     assert 'vpnPositionProcess' not in vpn_window
-    assert 'vpnPositionReady' not in vpn_window
     assert 'window-move-to' not in vpn_window
     assert '/umbriel/awtarchy/scripts/vpn-position.py' not in vpn_window
     assert 'vpnOpen = true;' in network
@@ -605,6 +619,15 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")' in qml, surface
         assert 'root.toggleCaptureAllowed();' in qml or 'onClicked: root.toggleCaptureAllowed()' in qml, surface
         assert 'capturePlacementProcess.exec([' in qml, surface
+        assert 'id: captureRevealDelay' in qml, surface
+        assert 'interval: 220' in qml, surface
+        assert 'captureRevealDelay.restart();' in qml, surface
+        assert 'captureRevealDelay.stop();' in qml, surface
+        assert 'capturePositionReady = true;' in qml, surface
+        prefix = ('root.launcherPositioned' if surface == "Launcher.qml"
+                  else 'root.panelPresented')
+        assert (f'opacity: {prefix} && ' in qml
+                and 'capturePositionReady ? 1 : 0' in qml), surface
         assert 'onResizeCommitted:' not in qml, surface
     assert network.count('readonly property string activeMonitorName:') == 1
     clipboard = (rendered / "ClipboardMenu.qml").read_text()
