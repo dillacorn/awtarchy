@@ -41,6 +41,7 @@ managed = config / "umbriel/awtarchy/config/config.toml"
 shell = config / "quickshell/awtarchy-umbriel/shell.qml"
 network = config / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
 appid = "^awtarchy-umbriel-quickshell$"
+public_title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Public$"
 
 def refuse(reason):
     raise ValueError("VPN capture exclusion cannot be verified: " + reason)
@@ -82,11 +83,18 @@ try:
         refuse("native entry may override VPN capture exclusion")
     parsed = tomllib.loads(managed.read_text(encoding="utf-8"))
     rules = parsed.get("window_rule", [])
-    matching = [r for r in rules if r.get("match", {}).get("app_id") == appid]
+    matching = [r for r in rules if r.get("match", {}).get("app_id") == appid
+                and "title" not in r.get("match", {})]
     if len(matching) != 1 or matching[0].get("block_capture") is not True:
         refuse("native Quickshell app-id block_capture rule missing")
     if matching[0].get("default_floating") is not True:
         refuse("protected VPN window floating rule missing")
+    # The only permitted downgrade is a deliberate eye-click title ending in
+    # Public; the VPN initially maps as Pending and opens as Protected.
+    exceptions = [r for r in rules if r.get("block_capture") is False]
+    if len([r for r in exceptions if r.get("match", {}) ==
+            {"app_id": appid, "title": public_title}]) != 1:
+        refuse("exact public eye override missing")
     for candidate in rules:
         if candidate.get("block_capture") is not False:
             continue
@@ -98,7 +106,8 @@ try:
                 refuse("uninspectable capture override")
             try:
                 if re.search(expression, "awtarchy-umbriel-quickshell"):
-                    refuse("native rule overrides VPN capture exclusion")
+                    if match != {"app_id": appid, "title": public_title}:
+                        refuse("native rule overrides VPN capture exclusion")
             except re.error:
                 refuse("invalid native capture override")
     source = shell.read_text(encoding="utf-8")
@@ -154,6 +163,7 @@ try:
     if not isinstance(rules, list):
         raise ValueError("missing active rules")
     app_id = "awtarchy-umbriel-quickshell"
+    public_title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Public$"
     protected = []
     for rule in rules:
         if not isinstance(rule, dict):
@@ -174,6 +184,13 @@ try:
                 raise ValueError("unrecognized active app-id pattern")
             applies = any(re.search(p, app_id) for p in patterns)
         if applies:
+            # The explicit Public titles do not match the protected VPN
+            # window. Keep rejecting all other runtime capture downgrades.
+            if rule["block_capture"] is False and match == {
+                "app_id": "^awtarchy-umbriel-quickshell$",
+                "title": public_title,
+            }:
+                continue
             protected.append(rule["block_capture"])
     if not protected or protected[-1] is not True:
         raise ValueError("active Quickshell XDG capture exclusion not in force")
