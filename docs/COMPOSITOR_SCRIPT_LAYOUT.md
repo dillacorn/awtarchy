@@ -9,6 +9,7 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Compositor-neutral scripts | `~/.config/awtarchy/scripts/` |
 | Shared default-app launcher | `~/.config/awtarchy/scripts/default_applications.py` |
 | Shared screenshot/login sound preferences and playback | `~/.config/awtarchy/scripts/screenshot_sound.sh` |
+| Shared live Foot terminal recoloring | `~/.config/awtarchy/scripts/foot_theme_live.py` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |
@@ -18,7 +19,10 @@ while source paths, installed baselines, and Quickshell integrations move.
 Only truly compositor-neutral helpers belong in the shared directory.
 The historical `hypr/scripts/screenshot_sound.sh`, Sway and Umbriel
 private screenshot-sound entrypoints are compatibility dispatchers to the
-single shared implementation. They preserve existing capture/Quick Settings
+single shared implementation. The historical
+`~/.config/hypr/scripts/foot_theme_live.py` remains a Python-compatible
+adapter; all three compositor theme backends now call the shared Foot helper
+so Sway-only and Umbriel-only installs do not rely on a Hyprland copy. They preserve existing capture/Quick Settings
 paths while installed source and state live under Awtarchy's shared tree.
 Personalized old entrypoints remain protected by managed update baselines.
 
