@@ -562,7 +562,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'vpnFadeDelay.stop();' in vpn_window
     assert 'property bool vpnPositionReady: false' in vpn_window
     assert 'id: vpnFadeDelay' in vpn_window
-    assert 'interval: 220' in vpn_window
+    assert 'interval: 190' in vpn_window
     assert 'opacity: protectedVpnWindow.vpnPositionReady ? 1 : 0' in vpn_window
     assert 'enabled: FlyoutManager.animationsEnabled' in vpn_window
     assert 'duration: 140' in vpn_window
