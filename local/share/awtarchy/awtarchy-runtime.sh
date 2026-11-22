@@ -4299,7 +4299,7 @@ copy_awtarchy_configs_stage() {
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        for helper in default_applications.py screenshot_sound.sh foot_theme_live.py; do
+        for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh; do
           shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
           shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
           [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
@@ -4416,7 +4416,7 @@ EOF
   fi
   # Shared scripts are executable; user preferences remain private.
   local shared_helper
-  for shared_helper in default_applications.py screenshot_sound.sh foot_theme_live.py; do
+  for shared_helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh; do
     if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
           ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
       run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||
@@ -8389,16 +8389,18 @@ apply_plan() {
     [[ -n "$class" ]] || continue
     validate_plan_row "$class" "$rel" "$local_file" "$target_file" "$baseline_file" \
       || { FAILED+=("${rel:-unsafe-plan-row}"); rollback_changes; return 1; }
-    # Moving the Foot recoloring implementation to the shared Awtarchy tree
+    # Moving the Foot recoloring and theme-restore implementations to the shared Awtarchy tree
     # does not authorize replacing a customized legacy script or its new
     # shared destination. Known stock copies still update normally.
     if [[ "$UPDATE_MODE" == "preserve" ]] &&
        { [[ "$rel" == ".config/hypr/scripts/foot_theme_live.py" ]] ||
-         [[ "$rel" == ".config/awtarchy/scripts/foot_theme_live.py" ]]; }; then
+         [[ "$rel" == ".config/awtarchy/scripts/foot_theme_live.py" ]] ||
+         [[ "$rel" == ".config/hypr/scripts/quickshell_theme_restore.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/quickshell_theme_restore.sh" ]]; }; then
       case "$class" in
         USER|LEGACY|BOTH)
           PRESERVED+=("$rel")
-          warn "PRESERVE customized Foot helper: $rel (shared helper is now authoritative)"
+          warn "PRESERVE customized legacy/shared theme helper: $rel (shared helper is now authoritative)"
           continue
           ;;
       esac
