@@ -107,6 +107,7 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "\n"
         "        function placeBeforeReveal() {\n"
         "            if (!visible) return;\n"
+        "            captureRevealDelay.stop();\n"
         "            capturePositionReady = false;\n"
         "            if (capturePlacementProcess.running) {\n"
         "                capturePositionQueued = true;\n"
@@ -131,6 +132,15 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "            repeat: false\n"
         f"            onTriggered: {window}.placeBeforeReveal()\n"
         "        }\n"
+        "        // Umbriel's windows_move lasts 165 ms. Do not reveal the\n"
+        "        // relocated window before its compositor movement has ended.\n"
+        "        Timer {\n"
+        "            id: captureRevealDelay\n"
+        "            interval: 220\n"
+        "            repeat: false\n"
+        f"            onTriggered: {{ if ({window}.visible && !{window}.capturePositionQueued)\n"
+        f"                {window}.capturePositionReady = true; }}\n"
+        "        }\n"
         "        Process {\n"
         "            id: capturePlacementProcess\n"
         "            onExited: (exitCode, exitStatus) => {\n"
@@ -141,7 +151,7 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "                }\n"
         f"                if (!{window}.visible) return;\n"
         "                if (exitCode === 0)\n"
-        f"                    {window}.capturePositionReady = true;\n"
+        "                    captureRevealDelay.restart();\n"
         "                else {\n"
         f'                    console.warn("Umbriel could not position {role} flyout");\n'
         f"                    {window}.visible = false;\n"
@@ -173,9 +183,23 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         + "            else {\n"
         + "                capturePositionReady = false;\n"
         + "                capturePlacementDelay.stop();\n"
+        + "                captureRevealDelay.stop();\n"
         + "            }\n"
         + text[index + len(hook):]
     )
+
+    # Preserve the existing per-flyout opacity Behavior (140 ms). Only
+    # begin its fade after capturePositionReady, never while Umbriel animates
+    # the move from the initial XDG placement. The window stays transparent
+    # and compositor-capture-protected while Pending.
+    panel_opacity = ("root.launcherPositioned" if filename == "Launcher.qml"
+                     else "root.panelPresented")
+    old_opacity = f"            opacity: {panel_opacity} ? 1 : 0"
+    new_opacity = (f"            opacity: {panel_opacity} "
+                   f"&& {window}.capturePositionReady ? 1 : 0")
+    if text.count(old_opacity) != 1:
+        raise ValueError("Umbriel flyout fade binding changed: " + filename)
+    text = text.replace(old_opacity, new_opacity, 1)
 
     if filename == "Launcher.qml":
         for name in ("liveWidth", "liveHeight"):
