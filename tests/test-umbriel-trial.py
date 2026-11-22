@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
                               timeout=8)
     denied = vpn_command("lock")
     assert denied.returncode != 0
-    assert "cannot currently exclude Quickshell layer-shell VPN panels" in denied.stderr
+    assert "Umbriel VPN:" in denied.stderr
     assert vpn_command("unlock").returncode == 0
     assert vpn_command("not-an-action").returncode != 0
     assert vpn_command("lock", dict(env, XDG_CURRENT_DESKTOP="sway")).returncode != 0
@@ -81,6 +81,13 @@ assert vpn_editor["default_floating"] is True
 # Share picker/dialog floating must never change the ordinary OBS
 # Studio workspace-10 tile. Awtarchy explicitly keeps the native portal
 # window floating even if its app_id is not the OBS app_id.
+protected_shell = next((r for r in config["window_rule"]
+                        if r.get("match", {}).get("app_id") ==
+                           "^awtarchy-umbriel-quickshell$"), None)
+assert protected_shell is not None
+assert protected_shell["block_capture"] is True
+assert protected_shell["default_floating"] is True
+assert protected_shell["title_bar"] == "off"
 assert config["general"]["focus_on_activate"] is False
 window_rules = config["window_rule"]
 obs_dialog = next((r for r in window_rules
@@ -367,7 +374,14 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
     network = (rendered / "NetworkMenu.qml").read_text()
     assert 'readonly property bool vpnLayerCaptureSupported: false' in network
-    assert 'if (!vpnLayerCaptureSupported) {' in network
+    assert 'if (!vpnLayerCaptureSupported) {' not in network
+    assert 'FloatingWindow {\n        id: protectedVpnWindow' in network
+    assert 'active: protectedVpnWindow.visible' in network
+    assert 'visible: root.vpnOpen && !root.vpnPrivacyOpening' in network
+    assert 'root.vpnOpen = true;' in network
+    assert 'networkWindow.visible = false;' in network
+    assert 'protectedVpnWindow.visible || root.openPreparing' in network
+    assert '//@ pragma AppId awtarchy-umbriel-quickshell' in (rendered / "shell.qml").read_text()
     assert 'visible: root.vpnOpen && root.vpnLayerCaptureSupported' in network
     assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/scripts/sensitive-capture.sh"' in network
     assert 'vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"])' in network
