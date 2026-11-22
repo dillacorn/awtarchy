@@ -20,6 +20,18 @@ assert "return sessionLock.secure" in SOURCE_LOCK.read_text()
 assert "PamContext {" in AUTH.read_text()
 assert "password.conf" in AUTH.read_text()
 manager_source = (ROOT / "compositors/sway/lock-manager.sh").read_text()
+# The only divergence from the secure Hyprland manager is an advisory focused
+# monitor hint. Remove precisely that block before comparing power behavior.
+focus_marker = "    # Snapshot the compositor's active output before the session lock takes\n"
+launch_marker = '    if [[ -n "$capture_dir" ]]; then'
+assert manager_source.count(focus_marker) == 1
+before, following = manager_source.split(focus_marker, 1)
+assert following.count(launch_marker) == 1
+_, tail = following.split(launch_marker, 1)
+manager_source = before + launch_marker + tail
+focus_arg = '            AWTARCHY_LOCK_PREFERRED_MONITOR="$preferred_monitor" ' + chr(92) + "\n"
+assert manager_source.count(focus_arg) == 2
+manager_source = manager_source.replace(focus_arg, "")
 upstream_manager = (ROOT / "config/hypr/scripts/awtarchy_lock.sh").read_text()
 capture_source = (ROOT / "compositors/sway/lock-capture.sh").read_text()
 assert manager_source.replace('CAPTURE_HELPER="${SCRIPT_DIR}/lock-capture.sh"',

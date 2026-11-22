@@ -1688,3 +1688,14 @@ b8f6114bead93b94bd2115ac9c1cf73d456103a72612514687d68dfebfc19c0e	.config/quicksh
 # Revisions for unset XDG_CURRENT_DESKTOP handling during theme restoration.
 9e2f31e78eb0c6ef8702e2455d41f6ee00e3f2a48b8446dad98a7136066a1172	.config/hypr/scripts/quickshell.sh
 4a35a0db0496e3dd15ac1d74dd6364a7ca4f5daa0dd85ed75937855f79b539f4	.config/hypr/scripts/quickshell_theme_restore.sh
+
+# Focused Sway/Umbriel secure-lock presentation, no password sharing.
+19f952a8f9a265fde12f2d415327eb258b04c056c7677e0641392ae6ef9ca47e	.config/quickshell/awtarchy-lock/shell.qml
+b9aa942022249d73ecb0af13a3c74617f4bf2b25e9267db38d30ae27b97c7b79	.config/quickshell/awtarchy-lock/LockSurface.qml
+d2ff458e4873fe6b4a482872a07d4060671259f5f60eacf4fe30134ccb883887	.config/hypr/scripts/quickshell_lock_focus_monitor.sh
+
+# Preserve updated password entry visibility contract.
+2a2d0c4461c02b72792b4d2a6e7c797bfb2bf965f646d5260c39c9e2325e8730	.config/quickshell/awtarchy-lock/LockSurface.qml
+
+# Correctly reject inactive focused monitors in the pre-lock IPC hint.
+6a2e4e58859b6611fddbf942dff9cf7e2814225f1bd06e3c9d2445923c248849	.config/hypr/scripts/quickshell_lock_focus_monitor.sh

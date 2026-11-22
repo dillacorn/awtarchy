@@ -19,6 +19,7 @@ jobs:
         run: |
           python3 -m py_compile local/share/awtarchy/awtarchy-lockscreen-hyprland-migrate.py
           bash -n config/hypr/scripts/awtarchy_lock.sh
+          bash -n config/hypr/scripts/quickshell_lock_focus_monitor.sh
           bash -n local/share/awtarchy/awtarchy-runtime.sh
           bash -n local/share/awtarchy/awtarchy-package-reconcile.sh
           bash -n tests/test-quickshell-lockscreen-foundation.sh
@@ -40,6 +41,7 @@ jobs:
       - name: ShellCheck
         run: |
           shellcheck config/hypr/scripts/awtarchy_lock.sh
+          shellcheck config/hypr/scripts/quickshell_lock_focus_monitor.sh
           shellcheck tests/test-quickshell-lockscreen-foundation.sh
           shellcheck tests/test-quickshell-lockscreen-runtime-regressions.sh
           shellcheck tests/test-quickshell-lockscreen-animation-preference.sh
@@ -75,6 +77,7 @@ jobs:
           bash tests/test-quickshell-lockscreen-manager-mode.sh
           bash tests/test-quickshell-lockscreen-git-deployment.sh
           bash tests/test-quickshell-lockscreen-no-reload.sh
+          python3 tests/test-lockscreen-monitor-feedback.py
       - name: Migration contracts
         run: |
           bash tests/test-quickshell-lockscreen-migration.sh
