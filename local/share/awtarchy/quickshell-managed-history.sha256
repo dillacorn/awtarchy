@@ -1693,3 +1693,6 @@ b8f6114bead93b94bd2115ac9c1cf73d456103a72612514687d68dfebfc19c0e	.config/quicksh
 19f952a8f9a265fde12f2d415327eb258b04c056c7677e0641392ae6ef9ca47e	.config/quickshell/awtarchy-lock/shell.qml
 b9aa942022249d73ecb0af13a3c74617f4bf2b25e9267db38d30ae27b97c7b79	.config/quickshell/awtarchy-lock/LockSurface.qml
 d2ff458e4873fe6b4a482872a07d4060671259f5f60eacf4fe30134ccb883887	.config/hypr/scripts/quickshell_lock_focus_monitor.sh
+
+# Preserve updated password entry visibility contract.
+2a2d0c4461c02b72792b4d2a6e7c797bfb2bf965f646d5260c39c9e2325e8730	.config/quickshell/awtarchy-lock/LockSurface.qml
