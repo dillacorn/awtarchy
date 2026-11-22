@@ -7719,7 +7719,7 @@ validate_managed_relative_path() {
     .bashrc|.bash_profile|.Xresources|.config/mimeapps.list|.config/gamemode.ini)
       return 0
       ;;
-    .config/hypr/*|.config/quickshell/*|.config/alacritty/*|.config/foot/*|.config/gtk-3.0/*|\
+    .config/awtarchy/scripts/*|.config/hypr/*|.config/quickshell/*|.config/alacritty/*|.config/foot/*|.config/gtk-3.0/*|\
     .config/Kvantum/*|.config/SpeedCrunch/*|.config/fastfetch/*|\
     .config/pcmanfm-qt/*|.config/yazi/*|.config/xdg-desktop-portal/*|\
     .config/qt5ct/*|.config/qt6ct/*|.config/lsfg-vk/*|.config/wiremix/*|\
@@ -7768,6 +7768,8 @@ def valid_rel(raw):
         return False
     parts = path.parts
     if raw in {".bashrc", ".bash_profile", ".Xresources", ".config/mimeapps.list", ".config/gamemode.ini"}:
+        return True
+    if len(parts) >= 4 and parts[:3] == (".config", "awtarchy", "scripts"):
         return True
     if len(parts) >= 3 and parts[0] == ".config" and parts[1] in CONFIG_ROOTS:
         return True
