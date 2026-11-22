@@ -11,7 +11,8 @@ set -euo pipefail
 
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/awtarchy"
-desktop="${XDG_CURRENT_DESKTOP,,}"
+desktop="${XDG_CURRENT_DESKTOP:-}"
+desktop="${desktop,,}"
 case "$desktop" in
     hyprland*)
         state_file="$state_dir/active-theme"
