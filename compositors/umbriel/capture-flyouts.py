@@ -170,15 +170,15 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         # Resizing a mapped XDG toplevel requires actual width and height
         # bindings. The compositor must re-anchor the resulting geometry,
         # not merely accept an old implicit-height notification.
-        marker = "        property bool captureMappedOnce: false\\n"
+        marker = "        property bool captureMappedOnce: false\n"
         if replacement.count(marker) != 1:
             raise ValueError("Umbriel Quick Settings geometry hook drift")
         replacement = replacement.replace(
             marker,
-            marker + "        width: root.configuredPanelWidth\\n"
-                   "        height: root.settingsOpen ? root.settingsModePanelHeight : root.configuredPanelHeight\\n"
-                   "        onWidthChanged: reanchorOnChange()\\n"
-                   "        onHeightChanged: reanchorOnChange()\\n",
+            marker + "        width: root.configuredPanelWidth\n"
+                   "        height: root.settingsOpen ? root.settingsModePanelHeight : root.configuredPanelHeight\n"
+                   "        onWidthChanged: reanchorOnChange()\n"
+                   "        onHeightChanged: reanchorOnChange()\n",
             1)
 
     text = text.replace(opening, replacement, 1)
@@ -201,31 +201,31 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
     )
     text = text.replace(match.group(), title, 1)
 
-    hook = "        onVisibleChanged: {\\n"
-    start = text.index(f"    FloatingWindow {{\\n        id: {window}\\n")
+    hook = "        onVisibleChanged: {\n"
+    start = text.index(f"    FloatingWindow {{\n        id: {window}\n")
     index = text.index(hook, start)
     if native_open:
         on_open = (
-            "            if (visible) {\\n"
-            "                // Native window rule places this role at first map.\\n"
-            "                // Defer content fade by one event turn, not 190 ms.\\n"
-            "                Qt.callLater(() => {\\n"
-            "                    if (!visible || captureMappedOnce) return;\\n"
-            "                    captureMappedOnce = true;\\n"
-            "                    capturePositionReady = true;\\n"
-            "                });\\n"
-            "            }\\n"
+            "            if (visible) {\n"
+            "                // Native window rule places this role at first map.\n"
+            "                // Defer content fade by one event turn, not 190 ms.\n"
+            "                Qt.callLater(() => {\n"
+            "                    if (!visible || captureMappedOnce) return;\n"
+            "                    captureMappedOnce = true;\n"
+            "                    capturePositionReady = true;\n"
+            "                });\n"
+            "            }\n"
         )
     else:
-        on_open = "            if (visible) capturePlacementDelay.restart();\\n"
+        on_open = "            if (visible) capturePlacementDelay.restart();\n"
     text = (
         text[:index] + hook + on_open
-        + "            else {\\n"
-        + "                captureMappedOnce = false;\\n"
-        + "                capturePositionReady = false;\\n"
-        + "                capturePlacementDelay.stop();\\n"
-        + "                captureRevealDelay.stop();\\n"
-        + "            }\\n"
+        + "            else {\n"
+        + "                captureMappedOnce = false;\n"
+        + "                capturePositionReady = false;\n"
+        + "                capturePlacementDelay.stop();\n"
+        + "                captureRevealDelay.stop();\n"
+        + "            }\n"
         + text[index + len(hook):]
     )
 
