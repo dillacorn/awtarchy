@@ -26,7 +26,8 @@ for script in ("compositors/sway/session.sh", "compositors/umbriel/session.sh"):
     content = (ROOT / script).read_text()
     assert 'bash "$theme_restore"' in content
     assert content.index('bash "$theme_restore"') < content.index('bash "$manager" start')
-assert 'quickshell_theme_restore.sh' in (ROOT / "config/hypr/hyprland.lua").read_text()
+assert 'quickshell_theme_restore.sh' in (ROOT / "config/hypr/scripts/quickshell.sh").read_text()
+assert '~/.config/hypr/scripts/quickshell.sh start &' in (ROOT / "config/hypr/hyprland.lua").read_text()
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     home = Path(tmp)
