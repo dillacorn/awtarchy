@@ -329,6 +329,13 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
             "--dest", str(shell), "--bridge-dir", str(TRIAL))
     rendered = (shell / "shell.qml").read_text(encoding="utf-8")
     assert "ShellId awtarchy-sway" in rendered
+    capture_eye = (shell / "CaptureEyeButton.qml").read_text()
+    assert "ToolTip.visible: captureMouse.containsMouse" in capture_eye
+    assert "Capture exclusion is unavailable for Quickshell flyouts" in capture_eye
+    assert "onClicked: {}" in capture_eye
+    assert "onClicked: root.clicked()" not in capture_eye
+    assert "opacity: 0.4" in capture_eye
+
     for path in shell.glob("*.qml"):
         data = path.read_text(encoding="utf-8")
         assert "import Quickshell.Hyprland" not in data, path.name
