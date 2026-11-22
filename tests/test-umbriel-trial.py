@@ -645,6 +645,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'savedView.captureAllowed !== captureAllowed' in qml, surface
         assert 'CaptureEyeButton {' in qml, surface
         assert 'FloatingWindow {' in qml, surface
+        # No translated Bash "prepare" process may delay a bar click.
+        assert 'prepareProcess.exec(preparation.args);' not in qml, surface
+        expected_finish = ("finishPreparedCenterOpen" if surface == "Notifications.qml"
+                           else "finishPreparedOpen")
+        assert f'{expected_finish}(0, false);' in qml, surface
         assert f'title: "Awtarchy Flyout {role} "' in qml, surface
         if surface == "Notifications.qml":
             assert 'if (visible) capturePlacementDelay.restart();' in qml
