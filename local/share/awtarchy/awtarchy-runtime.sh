@@ -8409,9 +8409,21 @@ apply_plan() {
         fi
         ;;
       REMOVED)
+        if [[ "$rel" == ".config/hypr/scripts/default_applications.py" ]]; then
+          # A relocation is not permission to break customized callers.
+          # Inspect the legacy copy only after the whole update succeeds.
+          PRESERVED+=("$rel")
+          continue
+        fi
         remove_live_file "$rel" "$local_file" 0 || return 1
         ;;
       ORPHANED)
+        if [[ "$rel" == ".config/hypr/scripts/default_applications.py" ]]; then
+          # Unlike retired Awtarchy-owned UI assets, custom script copies
+          # must remain user-owned and must not be auto-deleted.
+          PRESERVED+=("$rel")
+          continue
+        fi
         if [[ "$UPDATE_MODE" == "preserve" ]]; then
           warn "A locally modified managed file was removed upstream; removing it from the live tree and keeping a backup: $rel"
         fi
@@ -8419,6 +8431,58 @@ apply_plan() {
         ;;
     esac
   done <"$plan_file"
+}
+
+cleanup_retired_shared_default_apps() {
+  # This runs only after the user accepted a successful managed update.
+  # It never removes a script owned by someone else, a symlink, a modified
+  # copy, or a copy still mentioned by a known desktop configuration.
+  local legacy="$HOME_DIR/.config/hypr/scripts/default_applications.py"
+  local shared="$HOME_DIR/.config/awtarchy/scripts/default_applications.py"
+  local needle='hypr/scripts/default_applications.py' root result
+
+  [[ -e "$legacy" || -L "$legacy" ]] || return 0
+  if [[ ! -f "$legacy" || -L "$legacy" || ! -O "$legacy" ]]; then
+    warn "Preserved unowned, linked or nonregular legacy default-app helper: $legacy"
+    return 0
+  fi
+  if [[ ! -f "$shared" || -L "$shared" || ! -O "$shared" ]] \
+      || ! cmp -s -- "$legacy" "$shared"; then
+    warn "Preserved customized legacy default-app helper: $legacy"
+    return 0
+  fi
+
+  for root in \
+    "$HOME_DIR/.config/hypr" \
+    "$HOME_DIR/.config/sway" \
+    "$HOME_DIR/.config/umbriel" \
+    "$HOME_DIR/.config/quickshell" \
+    "$HOME_DIR/.config/autostart" \
+    "$HOME_DIR/.config/systemd/user" \
+    "$HOME_DIR/.local/share/systemd/user" \
+    "$HOME_DIR/.local/share/applications" \
+    "$HOME_DIR/.local/bin" \
+    "$HOME_DIR/.bashrc" "$HOME_DIR/.bash_profile"
+  do
+    [[ -e "$root" || -L "$root" ]] || continue
+    if [[ -L "$root" ]]; then
+      warn "Could not inspect linked configuration root; keeping legacy helper: $root"
+      return 0
+    fi
+    result=0
+    grep -rIFq -- "$needle" "$root" 2>/dev/null || result=$?
+    case "$result" in
+      0) warn "A desktop configuration still references the old default-app helper; keeping compatibility copy."; return 0 ;;
+      1) ;;
+      *) warn "Cannot check all old helper references under $root; keeping compatibility copy."; return 0 ;;
+    esac
+  done
+
+  if rm -f -- "$legacy"; then
+    log "Removed byte-identical, unreferenced legacy default-app script (shared script retained)."
+  else
+    warn "Unable to remove exact duplicate helper; the shared script is in place."
+  fi
 }
 
 fix_managed_perms() {
@@ -10823,6 +10887,7 @@ main() {
 
   log "Saving Awtarchy update state..."
   commit_baseline "$target_home" "$source_label" "$active_theme"
+  cleanup_retired_shared_default_apps
   write_hardware_state
   [[ -n "$active_theme" ]] && printf '%s\n' "$active_theme" >"$ACTIVE_THEME_FILE"
   if [[ -n "$source_revision" ]]; then
