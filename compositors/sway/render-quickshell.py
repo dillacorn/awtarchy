@@ -191,6 +191,7 @@ TRANSLATIONS = {
     "/hypr/scripts/hypr_quicksettings.sh": "/sway/awtarchy/scripts/quicksettings.sh",
     "/hypr/scripts/quickshell_application_state.sh": "/sway/awtarchy/scripts/application-state.sh",
     "/hypr/scripts/quickshell_sensitive_capture.sh": "/sway/awtarchy/scripts/sensitive-capture.sh",
+    "/hypr/scripts/quickshell_wireguard.sh": "/awtarchy/scripts/quickshell_wireguard.sh",
     "/hypr/scripts/quickshell_bar_drag_runtime.sh": "/sway/awtarchy/scripts/runtime-rules.sh",
     "/hypr/scripts/quickshell_theme_apply.sh": "/sway/awtarchy/scripts/theme-apply.sh",
     "/hypr/scripts/ddc_brightness.sh": "/sway/awtarchy/scripts/ddc.sh",
