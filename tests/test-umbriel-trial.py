@@ -310,6 +310,18 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'if (exitCode !== 0)' in network
     assert 'root.vpnOpen = false;' in network
     assert 'root.showVpnAfterPrivacyLock();' in network
+    capture_eye = (rendered / "CaptureEyeButton.qml").read_text()
+    assert 'opacity: 0.4' in capture_eye, "Unsupported eye icon must appear disabled"
+    assert 'onClicked: {}' in capture_eye
+    assert 'onClicked: root.clicked()' not in capture_eye
+    assert 'ToolTip.visible: captureMouse.containsMouse' in capture_eye
+    assert "Capture exclusion is unavailable for Quickshell flyouts" in capture_eye
+    for surface in ("Launcher.qml", "ClipboardMenu.qml", "Notifications.qml",
+                    "NetworkMenu.qml", "QuickSettings.qml",
+                    "BluetoothMenu.qml", "BatteryMenu.qml"):
+        qml = (rendered / surface).read_text()
+        assert 'readonly property bool captureAllowed: true' in qml, surface
+        assert 'CaptureEyeButton {' in qml, surface
     assert (rendered / "UmbrielFlyoutWindow.qml").is_file()
     live_flyout = (rendered / "UmbrielFlyoutWindow.qml").read_text()
     assert "popup.resizeCommitted(popup.resizePreviewWidth," in live_flyout
