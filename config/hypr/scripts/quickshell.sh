@@ -277,6 +277,18 @@ start_shell() {
         return 0
     fi
 
+    # Awtarchy's selected theme can differ by compositor. Restore the
+    # Hyprland Foot/Micro/Quickshell palette before starting a fresh shell.
+    # Keep this in the manager so customized hyprland.lua startup survives
+    # unchanged through Awtarchy updates. Other compositors restore in session.sh.
+    if [[ "$CONFIG_NAME" == awtarchy && "${XDG_CURRENT_DESKTOP,,}" == hyprland* ]]; then
+        theme_restore="$CONFIG_HOME/hypr/scripts/quickshell_theme_restore.sh"
+        if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
+            bash "$theme_restore" ||
+                printf 'quickshell.sh: could not restore the selected Hyprland theme.\n' >&2
+        fi
+    fi
+
     if [[ -f "$CURSOR_THEME_SCRIPT" && ! -L "$CURSOR_THEME_SCRIPT" ]]; then
         bash "$CURSOR_THEME_SCRIPT" reapply >/dev/null 2>&1 \
             || printf 'quickshell.sh: could not reapply the saved Bibata cursor theme.\n' >&2
