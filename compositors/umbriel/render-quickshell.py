@@ -161,6 +161,145 @@ def render(repo: Path, destination: Path):
                     text = text.replace("awtarchy-sway", "awtarchy-umbriel")
                     text = text.replace("active-theme-sway", "active-theme-umbriel")
                     text = text.replace("Sway", "Umbriel")
+                    if source.name == "shell.qml":
+                        # Quickshell sets this app id on its XDG toplevels, not
+                        # on layer-shell panels. Umbriel can block capture of
+                        # the former; it cannot yet exclude the latter.
+                        marker = "//@ pragma ShellId awtarchy-umbriel\n"
+                        if text.count(marker) != 1:
+                            raise ValueError("Umbriel shell identity changed")
+                        text = text.replace(
+                            marker, marker + "//@ pragma AppId awtarchy-umbriel-quickshell\n", 1)
+                    if source.name == "NetworkMenu.qml":
+                        # Preserve the existing (unsupported) layer-shell VPN
+                        # section in a permanently unmapped state. Render
+                        # sensitive content in a dedicated XDG toplevel, which
+                        # matches Umbriel's preinstalled block_capture app-id.
+                        old_guard = (
+                            "        if (!vpnLayerCaptureSupported) {\n"
+                            "            // Make the explanation visible even when the user clicked the VPN\n"
+                            "            // shield while the flyout settings panel was expanded.\n"
+                            "            settingsOpen = false;\n"
+                            "            settingsPanel.resetCopySelection();\n"
+                            '            actionMessage = "VPN panel blocked";\n'
+                            '            vpnPrivacyError = "This compositor cannot exclude Quickshell VPN flyouts from screenshots or screen shares. The VPN panel remains closed.";\n'
+                            "            return;\n"
+                            "        }\n"
+                        )
+                        if text.count(old_guard) != 1:
+                            raise ValueError("Umbriel VPN unsupported-layer gate drift")
+                        text = text.replace(old_guard,
+                            "        // The layer-shell VPN section remains permanently hidden.\n"
+                            "        // A verified privacy preflight gates the XDG toplevel instead.\n", 1)
+                        old_show = (
+                            "    function showVpnAfterPrivacyLock() {\n"
+                            "        networkWindow.visible = false;\n"
+                            "        vpnPrivacyOpening = false;\n"
+                            "        vpnOpen = true;\n"
+                            "        Qt.callLater(() => {\n"
+                            '            if (FlyoutManager.activeSurface !== "network" || !root.vpnOpen)\n'
+                            "                return;\n"
+                            "            networkWindow.visible = true;\n"
+                            "            root.positionWindow();\n"
+                            "        });\n"
+                            "    }\n"
+                        )
+                        new_show = (
+                            "    function showVpnAfterPrivacyLock() {\n"
+                            "        // Only the compositor-protected FloatingWindow receives VPN data.\n"
+                            "        networkWindow.visible = false;\n"
+                            "        vpnPrivacyOpening = false;\n"
+                            "        vpnOpen = true;\n"
+                            "    }\n"
+                        )
+                        if text.count(old_show) != 1:
+                            raise ValueError("Umbriel VPN visibility transition drift")
+                        text = text.replace(old_show, new_show, 1)
+                        old_close = ('            if (exceptSurface !== "network"\n'
+                            '                && (networkWindow.visible || root.openPreparing))')
+                        new_close = ('            if (exceptSurface !== "network"\n'
+                            '                && (networkWindow.visible || protectedVpnWindow.visible\n'
+                            '                    || root.openPreparing))')
+                        if text.count(old_close) != 1:
+                            raise ValueError("Umbriel VPN flyout close contract drift")
+                        text = text.replace(old_close, new_close, 1)
+                        old_toggle = "        if ((networkWindow.visible || openPreparing) && currentName === targetName)"
+                        new_toggle = "        if ((networkWindow.visible || protectedVpnWindow.visible || openPreparing) && currentName === targetName)"
+                        if text.count(old_toggle) != 1:
+                            raise ValueError("Umbriel Network toggle contract drift")
+                        text = text.replace(old_toggle, new_toggle, 1)
+                        old_available = "        if (!available && (networkWindow.visible || openPreparing))"
+                        new_available = "        if (!available && (networkWindow.visible || protectedVpnWindow.visible || openPreparing))"
+                        if text.count(old_available) != 1:
+                            raise ValueError("Umbriel Network availability contract drift")
+                        text = text.replace(old_available, new_available, 1)
+                        before_ipc = '    IpcHandler {\n        target: "network"\n'
+                        if text.count(before_ipc) != 1:
+                            raise ValueError("Umbriel Network IPC boundary drift")
+                        private_vpn = """    // Do not expose private data in the layer-shell network menu.
+    // This is an XDG toplevel with a dedicated, capture-protected app id.
+    FloatingWindow {
+        id: protectedVpnWindow
+        visible: root.vpnOpen && !root.vpnPrivacyOpening
+        title: "Awtarchy WireGuard VPN"
+        color: "transparent"
+        surfaceFormat.opaque: false
+        implicitWidth: Math.max(590, root.configuredPanelWidth)
+        implicitHeight: Math.max(700, root.configuredPanelHeight)
+        onClosed: root.closeVpnView()
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.popupBackground
+            border.color: Theme.active
+            border.width: 1
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Protected WireGuard VPN"
+                        color: Theme.foreground
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.scaledText(12)
+                    }
+                    SettingsButton {
+                        label: "Close"
+                        textSize: root.scaledText(10)
+                        onClicked: root.closeVpnView()
+                    }
+                }
+
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    contentWidth: width
+                    contentHeight: vpnPrivateContents.implicitHeight + 12
+                    NetworkVpnSection {
+                        id: vpnPrivateContents
+                        x: 6
+                        y: 6
+                        width: Math.max(1, parent.width - 12)
+                        height: Math.max(1, implicitHeight)
+                        standalone: true
+                        active: protectedVpnWindow.visible
+                        textScale: root.effectiveTextScale
+                        iconScale: root.effectiveIconScale
+                    }
+                }
+            }
+        }
+    }
+
+"""
+                        text = text.replace(before_ipc, private_vpn + before_ipc, 1)
                     if source.name == "Bar.qml":
                         # Umbriel panel drag feedback starts on Alt+left PRESS,
                         # before the original Sway DragHandler crosses threshold.
