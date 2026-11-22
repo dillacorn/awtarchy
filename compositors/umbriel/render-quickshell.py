@@ -87,6 +87,40 @@ def render(repo: Path, destination: Path):
                     if original is not None:
                         text = capture.restore_capture_ui(
                             text, original, sway.CAPTURE_SURFACES[source.name])
+                    if source.name == "FlyoutSettings.qml":
+                        # The inline eye for Network/Bluetooth delegates to
+                        # the same owner as the header eye. No second writer
+                        # with stale state can desynchronize the window title.
+                        start = text.index(
+                            "    readonly property bool effectiveCaptureAllowed:")
+                        end = text.index(
+                            "    readonly property bool effectiveShowCaptureControl:", start)
+                        text = (text[:start]
+                                + "    readonly property bool effectiveCaptureAllowed: captureAllowed\n"
+                                + text[end:])
+                        start = text.index("    function toggleCaptureControl() {")
+                        end = text.index("    Process {\n        id: captureWriter", start)
+                        text = (text[:start]
+                                + "    function toggleCaptureControl() {\n"
+                                + "        captureToggleRequested();\n"
+                                + "    }\n\n"
+                                + text[end:])
+                    if source.name in ("NetworkMenu.qml", "BluetoothMenu.qml"):
+                        # Both connectivity settings panels previously had
+                        # their own writer and no parent capture signal.
+                        state = ("                        captureAllowed: false\n"
+                                 "                        showCaptureControl: false")
+                        if text.count(state) != 1:
+                            raise ValueError("Umbriel connectivity eye state drift")
+                        text = text.replace(state,
+                            "                        captureAllowed: root.captureAllowed\n"
+                            "                        showCaptureControl: false", 1)
+                        state = "                        onResetRequested: root.resetDisplaySettings()"
+                        if text.count(state) != 1:
+                            raise ValueError("Umbriel connectivity signal drift")
+                        text = text.replace(state,
+                            state + "\n"
+                            "                        onCaptureToggleRequested: root.toggleCaptureAllowed()", 1)
                     if source.name == "DisplayScaleSettings.qml":
                         # Keep a single saved display state: wdisplays and Quick
                         # Settings use the same Umbriel display-settings helper.
@@ -262,7 +296,9 @@ def render(repo: Path, destination: Path):
     FloatingWindow {
         id: protectedVpnWindow
         visible: root.vpnOpen && !root.vpnPrivacyOpening
-        title: "Awtarchy WireGuard VPN"
+        property bool vpnPositionReady: false
+        title: "Awtarchy Flyout vpn " + (vpnPositionReady
+            ? (root.vpnCaptureAllowed ? "Public" : "Protected") : "Pending")
         color: "transparent"
         surfaceFormat.opaque: false
         // Match the normal Network flyout's saved dimensions on this monitor.
@@ -271,10 +307,14 @@ def render(repo: Path, destination: Path):
         screen: root.activeScreen
         onVisibleChanged: {
             if (visible) {
+                vpnPositionReady = false;
                 vpnPositionProcess.exec([
                     "python3", root.configHome + "/umbriel/awtarchy/scripts/vpn-position.py",
-                    root.activeMonitorName, root.placement
+                    root.activeMonitorName, root.placement, "vpn", "-1",
+                    String(root.targetScreenWidth)
                 ]);
+            } else {
+                vpnPositionReady = false;
             }
         }
         onClosed: root.closeVpnView()
@@ -298,6 +338,11 @@ def render(repo: Path, destination: Path):
                         color: Theme.foreground
                         font.family: Theme.fontFamily
                         font.pixelSize: root.scaledText(12)
+                    }
+                    CaptureEyeButton {
+                        captureAllowed: root.vpnCaptureAllowed
+                        textSize: root.scaledIcon(12)
+                        onClicked: root.vpnCaptureAllowed = !root.vpnCaptureAllowed
                     }
                     SettingsButton {
                         label: "Close"
@@ -331,11 +376,32 @@ def render(repo: Path, destination: Path):
 
     Process {
         id: vpnPositionProcess
-        // Failed placement must not change the independent capture gate.
+        // A failed or mistargeted placement never reveals a hidden flyout.
+        onExited: (exitCode, exitStatus) => {
+            if (!protectedVpnWindow.visible) return;
+            if (exitCode === 0)
+                protectedVpnWindow.vpnPositionReady = true;
+            else {
+                root.actionMessage = "VPN placement failed";
+                root.closeVpnView();
+                if (FlyoutManager.activeSurface === "network")
+                    networkWindow.visible = true;
+            }
+        }
     }
 
 """
                         text = text.replace(before_ipc, private_vpn + before_ipc, 1)
+                        marker = "    property bool vpnOpen: false\n"
+                        if text.count(marker) != 1:
+                            raise ValueError("Umbriel VPN capture state drift")
+                        text = text.replace(marker, marker
+                            + "    property bool vpnCaptureAllowed: false\n", 1)
+                        marker = "    function closeVpnView() {\n"
+                        if text.count(marker) != 1:
+                            raise ValueError("Umbriel VPN capture close drift")
+                        text = text.replace(marker, marker
+                            + "        vpnCaptureAllowed = false;\n", 1)
                     if source.name == "Bar.qml":
                         # Umbriel panel drag feedback starts on Alt+left PRESS,
                         # before the original Sway DragHandler crosses threshold.
