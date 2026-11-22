@@ -1679,3 +1679,12 @@ b8f6114bead93b94bd2115ac9c1cf73d456103a72612514687d68dfebfc19c0e	.config/quicksh
 # 2026-11-21 keyboard-first launcher and clipboard pointer ownership.
 05b071448c73aee5d176ac1eda8ede1103f89ac3ae28e3a12a95163b83d7dded	.config/quickshell/awtarchy/Launcher.qml
 6564fee62890f5735d2cda336e27cadcf07018be97e57d472465847f8c6138ca	.config/quickshell/awtarchy/ClipboardMenu.qml
+
+# Compositor-specific theme restore; current managed login and palette sources.
+8a61775197a008a3142b94eef76f3b2cbf6eeebe40ed6723f655039be71dc38c	.config/hypr/scripts/quickshell.sh
+4234e9fb1fe55fe669a80c5d2739868aee417e6e2648857a143cb32b8737d6c3	.config/hypr/scripts/quickshell_theme_apply.sh
+954d4ff1c84805eaeccc683ffc4b46fba34bbdb8e0096d436dc57b3f9d5ffc2b	.config/hypr/scripts/quickshell_theme_restore.sh
+
+# Revisions for unset XDG_CURRENT_DESKTOP handling during theme restoration.
+9e2f31e78eb0c6ef8702e2455d41f6ee00e3f2a48b8446dad98a7136066a1172	.config/hypr/scripts/quickshell.sh
+4a35a0db0496e3dd15ac1d74dd6364a7ca4f5daa0dd85ed75937855f79b539f4	.config/hypr/scripts/quickshell_theme_restore.sh

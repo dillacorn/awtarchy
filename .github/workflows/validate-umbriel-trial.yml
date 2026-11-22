@@ -17,6 +17,7 @@ on:
       - 'tests/test-umbriel-display-persistence.py'
       - 'tests/test-umbriel-power-menu.py'
       - 'tests/test-umbriel-idle.py'
+      - 'tests/test-theme-login-restore.py'
       - 'tests/test-umbriel-resize.py'
       - 'tests/test-launcher-pointer-selection.py'
       - 'tests/test-clipboard-pointer-selection.py'

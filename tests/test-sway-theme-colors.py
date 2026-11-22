@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(prefix="sway-theme-colors-") as temp:
         'QS_FOREGROUND="#eeeeee"\n'
         'QS_URGENT="#990000"\n')
     (theme_dir / "bad").write_text('NEW_ACTIVE_BORDER="notacolor"\n')
+    (theme_dir / "catppuccin-frappé").write_text((theme_dir / "test").read_text())
     log = base / "calls"
     fake_sway = fakebin / "swaymsg"
     fake_sway.write_text(
@@ -68,8 +69,12 @@ with tempfile.TemporaryDirectory(prefix="sway-theme-colors-") as temp:
     result = run("../escape")
     assert result.returncode != 0
     assert len(log.read_text().splitlines()) == 8
+    # The shipped accented theme name must work for native Sway borders.
+    result = run("catppuccin-frappé")
+    assert result.returncode == 0, result.stderr
+    assert len(log.read_text().splitlines()) == 12
     env["XDG_CURRENT_DESKTOP"] = "Hyprland"
     assert run("test").returncode != 0
-    assert len(log.read_text().splitlines()) == 8
+    assert len(log.read_text().splitlines()) == 12
 
 print("PASS: Sway theme border palette and input validation, no Hyprland IPC")

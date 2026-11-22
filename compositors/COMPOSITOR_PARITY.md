@@ -48,6 +48,7 @@ These are source-contract findings, not proof of personalized live binds.
 | --- | --- | --- |
 | Launcher Alt+P / Super+D; Super+Shift+Space as extra alias | Quickshell, no Fuzzel | Quickshell, no Fuzzel |
 | Power, clipboard, notifications, theme, browser, terminal, file manager | Adapted Quickshell/Foot | Adapted Quickshell/Foot |
+| Theme selection across compositor relogin | Restores `active-theme-sway` (first-install fallback: `active-theme`); Foot/Micro and Sway Quickshell palette restored before shell start | Restores `active-theme-umbriel` (first-install fallback: `active-theme`); Foot/Micro, Umbriel Quickshell and native border palette restored before shell start |
 | Super+Alt+E lockscreen layout editor; Super+Alt+Equal/Minus output brightness | Adapted compositor-local IPC and Sway-aware DDC | Adapted compositor-local IPC and Umbriel-aware DDC |
 | Super+W/Shift+W/Ctrl+W/Alt+W wallpaper picker/random variants | Awtwall via packaged-binary preference | Awtwall via packaged-binary preference |
 | Window focus/move arrows + hjkl; numbered workspaces, transfers, display moves | Native Sway (including Ctrl+Shift+brackets) | Native Umbriel (including Ctrl+Shift+brackets) |
