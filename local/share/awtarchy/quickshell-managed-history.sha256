@@ -1732,3 +1732,6 @@ eacbd9ee31cdbc78f80fa24646a8fe3603a841c34e16363d1141cf8b6fb71104	.config/awtarch
 
 # 2026-11-22 use the packaged-first shared Awtwall launcher from Hyprland binds and session startup.
 dfedab491ef1dc076a9579bbf6ac15348fc658b83296acdcbc2e22c23119b116	.config/hypr/hyprland.lua
+
+# 2026-11-22 DDC watcher stops startup retries on a valid live brightness reply.
+99dd722e721c7b4ed61e274ceb005dd6738e5717734d31ea3af97cb69dce8ef4	.config/hypr/scripts/ddc_brightness.sh
