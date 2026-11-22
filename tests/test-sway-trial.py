@@ -228,6 +228,8 @@ for manifest in ("sync.py", "setup.sh"):
 backend = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
 assert backend.is_file() and not backend.is_symlink()
 assert "quickshell-state.json" in backend.read_text()
+assert "awtarchy/scripts/idle_inhibitor_global.sh" in (TRIAL / "setup.sh").read_text()
+assert "awtarchy/scripts/idle_inhibitor_global.sh" in (TRIAL / "sync.py").read_text()
 assert 'HYPR_QUICKSHELL_SCRIPT' in backend.read_text()
 # Execute the real wrappers with a private fake shared backend. No Hyprland
 # config is present, and manager selection/argument forwarding must be exact.
