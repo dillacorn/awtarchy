@@ -1,8 +1,8 @@
-# Maintained optional Sway compositor in Awtarchy v4.2.0
+# Sway in Awtarchy
 
-Sway is an optional second compositor. Hyprland remains the default.
-Both can be installed at once with independently managed compositor and
-Quickshell profiles. Use `awtarchy compositor` to manage them.
+Awtarchy maintains **Umbriel, Sway, and Hyprland**, without a project-preferred
+default compositor. Sway can be installed alongside the others, with its own
+compositor and Quickshell profiles. Use `awtarchy compositor` to manage them.
 Older trial-specific paths remain for safe upgrades.
 SwayFX is deferred and must never be installed alongside Sway.
 
