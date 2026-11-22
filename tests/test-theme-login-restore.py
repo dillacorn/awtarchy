@@ -129,6 +129,42 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     assert (state / "active-theme-sway").read_text() == "pink\n"
     assert (state / "active-theme-umbriel").read_text() == "catppuccin-frappé\n"
 
+    # Simulate an update that re-staged the global Hyprland Foot palette.
+    # The post-update hook must restore the *current* compositor selection
+    # immediately, without requiring logout or changing Hyprland's selection.
+    runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
+    hook_start = runtime.index("reapply_active_compositor_theme_after_update() {")
+    hook_end = runtime.index("\n}\n", hook_start) + 2
+    hook = runtime[hook_start:hook_end]
+    assert "\n  reapply_active_compositor_theme_after_update\n" in runtime
+    def restore_after_update(compositor):
+        harness = (
+            "set -euo pipefail\n"
+            "run_target() { \"$@\"; }\n"
+            "warn() { printf '%s\\n' \"$*\" >&2; }\n"
+            "log() { :; }\n"
+            "HOME_DIR=\"$HOME\"\n"
+            "STATE_DIR=\"$HOME/.local/state/awtarchy\"\n"
+            + hook + "\n"
+            "reapply_active_compositor_theme_after_update\n"
+        )
+        result = subprocess.run(["bash", "-c", harness],
+                                env=dict(env, XDG_CURRENT_DESKTOP=compositor),
+                                capture_output=True, text=True, timeout=25)
+        assert result.returncode == 0, (compositor, result.stderr)
+        return result
+
+    stock_foot = (ROOT / "config/foot/foot.ini").read_bytes()
+    for compositor in ("umbriel", "sway"):
+        (cfg / "foot/foot.ini").write_bytes(stock_foot)
+        restore_after_update(compositor)
+        assert_palette(compositor)
+        assert (state / "active-theme").read_text() == "gruvbox\n"
+
+    (cfg / "foot/foot.ini").write_bytes(stock_foot)
+    restore_after_update("hyprland")
+    assert (cfg / "foot/foot.ini").read_bytes() == stock_foot
+
     # An optional compositor with no selection inherits Hyprland only once.
     (state / "active-theme-sway").unlink()
     restore("sway")
