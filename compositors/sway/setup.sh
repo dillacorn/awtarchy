@@ -102,6 +102,8 @@ shared_volume_source="$repo/config/awtarchy/scripts/quickshell_volume.sh"
 shared_volume_target="$config/awtarchy/scripts/quickshell_volume.sh"
 shared_awtwall_source="$repo/config/awtarchy/scripts/awtwall.sh"
 shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
+shared_wireguard_source="$repo/config/awtarchy/scripts/quickshell_wireguard.sh"
+shared_wireguard_target="$config/awtarchy/scripts/quickshell_wireguard.sh"
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
 [[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
@@ -152,6 +154,11 @@ shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
 [[ ! -e "$shared_awtwall_target" && ! -L "$shared_awtwall_target" ||
    ( -f "$shared_awtwall_target" && ! -L "$shared_awtwall_target" ) ]] ||
     { fail "Unsafe shared Awtwall helper destination"; exit 1; }
+[[ -f "$shared_wireguard_source" && ! -L "$shared_wireguard_source" ]] ||
+    { fail "Missing safe shared WireGuard helper source"; exit 1; }
+[[ ! -e "$shared_wireguard_target" && ! -L "$shared_wireguard_target" ||
+   ( -f "$shared_wireguard_target" && ! -L "$shared_wireguard_target" ) ]] ||
+    { fail "Unsafe shared WireGuard helper destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
@@ -221,6 +228,8 @@ done
     install -m 0755 -- "$shared_volume_source" "$shared_volume_target"
 [[ -e "$shared_awtwall_target" ]] ||
     install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"
+[[ -e "$shared_wireguard_target" ]] ||
+    install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then
