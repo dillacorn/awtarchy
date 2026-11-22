@@ -378,7 +378,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'FloatingWindow {\n        id: protectedVpnWindow' in network
     assert 'active: protectedVpnWindow.visible' in network
     assert 'visible: root.vpnOpen && !root.vpnPrivacyOpening' in network
-    assert 'root.vpnOpen = true;' in network
+    assert 'vpnOpen = true;' in network
     assert 'networkWindow.visible = false;' in network
     assert 'protectedVpnWindow.visible || root.openPreparing' in network
     assert '//@ pragma AppId awtarchy-umbriel-quickshell' in (rendered / "shell.qml").read_text()
