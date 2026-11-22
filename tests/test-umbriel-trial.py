@@ -557,7 +557,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         # The old file remains untouched while only displays become active.
         old_data = ('[output."DP-3"]\nscale = 1.0\n'
                     '[keybinds]\n"Alt+H" = "window-close"\n')
-        legacy = display.parent / "migrated.toml"
+        legacy = display.parent.parent / "migrated.toml"
         legacy.write_text(old_data)
         display.unlink()
         sync.reconcile(ROOT, home, "apply")
