@@ -61,6 +61,41 @@ def render(repo: Path, destination: Path):
                     shutil.copyfile(source, result / target)
                     continue
                 if source.suffix == ".qml":
+                    if source.name == "Launcher.qml":
+                        # Umbriel's native spawn records the selected output and
+                        # workspace, including when the window maps after a
+                        # workspace switch. Preserve cwd and argv exactly using
+                        # shell quoting; never parse a .desktop command as text.
+                        before = r"""        const workingDirectory = entry.workingDirectory || "";
+        if (entry.runInTerminal) {
+            Quickshell.execDetached({
+                command: ["foot", ...entry.command],
+                workingDirectory: workingDirectory
+            });
+        } else {
+            Quickshell.execDetached({
+                command: entry.command,
+                workingDirectory: workingDirectory
+            });
+        }
+"""
+                        after = r"""        const workingDirectory = entry.workingDirectory || "";
+        const args = entry.runInTerminal ? ["foot", ...entry.command] : [...entry.command];
+        if (args.length === 0)
+            return;
+        // Each argument is one shell token; never interpolate unquoted data.
+        const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
+        let command = args.map(quote).join(" ");
+        if (workingDirectory.length > 0)
+            command = "cd -- " + quote(workingDirectory) + " && " + command;
+        // Umbriel records a Wayland activation token and original workspace.
+        Quickshell.execDetached({
+            command: ["umbriel", "msg", "spawn", command]
+        });
+"""
+                        if text.count(before) != 1:
+                            raise ValueError("Umbriel launcher activation source changed")
+                        text = text.replace(before, after, 1)
                     if source.name == "SwayFlyoutWindow.qml":
                         # Live-resize Umbriel layer-shell panels throughout the
                         # pointer drag. Leave the Sway profile untouched.
