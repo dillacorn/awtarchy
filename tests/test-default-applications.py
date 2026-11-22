@@ -12,7 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "config/awtarchy/scripts/default_applications.py"
 LEGACY_SCRIPT = ROOT / "config/hypr/scripts/default_applications.py"
-assert SCRIPT.read_bytes() == LEGACY_SCRIPT.read_bytes()
+assert SCRIPT.is_file() and not LEGACY_SCRIPT.exists(), "duplicate launcher source was not retired"
 LUA = (ROOT / "config/hypr/hyprland.lua").read_text(encoding="utf-8")
 TIPS = (ROOT / "config/hypr/scripts/awtarchy-tips-tui.sh").read_text(encoding="utf-8")
 QUICKSETTINGS = (ROOT / "config/quickshell/awtarchy/QuickSettings.qml").read_text(encoding="utf-8")
