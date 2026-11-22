@@ -500,6 +500,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
                     "BluetoothMenu.qml", "BatteryMenu.qml"):
         qml = (rendered / surface).read_text()
         assert 'readonly property bool captureAllowed: true' in qml, surface
+        assert 'savedView.captureAllowed !== captureAllowed' not in qml, surface
         assert 'CaptureEyeButton {' in qml, surface
     assert (rendered / "UmbrielFlyoutWindow.qml").is_file()
     live_flyout = (rendered / "UmbrielFlyoutWindow.qml").read_text()
