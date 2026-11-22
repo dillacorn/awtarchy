@@ -15,6 +15,9 @@ SYNC = (UMB / "sync.py").read_text()
 SESSION = (UMB / "session.sh").read_text()
 assert tomllib.loads((UMB / "config.toml").read_text())["environment"]["MOZ_WAKE_LOCK_TYPE"] == "WaylandIdleInhibit"
 assert "export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit" in SESSION
+assert '$config/awtarchy/scripts/idle_inhibitor_global.sh' in ((UMB / "idle-action.sh").read_text())
+assert 'configHome + "/awtarchy/scripts/idle_inhibitor_global.sh"' in (ROOT / "config/quickshell/awtarchy/SystemState.qml").read_text()
+assert (ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes() == (ROOT / "config/hypr/scripts/idle_inhibitor_global.sh").read_bytes()
 assert "MOZ_ENABLE_WAYLAND MOZ_WAKE_LOCK_TYPE)" in SESSION
 INSTALL = (UMB / "manage.sh").read_text()
 for name in ("idle-action.sh", "session.sh", "lock.sh", "lock-manager.sh"):
