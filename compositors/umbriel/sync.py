@@ -150,17 +150,20 @@ def display_profile(repo: Path, home: Path, target: Path) -> tuple[bytes, str]:
     predates it, extract output settings from migrated.toml without loading
     legacy shortcut mappings. An interrupted install never mines another WM.
     """
-    display = target / "display.toml"
+    display = target / "config/display.toml"
+    legacy_display = target / "display.toml"
     old = target / "migrated.toml"
-    for path in (display, old):
+    for path in (display, legacy_display, old):
         if path.is_symlink() or (path.exists() and (
                 not path.is_file() or path.stat().st_uid != os.geteuid()
                 or path.stat().st_size > 1024 * 1024)):
             raise ValueError("Unsafe Umbriel display state: " + str(path))
-    if display.is_file():
-        data = display.read_bytes()
-        tomllib.loads(data.decode("utf-8"))
-        return data, "existing Umbriel display state"
+    for candidate in (display, legacy_display):
+        if candidate.is_file():
+            data = candidate.read_bytes()
+            tomllib.loads(data.decode("utf-8"))
+            return data, ("current Umbriel display state" if candidate == display
+                          else "preserved prior Umbriel display state")
     if old.is_file():
         return display_only_from_legacy(old.read_bytes()), "historical Umbriel display state"
     native = home / ".config/umbriel/config.toml"
@@ -184,31 +187,32 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     src = repo / "compositors/umbriel"
     config = home / ".config"
     target = config / "umbriel/awtarchy"
+    target_config = target / "config"
     sources = {
         config / "umbriel/config.toml": src / "native-config.toml",
-        target / "config.toml": src / "config.toml",
+        target_config / "config.toml": src / "config.toml",
     }
     # A separate, display-only include avoids inherited keybind conflicts.
     # Existing Umbriel state takes priority on every subsequent update.
     display, source = display_profile(repo, home, target)
     print("DISPLAY PROFILE: " + source)
-    result = {target / "display.toml": display}
+    result = {target_config / "display.toml": display}
     guard_spec = importlib.util.spec_from_file_location(
         "awtarchy_umbriel_capture_guard", src / "screenshare-guard.py")
     guard_module = importlib.util.module_from_spec(guard_spec)
     guard_spec.loader.exec_module(guard_module)
-    result[target / "capture-rules.toml"] = guard_module.render_defaults()
+    result[target_config / "capture-rules.toml"] = guard_module.render_defaults()
     floating_spec = importlib.util.spec_from_file_location(
         "awtarchy_umbriel_floating", src / "floating-windows.py")
     floating_module = importlib.util.module_from_spec(floating_spec)
     floating_spec.loader.exec_module(floating_module)
-    result[target / "floating-rules.toml"] = floating_module.OFF
+    result[target_config / "floating-rules.toml"] = floating_module.OFF
     theme_spec = importlib.util.spec_from_file_location(
         "awtarchy_umbriel_colors", src / "theme-colors.py")
     theme_module = importlib.util.module_from_spec(theme_spec)
     theme_spec.loader.exec_module(theme_module)
     theme = theme_module.palette(home)
-    result[target / "theme.toml"] = theme_module.render_toml(theme)
+    result[target_config / "theme.toml"] = theme_module.render_toml(theme)
     initial_quickshell_palette = theme_module.quickshell_palette(theme)
     # On the first Umbriel install, reflect the user's last selected
     # Awtarchy theme in its own picker state; never replace a later Umbriel
@@ -296,7 +300,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         if origin.is_symlink() or not origin.is_file():
             raise ValueError("Unsafe Umbriel source " + str(origin))
         result[dst] = origin.read_bytes()
-    tomllib.loads(result[target / "config.toml"].decode())
+    tomllib.loads(result[target_config / "config.toml"].decode())
     tomllib.loads(result[config / "umbriel/config.toml"].decode())
     # Validate the full include stack before staging any live user config.
     # An invalid native config must not be installed or activated.
@@ -305,13 +309,13 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         testroot.mkdir(parents=True, exist_ok=True)
         for name, data in (
             ("config.toml", result[config / "umbriel/config.toml"]),
-            ("awtarchy/config.toml", result[target / "config.toml"]),
-            ("awtarchy/display.toml", result[target / "display.toml"]),
-            ("awtarchy/theme.toml", result[target / "theme.toml"]),
-            ("awtarchy/capture-rules.toml",
-             result[target / "capture-rules.toml"]),
-            ("awtarchy/floating-rules.toml",
-             result[target / "floating-rules.toml"]),
+            ("awtarchy/config/config.toml", result[target_config / "config.toml"]),
+            ("awtarchy/config/display.toml", result[target_config / "display.toml"]),
+            ("awtarchy/config/theme.toml", result[target_config / "theme.toml"]),
+            ("awtarchy/config/capture-rules.toml",
+             result[target_config / "capture-rules.toml"]),
+            ("awtarchy/config/floating-rules.toml",
+             result[target_config / "floating-rules.toml"]),
         ):
             dest = testroot / name
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -354,7 +358,8 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
 def safe_directories(home: Path):
     for relative in (".config", ".config/awtarchy", ".config/awtarchy/scripts",
                      ".config/umbriel",
-                     ".config/umbriel/awtarchy", ".config/umbriel/awtarchy/assets",
+                     ".config/umbriel/awtarchy", ".config/umbriel/awtarchy/config",
+                     ".config/umbriel/awtarchy/assets",
                      ".config/quickshell", ".config/quickshell/awtarchy-umbriel",
                      ".local", ".local/bin", ".local/state", ".local/state/awtarchy"):
         item = home / relative
@@ -461,6 +466,32 @@ def reconcile(repo: Path, home: Path, mode: str):
                     raise ValueError("Both legacy and new personalized Umbriel files exist: " + str(target))
                 personalized[target] = data.replace(b"umbriel/awtarchy-trial",
                                                     b"umbriel/awtarchy")
+    # #354: Move native TOML under config/ without deleting legacy files.
+    # A previous display profile is already selected by display_profile().
+    # Stock non-display files use current source; user-modified ones retain
+    # their exact bytes in the new path. A symlink/unowned legacy file is not
+    # authority to read or migrate anything.
+    extra_display = None
+    for name in ("config.toml", "display.toml", "theme.toml",
+                 "capture-rules.toml", "floating-rules.toml",
+                 "display-settings.toml"):
+        former = target_root / name
+        modern = target_root / "config" / name
+        if (former.is_symlink() or former.exists() and
+                (not former.is_file() or former.stat().st_uid != os.geteuid())):
+            raise ValueError("Unsafe legacy Umbriel config: " + str(former))
+        if (modern.is_symlink() or modern.exists() and
+                (not modern.is_file() or modern.stat().st_uid != os.geteuid())):
+            raise ValueError("Unsafe organized Umbriel config: " + str(modern))
+        if not former.is_file() or modern.exists() or name == "display.toml":
+            continue
+        data = former.read_bytes()
+        tomllib.loads(data.decode("utf-8"))
+        if name == "display-settings.toml":
+            extra_display = (modern, data)
+        elif baseline.get(str(former.relative_to(home))) != digest(data):
+            personalized[modern] = data
+
     updated = dict(baseline)
     new_files = changes = preserved = 0
     # Install display state before publishing the native include that references it.
@@ -469,6 +500,16 @@ def reconcile(repo: Path, home: Path, mode: str):
     ordered = sorted(desired, key=lambda path: (
         path == native, str(path)))
     for target in ordered:
+        # A saved monitor editor override is optional, user-owned state.
+        # Copy it only once and before switching the native include.
+        if target == native and extra_display is not None:
+            destination, old_bytes = extra_display
+            if not destination.exists() and not destination.is_symlink():
+                print(("MIGRATE PERSONAL " if mode == "apply" else
+                       "WOULD MIGRATE PERSONAL ") + str(destination.relative_to(home)))
+                if mode == "apply":
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write(destination, old_bytes, False)
         content = personalized.get(target, desired[target])
         key = str(target.relative_to(home))
         is_personal_migration = target in personalized
@@ -476,7 +517,7 @@ def reconcile(repo: Path, home: Path, mode: str):
         existing = target.read_bytes() if target.exists() else None
         if existing == content:
             if (mode == "apply" and not is_personal_migration
-                    and (target != home / ".config/umbriel/awtarchy/display.toml"
+                    and (target != home / ".config/umbriel/awtarchy/config/display.toml"
                          or baseline.get(key) == expected)):
                 updated[key] = expected
             continue

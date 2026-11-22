@@ -73,6 +73,6 @@ with tempfile.TemporaryDirectory() as tmp:
 sync = (ROOT / "compositors/umbriel/sync.py").read_text(encoding="utf-8")
 native = (ROOT / "compositors/umbriel/native-config.toml").read_text(encoding="utf-8")
 assert '"display-settings.py"' in sync
-assert 'awtarchy/display-settings.toml' in native
+assert 'awtarchy/config/display-settings.toml' in native
 assert 'display-scales.toml' not in native
 print("PASS: Umbriel Quick Settings scaling shares the wdisplays persistence owner.")

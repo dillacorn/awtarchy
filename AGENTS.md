@@ -200,6 +200,11 @@ upgrade paths, and test optional-compositor-only installations.
   `~/.config/hypr/`, `~/.config/sway/`, or `~/.config/umbriel/`.
 - Existing installed `awtarchy-trial` state directories remain supported
   until an explicit preservation-first migration is implemented and verified.
+- Native Umbriel TOML fragments now reside in
+  `~/.config/umbriel/awtarchy/config/`. The sync tool reads prior
+  `awtarchy/*.toml` files, preserves modified content, migrates the optional
+  user-authored display editor include, and retains original paths.
+  Old files must never be removed automatically.
 
 ### Mandatory compositor-parity integration contract
 

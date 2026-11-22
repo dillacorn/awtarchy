@@ -2,13 +2,13 @@
 # The official umbriel.desktop / start-umbriel entry remains package-owned.
 [include]
 files = [
-  "awtarchy/config.toml",
-  "awtarchy/theme.toml",
-  "awtarchy/display.toml",
-  "awtarchy/capture-rules.toml",
-  "awtarchy/floating-rules.toml",
+  "awtarchy/config/config.toml",
+  "awtarchy/config/theme.toml",
+  "awtarchy/config/display.toml",
+  "awtarchy/config/capture-rules.toml",
+  "awtarchy/config/floating-rules.toml",
 ]
 
 # Display editor changes belong to the user, not the generated migration.
 [include.optional]
-files = ["awtarchy/display-settings.toml"]
+files = ["awtarchy/config/display-settings.toml"]

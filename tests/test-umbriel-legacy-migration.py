@@ -62,4 +62,61 @@ with tempfile.TemporaryDirectory(prefix="umbriel-release-migration-") as temp:
         sync.reconcile(ROOT, home, "apply")
         assert (new_dir / "awtwall.sh").read_bytes().endswith(b"# PERSONAL EDIT\n")
 
+# Reconcile a pre-#354 flat Umbriel install into config/ without dropping
+# monitor state, edited capture rules, themes, or personal display overrides.
+with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
+    home = Path(temp) / "home"
+    home.mkdir()
+    with patch.object(sync.os, "geteuid", return_value=1000) if os.geteuid() == 0 else patch.object(sync.os, "geteuid", wraps=os.geteuid):
+        sync.reconcile(ROOT, home, "apply")
+        native = home / ".config/umbriel/config.toml"
+        config_root = home / ".config/umbriel/awtarchy"
+        structured = config_root / "config"
+        state = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
+        hashes = json.loads(state.read_text())["hashes"]
+        names = ("config.toml", "theme.toml", "display.toml",
+                 "capture-rules.toml", "floating-rules.toml")
+        for name in names:
+            recent = structured / name
+            former = config_root / name
+            body = recent.read_bytes()
+            former.write_bytes(body)
+            hashes[str(former.relative_to(home))] = hashlib.sha256(body).hexdigest()
+            hashes.pop(str(recent.relative_to(home)), None)
+            recent.unlink()
+        structured.rmdir()
+        native.write_bytes(native.read_bytes().replace(
+            b"awtarchy/config/", b"awtarchy/"))
+        hashes[str(native.relative_to(home))] = hashlib.sha256(native.read_bytes()).hexdigest()
+        # Personalized old config must not become a regenerated source file.
+        custom = config_root / "config.toml"
+        custom.write_bytes(custom.read_bytes() + b"\n# custom user preference\n")
+        old_display = config_root / "display.toml"
+        old_display.write_text('[output."DP-1"]\nscale = 1.25\n')
+        old_capture = config_root / "capture-rules.toml"
+        old_capture.write_bytes(old_capture.read_bytes() + b"\n# custom capture policy\n")
+        old_settings = config_root / "display-settings.toml"
+        old_settings.write_text('[output."DP-1"]\nscale = 1.5\n')
+        state.write_text(json.dumps({"version": 1, "hashes": hashes}))
+        original_files = {name: (config_root / name).read_bytes()
+                          for name in names}
+        original_settings = old_settings.read_bytes()
+
+        sync.reconcile(ROOT, home, "preview")
+        assert not structured.exists(), "Preview changed user filesystem"
+        sync.reconcile(ROOT, home, "apply")
+        assert native.read_bytes() == (ROOT / "compositors/umbriel/native-config.toml").read_bytes()
+        assert (structured / "config.toml").read_bytes() == original_files["config.toml"]
+        assert (structured / "display.toml").read_bytes() == original_files["display.toml"]
+        assert (structured / "capture-rules.toml").read_bytes() == original_files["capture-rules.toml"]
+        assert (structured / "display-settings.toml").read_bytes() == original_settings
+        for name in names:
+            assert (config_root / name).read_bytes() == original_files[name]
+        assert old_settings.read_bytes() == original_settings
+        # A second run uses the organized profile and retains personalized data.
+        sync.reconcile(ROOT, home, "apply")
+        assert (structured / "config.toml").read_bytes() == original_files["config.toml"]
+        assert (structured / "display.toml").read_bytes() == original_files["display.toml"]
+        assert (structured / "capture-rules.toml").read_bytes() == original_files["capture-rules.toml"]
+
 print("PASS: Umbriel release migration preserves legacy personal files, native config and TTY permissions")

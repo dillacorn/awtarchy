@@ -434,7 +434,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert (home / ".config/umbriel/config.toml").exists()
         # The managed native include carries theme environment into genuine
         # compositor-spawned Qt applications, not merely session.sh children.
-        installed_config = home / ".config/umbriel/awtarchy/config.toml"
+        installed_config = home / ".config/umbriel/awtarchy/config/config.toml"
         installed_env = tomllib.loads(installed_config.read_text())["environment"]
         assert installed_env["QT_QPA_PLATFORMTHEME"] == "qt5ct:qt6ct"
         assert installed_env["QT6CT_PLATFORM_PLUGIN"] == "qt6ct"
@@ -452,10 +452,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
             ROOT / "config/awtarchy/scripts/default_applications.py").read_bytes()
         assert "/awtarchy/scripts/default_applications.py" in (
             TRIAL / "config.toml").read_text()
-        display = home / ".config/umbriel/awtarchy/display.toml"
+        display = home / ".config/umbriel/awtarchy/config/display.toml"
         assert display.is_file()
         assert "keybinds" not in tomllib.loads(display.read_text())
-        assert "awtarchy/display.toml" in (TRIAL / "native-config.toml").read_text()
+        assert "awtarchy/config/display.toml" in (TRIAL / "native-config.toml").read_text()
         assert "awtarchy/migrated.toml" not in (TRIAL / "native-config.toml").read_text()
         assert not (display.parent / "migrated.toml").exists()
         # A saved display profile, including personal edits, never reimports

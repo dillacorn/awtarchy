@@ -15,7 +15,7 @@ import tempfile
 import tomllib
 
 HEADER = "# Awtarchy Umbriel display settings saved from wdisplays. User-owned.\n"
-INCLUDE = "awtarchy/display-settings.toml"
+INCLUDE = "awtarchy/config/display-settings.toml"
 CONNECTOR = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
 TRANSFORMS = ("normal", "90", "180", "270", "flipped", "flipped-90",
               "flipped-180", "flipped-270")
@@ -183,9 +183,9 @@ def persist(home: Path, before: dict, after: dict) -> bool:
     if not changed:
         return False
     require(os.geteuid() != 0, "Do not modify displays as root")
-    directory = home / ".config/umbriel/awtarchy"
+    directory = home / ".config/umbriel/awtarchy/config"
     root = home / ".config/umbriel/config.toml"
-    for path in (home, home / ".config", root.parent, directory):
+    for path in (home, home / ".config", root.parent, directory.parent, directory):
         require(not path.is_symlink() and path.is_dir() and
                 path.stat().st_uid == os.geteuid(),
                 "Unsafe Umbriel configuration directory: " + str(path))

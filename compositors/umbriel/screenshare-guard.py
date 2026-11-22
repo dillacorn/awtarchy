@@ -49,7 +49,7 @@ def paths() -> tuple[Path, Path, Path, Path]:
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if not runtime:
         raise ValueError("XDG_RUNTIME_DIR required")
-    return (root / "capture-rules.toml",
+    return (root / "config/capture-rules.toml",
             state_root() / "awtarchy/umbriel-screenshare-guard.json",
             Path(runtime) / "awtarchy-umbriel-guard-session.json",
             Path(runtime) / "awtarchy-umbriel-guard.lock")
