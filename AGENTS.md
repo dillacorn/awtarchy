@@ -155,6 +155,15 @@ Awtwall executable selection is shared at
 startup restoration also use it; Sway and Umbriel retain
 their native `awtwall.sh` paths as compatibility adapters. Do not call
 shadowing user-local Awtwall when the packaged binary exists.
+The compositor-neutral WireGuard backend lives at
+`~/.config/awtarchy/scripts/quickshell_wireguard.sh`. Sway and Umbriel
+Quickshell VPN sections must reference that shared script, not an optional
+Hyprland dotfile. This backend operates the existing `~/vpn/*.conf`
+`wg-quick` workflow rather than NetworkManager. Layer-shell VPN controls
+remain fail-closed until compositor-backed capture exclusion is available;
+the separate Umbriel `awtarchy-vpn-editor` Foot window has its own
+`block_capture` rule. Keep the user-owned VPN profiles and the
+privileged WireGuard helper unchanged.
 The compositor-neutral OBS active-output guard lives at
 `~/.config/awtarchy/scripts/obs_output_active.sh` for Sway and Umbriel.
 Optional compositor sessions must not rely on installed Hyprland idle scripts.
