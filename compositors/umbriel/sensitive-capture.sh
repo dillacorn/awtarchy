@@ -115,13 +115,21 @@ except (OSError, ValueError, KeyError, TypeError, UnicodeError) as exc:
     sys.exit(1)
 PY
 
-# Native reload updates the effective capture filter before the XDG toplevel
-# is shown. If the compositor rejects the config, keep private data unmapped.
-response="$(umbriel msg config-reload)" || {
-    printf 'Umbriel VPN: cannot activate native capture rule.\n' >&2
+# Umbriel's CLI validates the complete include graph without a running
+# compositor. A warning or error can keep the old effective configuration,
+# so do not expose VPN data unless the installed entry validates cleanly.
+entry="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/config.toml"
+if ! umbriel config validate -c "$entry" --json >/dev/null; then
+    printf 'Umbriel VPN: native configuration validation failed; panel stays closed.\n' >&2
     exit 1
-}
-python3 -c 'import json,sys; obj=json.load(sys.stdin); sys.exit(0 if isinstance(obj,dict) and "ok" in obj and "err" not in obj else 1)' <<< "$response" || {
-    printf 'Umbriel VPN: compositor did not acknowledge capture protection.\n' >&2
+fi
+
+# Unlike raw socket replies, 'umbriel msg <action>' unwraps the IPC response:
+# a successful action returns status 0 and NO stdout. Do not parse an 'ok'
+# object from the CLI; that incorrectly rejected successful config reloads.
+# An acknowledged reload never establishes screenshot safety on its own:
+# the physical capture path still requires runtime verification.
+if ! umbriel msg config-reload >/dev/null; then
+    printf 'Umbriel VPN: native capture-rule reload failed; panel stays closed.\n' >&2
     exit 1
-}
+fi
