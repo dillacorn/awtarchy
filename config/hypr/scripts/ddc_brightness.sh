@@ -218,6 +218,9 @@ query_status() {
 
 print_status_for_monitor() {
   local monitor="$1" cur max percent tooltip preview=false
+  # A valid live reply means startup succeeded even if the backend has not
+  # published a readable state cache yet.
+  DDC_LAST_STATUS_OK=false
 
   if read -r cur max < <(read_preview_status "$monitor"); then
     preview=true
@@ -258,6 +261,7 @@ Left/right click to toggle Quick Settings"
       percentage:$percentage,
       pending:$pending
     }'
+  DDC_LAST_STATUS_OK=true
 }
 
 print_status() {
@@ -382,7 +386,8 @@ print_startup_status_for_monitor() {
   for ((attempt = 1; attempt <= WATCH_STARTUP_ATTEMPTS; attempt += 1)); do
     print_status_for_monitor "$monitor"
 
-    if read_preview_status "$monitor" >/dev/null \
+    if [[ ${DDC_LAST_STATUS_OK:-false} == true ]] \
+      || read_preview_status "$monitor" >/dev/null \
       || read_cached_status "$monitor" >/dev/null; then
       return 0
     fi
