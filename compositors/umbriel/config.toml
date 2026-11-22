@@ -747,6 +747,20 @@ default_floating = true
 default_floating_size = { width = 0.45, height = 0.50 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
+# Umbriel's capture API excludes XDG windows, not Quickshell layer-shell.
+# The dedicated WireGuard FloatingWindow in the Awtarchy Umbriel Quickshell
+# uses this shell-wide app-id. Install the rule BEFORE mapping VPN contents;
+# never expose VPN profiles in the ordinary Network PanelWindow.
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+default_floating = true
+border_width = 0
+outer_border_width = 0
+corner_radius = 0
+title_bar = "off"
+shadow = false
+block_capture = true
+
 # The existing WireGuard profile editor launches Foot with this exact app-id.
 # Keep imported private keys readable locally, but exclude its XDG window from
 # screenshots and screen shares. This does not protect Quickshell layer-shell.
