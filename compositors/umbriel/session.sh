@@ -20,8 +20,12 @@ export QT_QPA_PLATFORMTHEME=qt5ct:qt6ct
 export QT6CT_PLATFORM_PLUGIN=qt6ct
 export GDK_BACKEND=wayland,x11
 export MOZ_ENABLE_WAYLAND=1
+# Firefox's portal wake lock can silently fail under wlroots-compatible WMs.
+# Native Wayland idle-inhibit lets the compositor re-arm timers on video pause.
+export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit
 session_env=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
-             QT_QPA_PLATFORMTHEME QT6CT_PLATFORM_PLUGIN GDK_BACKEND MOZ_ENABLE_WAYLAND)
+             QT_QPA_PLATFORMTHEME QT6CT_PLATFORM_PLUGIN GDK_BACKEND
+             MOZ_ENABLE_WAYLAND MOZ_WAKE_LOCK_TYPE)
 if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     dbus-update-activation-environment --systemd "${session_env[@]}" || true
 fi
@@ -32,7 +36,7 @@ if [[ -f "$trial/mode-control.py" && ! -L "$trial/mode-control.py" ]]; then
     python3 "$trial/mode-control.py" sync || \
         printf 'Umbriel input mode state unavailable\n' >&2
 fi
-theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/quickshell_theme_restore.sh"
+theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
 if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
     bash "$theme_restore" ||
         printf 'Umbriel: selected theme could not be restored; keeping existing application colors.\n' >&2

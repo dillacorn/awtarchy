@@ -4291,27 +4291,29 @@ copy_awtarchy_configs_stage() {
   for dir in "${config_dirs[@]}"; do
     if [[ -d "${REPO_DIR}/config/${dir}" ]]; then
       if [[ "$dir" == awtarchy ]]; then
-        local shared_src shared_dest directory
-        # The same helper serves every compositor. Never overwrite a custom
-        # script, or the user-owned default-applications.json in this folder.
-        local shared_src="${REPO_DIR}/config/awtarchy/scripts/default_applications.py"
-        local shared_dest="${HOME_DIR}/.config/awtarchy/scripts/default_applications.py"
-        [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
-          die "Missing safe shared default-applications helper"
+        local shared_src shared_dest directory helper
+        # Shared scripts are self-contained and safe to stage for any supported
+        # compositor. Never overwrite user-edited scripts or private settings.
         for directory in "${HOME_DIR}/.config/awtarchy" "${HOME_DIR}/.config/awtarchy/scripts"; do
           [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] ||
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        if [[ -e "$shared_dest" || -L "$shared_dest" ]]; then
-          if [[ -L "$shared_dest" || ! -f "$shared_dest" ]] ||
-             ! run_as_target cmp -s -- "$shared_src" "$shared_dest"; then
-            warn "PRESERVE personalized shared helper: $shared_dest"
+        for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh; do
+          shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
+          shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
+          [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
+            die "Missing safe shared Awtarchy helper: $helper"
+          if [[ -e "$shared_dest" || -L "$shared_dest" ]]; then
+            if [[ -L "$shared_dest" || ! -f "$shared_dest" ]] ||
+               ! run_as_target cmp -s -- "$shared_src" "$shared_dest"; then
+              warn "PRESERVE personalized shared helper: $shared_dest"
+            fi
+          else
+            retry_command run_as_target install -m 0755 -- "$shared_src" "$shared_dest" ||
+              die "Could not install shared Awtarchy helper: $helper"
           fi
-        else
-          retry_command run_as_target install -m 0644 -- "$shared_src" "$shared_dest" ||
-            die "Could not install shared default-applications helper"
-        fi
+        done
       elif [[ "$dir" == hypr ]] && ! compositor_has_hyprland; then
         # Sway reuses Awtarchy desktop helpers, but Sway-only must not replace
         # existing Hyprland Lua/idle/privacy compositor configuration.
@@ -4412,12 +4414,15 @@ EOF
   if [[ -d "${HOME_DIR}/.config/hypr/scripts" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/scripts" -type f -exec chmod +x {} + 2>/dev/null || true
   fi
-  # Only the installed shared script is executable; preferences stay private.
-  if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" &&
-        ! -L "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ]]; then
-    run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/default_applications.py" ||
-      die "Could not set shared default-applications helper permissions"
-  fi
+  # Shared scripts are executable; user preferences remain private.
+  local shared_helper
+  for shared_helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh; do
+    if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
+          ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
+      run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||
+        die "Could not set shared helper permissions: $shared_helper"
+    fi
+  done
   if [[ -d "${HOME_DIR}/.config/hypr/themes" ]]; then
     run_as_target find "${HOME_DIR}/.config/hypr/themes" -type f -exec chmod +x {} + 2>/dev/null || true
   fi
@@ -6059,6 +6064,36 @@ start_update_aur_sudo_keepalive() {
     done
   ) &
   UPDATE_AUR_SUDO_KEEPALIVE_PID=$!
+}
+
+# Managed updates stage the shared Foot palette using the global Hyprland
+# theme. In Sway/Umbriel, restore that session's own selected theme after all
+# managed files are committed, just as session startup already does.
+reapply_active_compositor_theme_after_update() {
+  local desktop="${XDG_CURRENT_DESKTOP:-}" helper=""
+  desktop="${desktop,,}"
+  case "$desktop" in
+    sway|umbriel) ;;
+    *) return 0 ;;
+  esac
+  [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 0
+
+  helper="${HOME_DIR}/.config/awtarchy/scripts/quickshell_theme_restore.sh"
+  if [[ ! -f "$helper" || -L "$helper" ]]; then
+    warn "Could not restore the current ${desktop} theme: theme helper is unavailable."
+    return 0
+  fi
+
+  log "Restoring the current ${desktop} theme to Foot and shared applications..."
+  if ! run_target env \
+    "HOME=${HOME_DIR}" \
+    "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+    "XDG_STATE_HOME=${STATE_DIR%/awtarchy}" \
+    "XDG_CURRENT_DESKTOP=${desktop}" \
+    "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}" \
+    bash "$helper"; then
+    warn "Could not restore the current ${desktop} theme; it will be retried on next login."
+  fi
 }
 
 reapply_cursor_theme_after_update() {
@@ -8354,6 +8389,25 @@ apply_plan() {
     [[ -n "$class" ]] || continue
     validate_plan_row "$class" "$rel" "$local_file" "$target_file" "$baseline_file" \
       || { FAILED+=("${rel:-unsafe-plan-row}"); rollback_changes; return 1; }
+    # Sharing compositor-neutral helpers must never overwrite a customized
+    # prior helper or its new destination in preserve mode. Exact managed
+    # stock copies still update normally; unknown files are retained.
+    if [[ "$UPDATE_MODE" == "preserve" ]] &&
+       { [[ "$rel" == ".config/hypr/scripts/foot_theme_live.py" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/foot_theme_live.py" ]] ||
+         [[ "$rel" == ".config/hypr/scripts/quickshell_theme_restore.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/quickshell_theme_restore.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/quickshell_application_state.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/idle_inhibitor_global.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/obs_output_active.sh" ]]; }; then
+      case "$class" in
+        USER|LEGACY|BOTH)
+          PRESERVED+=("$rel")
+          warn "PRESERVE customized legacy/shared helper: $rel (shared helper is now authoritative)"
+          continue
+          ;;
+      esac
+    fi
     case "$class" in
       NEW|OUTDATED)
         install_live_file "$rel" "$target_file" "$local_file" 0 || return 1
@@ -10969,6 +11023,7 @@ main() {
   fi
 
   reload_quickshell_update_hyprland || true
+  reapply_active_compositor_theme_after_update
   reapply_cursor_theme_after_update
   restart_hypridle_after_update
   if (( ${#BACKUPS[@]} )); then

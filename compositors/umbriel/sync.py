@@ -225,34 +225,47 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
             else:
                 result[home / ".local/state/awtarchy/active-theme-umbriel"] = (
                     name + "\n").encode()
-    for name in ("session.sh", "diagnose-session.sh", "awtwall.sh", "ipc.sh", "monitor-info.py", "workspace-state.py",
+    for name in ("session.sh", "application-state.sh", "diagnose-session.sh", "awtwall.sh", "ipc.sh", "monitor-info.py", "workspace-state.py",
                  "workspace-events.py", "capture.sh", "toggle-utility.py",
                  "display-settings.py", "lock.sh", "lock-manager.sh", "lock-capture.sh",
                  "idle-action.sh", "idle-manager.py", "swayidle.conf",
                  "mode-control.py", "resize.py", "animations.sh",
                  "default-apps.sh", "steam-layout.sh", "workspace-nav.py",
                  "screenshare-guard.sh", "screenshare-guard.py",
+                 "sensitive-capture.sh",
                  "floating-windows.sh", "floating-windows.py", "position.sh", "runtime-rules.sh", "theme-apply.sh", "theme-colors.py"):
         sources[target / name] = src / name
-    # Quickshell's save/copy/reset operations target the isolated compositor
-    # helper, not the Hyprland executable. The old staging omitted this file,
-    # so every flyout Save appeared successful while its command failed.
-    shared_state = repo / "config/hypr/scripts/quickshell_application_state.sh"
-    if not shared_state.is_file() or shared_state.is_symlink():
-        raise ValueError("Unsafe shared Quickshell state helper")
-    state_body = shared_state.read_text(encoding="utf-8")
-    old_state = '/hypr/scripts/quickshell.sh'
-    if state_body.count(old_state) != 1:
-        raise ValueError("Shared Quickshell state manager source changed")
-    state_body = state_body.replace(
-        old_state, '/umbriel/awtarchy/quickshell.sh', 1)
-    result[target / "application-state.sh"] = state_body.encode()
-
+    # Native wrapper dispatches Quickshell save/copy/reset through the one
+    # shared implementation; its compositor-specific manager path is explicit.
     # Default applications are a genuinely shared helper, not Hyprland state.
     shared_app = repo / "config/awtarchy/scripts/default_applications.py"
     if shared_app.is_symlink() or not shared_app.is_file():
         raise ValueError("Missing or unsafe shared default-applications helper")
     result[home / ".config/awtarchy/scripts/default_applications.py"] = shared_app.read_bytes()
+    shared_sound = repo / "config/awtarchy/scripts/screenshot_sound.sh"
+    if shared_sound.is_symlink() or not shared_sound.is_file():
+        raise ValueError("Missing or unsafe shared screenshot sound helper")
+    result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
+    shared_foot = repo / "config/awtarchy/scripts/foot_theme_live.py"
+    if shared_foot.is_symlink() or not shared_foot.is_file():
+        raise ValueError("Missing or unsafe shared Foot theme helper")
+    result[home / ".config/awtarchy/scripts/foot_theme_live.py"] = shared_foot.read_bytes()
+    shared_restore = repo / "config/awtarchy/scripts/quickshell_theme_restore.sh"
+    if shared_restore.is_symlink() or not shared_restore.is_file():
+        raise ValueError("Missing or unsafe shared theme restore helper")
+    result[home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"] = shared_restore.read_bytes()
+    shared_state = repo / "config/awtarchy/scripts/quickshell_application_state.sh"
+    if shared_state.is_symlink() or not shared_state.is_file():
+        raise ValueError("Missing or unsafe shared application state helper")
+    result[home / ".config/awtarchy/scripts/quickshell_application_state.sh"] = shared_state.read_bytes()
+    shared_idle = repo / "config/awtarchy/scripts/idle_inhibitor_global.sh"
+    if shared_idle.is_symlink() or not shared_idle.is_file():
+        raise ValueError("Missing or unsafe shared idle inhibitor")
+    result[home / ".config/awtarchy/scripts/idle_inhibitor_global.sh"] = shared_idle.read_bytes()
+    shared_obs = repo / "config/awtarchy/scripts/obs_output_active.sh"
+    if shared_obs.is_symlink() or not shared_obs.is_file():
+        raise ValueError("Missing or unsafe shared OBS guard")
+    result[home / ".config/awtarchy/scripts/obs_output_active.sh"] = shared_obs.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"

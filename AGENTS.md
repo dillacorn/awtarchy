@@ -124,15 +124,48 @@ Do not assume old Awtarchy architecture still exists. Inspect these current entr
 ### Shared compositor scripts
 
 Genuinely compositor-neutral user helpers are progressively staged under
-`~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. The first
-shared helper is `default_applications.py`, which owns shared app preferences
-at `~/.config/awtarchy/default-applications.json`. Hyprland, Sway and
-Umbriel call the same installed helper. The historical Hyprland
+`~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. Shared helpers include `default_applications.py`, which owns shared app preferences
+at `~/.config/awtarchy/default-applications.json`, and `screenshot_sound.sh`,
+which owns the compositor-neutral screenshot/login sound settings and playback.
+The compositor-neutral `foot_theme_live.py` provides live Foot recoloring for
+all sessions under the same shared directory, while the historical Hyprland
+path remains a Python-compatible adapter for existing callers. The
+compositor-aware `quickshell_theme_restore.sh` is also shared; Sway/Umbriel
+session startup, the Hyprland Quickshell manager, and the post-update theme
+restore use the single shared implementation. The old Hyprland path is kept
+as a Bash-compatible adapter.
+The `quickshell_application_state.sh` implementation is also installed in
+the shared Awtarchy directory. Sway and Umbriel use tiny native
+`application-state.sh` adapters to supply their own Quickshell manager path;
+the original Hyprland state script remains unchanged for compatibility.
+Do not make optional compositor application-state saves depend on installed
+Hyprland scripts.
+The compositor-neutral OBS active-output guard lives at
+`~/.config/awtarchy/scripts/obs_output_active.sh` for Sway and Umbriel.
+Optional compositor sessions must not rely on installed Hyprland idle scripts.
+Hyprland retains its existing native OBS detector for compatibility.
+The compositor-neutral `idle_inhibitor_global.sh` is likewise staged under
+`~/.config/awtarchy/scripts/`; `SystemState.qml` and both Sway/Umbriel idle
+actions must use that shared backend. Keep the legacy Hyprland copy for
+existing entrypoints. Never claim manual idle inhibition works from a stock
+config that assumes an optional compositor has Hyprland scripts installed.
+Hyprland, Sway and Umbriel call the same installed implementations through
+native entrypoints where required. The historical Hyprland
 source copy is retired. A successful, accepted managed update removes the
 installed legacy duplicate only when it is target-user-owned, byte-identical
 to the shared helper, unreferenced by known live configurations, and neither
 the file nor its relevant parent directories are symlinks. Personalized,
 linked, referenced, or unrecognized old copies remain untouched.
+
+Firefox video idle parity on Sway and Umbriel uses the native/session-scoped
+`MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` environment setting. Keep Firefox's
+native Wayland idle-inhibit protocol responsible for timer re-arming after
+playback ends; do not replace it with a timeout-only one-shot guard that
+could leave a previously deferred lock untriggered until user activity.
+For Umbriel, declare the variable in native `compositors/umbriel/config.toml`
+`[environment]` as well as importing it through the session helper so direct
+Umbriel `spawn` launchers inherit it. Sway sets it in the Ly/TTY wrapper
+before starting its compositor. Hyprland's existing media guard is separate.
 
 Keep native IPC/session adapters in their compositor directories. Do not
 silently overwrite customized shared helpers or create another Quickshell

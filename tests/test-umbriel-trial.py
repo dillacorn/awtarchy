@@ -20,7 +20,46 @@ for script in (TRIAL / "session.sh", TRIAL / "awtwall.sh", TRIAL / "ipc.sh",
                TRIAL / "runtime-rules.sh", TRIAL / "diagnose-session.sh",
                ROOT / "local/bin/awtarchy"):
     subprocess.run(["bash", "-n", str(script)], check=True)
+# The Umbriel VPN flyout must fail closed until layer-shell capture
+# exclusion is verified. A failed lock must never open a private VPN panel.
+vpn_gate = TRIAL / "sensitive-capture.sh"
+subprocess.run(["bash", "-n", str(vpn_gate)], check=True)
+with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
+    env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(Path(temp) / ".config"),
+               XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-test")
+    def vpn_command(command, environment=env):
+        return subprocess.run(["bash", str(vpn_gate), "network", command],
+                              env=environment, text=True, capture_output=True,
+                              timeout=8)
+    denied = vpn_command("lock")
+    assert denied.returncode != 0
+    assert "cannot currently exclude Quickshell layer-shell VPN panels" in denied.stderr
+    assert vpn_command("unlock").returncode == 0
+    assert vpn_command("not-an-action").returncode != 0
+    assert vpn_command("lock", dict(env, XDG_CURRENT_DESKTOP="sway")).returncode != 0
+    missing_session = dict(env)
+    missing_session.pop("XDG_CURRENT_DESKTOP")
+    assert vpn_command("lock", missing_session).returncode != 0
+    missing = subprocess.run(["bash", str(Path(temp) / "not-installed.sh"), "network", "lock"],
+                             env=env, capture_output=True, text=True, timeout=8)
+    assert missing.returncode != 0, "Missing helper must reach process exit handler"
+    assert not (Path(temp) / ".config").exists(), "VPN privacy gate wrote state"
+
 config = tomllib.loads((TRIAL / "config.toml").read_text())
+# Native Umbriel spawn/keybind applications must inherit the Qt palette
+# before autostart runs. Exporting these only in session.sh is insufficient.
+umbriel_session = (TRIAL / "session.sh").read_text()
+sway_session = (ROOT / "compositors/sway/session-launch.sh").read_text()
+for key, value in (("QT_QPA_PLATFORMTHEME", "qt5ct:qt6ct"),
+                   ("QT6CT_PLATFORM_PLUGIN", "qt6ct")):
+    assert config["environment"][key] == value, key
+    assert f"export {key}={value}" in umbriel_session, key
+    assert f"export {key}={value}" in sway_session, key
+    assert key in umbriel_session.split("session_env=(", 1)[1].split(")", 1)[0], key
+# The checked-in Qt6 palette remains dark; never rewrite personalized qt6ct.
+qt6 = (ROOT / "config/qt6ct/qt6ct.conf").read_text()
+assert "style=kvantum-dark" in qt6
+assert "color_scheme_path=/usr/share/qt6ct/colors/darker.conf" in qt6
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key. Bind it to
 # Alt while retaining Awtarchy's Super keyboard navigation explicitly.
@@ -281,6 +320,29 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert (rendered / "UmbrielBridge.qml").is_file()
     assert "native portal" in (rendered / "ScreenSharePicker.qml").read_text()
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
+    network = (rendered / "NetworkMenu.qml").read_text()
+    assert 'readonly property bool vpnLayerCaptureSupported: false' in network
+    assert 'if (!vpnLayerCaptureSupported) {' in network
+    assert 'visible: root.vpnOpen && root.vpnLayerCaptureSupported' in network
+    assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/sensitive-capture.sh"' in network
+    assert 'vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"])' in network
+    assert 'root.vpnPrivacyError = "Cannot verify screenshot or screen-share protection' in network
+    assert 'visible: root.vpnPrivacyError.length > 0 && !root.settingsOpen' in network
+    assert 'if (exitCode !== 0)' in network
+    assert 'root.vpnOpen = false;' in network
+    assert 'root.showVpnAfterPrivacyLock();' in network
+    capture_eye = (rendered / "CaptureEyeButton.qml").read_text()
+    assert 'opacity: 0.4' in capture_eye, "Unsupported eye icon must appear disabled"
+    assert 'onClicked: {}' in capture_eye
+    assert 'onClicked: root.clicked()' not in capture_eye
+    assert 'ToolTip.visible: captureMouse.containsMouse' in capture_eye
+    assert "Capture exclusion is unavailable for Quickshell flyouts" in capture_eye
+    for surface in ("Launcher.qml", "ClipboardMenu.qml", "Notifications.qml",
+                    "NetworkMenu.qml", "QuickSettings.qml",
+                    "BluetoothMenu.qml", "BatteryMenu.qml"):
+        qml = (rendered / surface).read_text()
+        assert 'readonly property bool captureAllowed: true' in qml, surface
+        assert 'CaptureEyeButton {' in qml, surface
     assert (rendered / "UmbrielFlyoutWindow.qml").is_file()
     live_flyout = (rendered / "UmbrielFlyoutWindow.qml").read_text()
     assert "popup.resizeCommitted(popup.resizePreviewWidth," in live_flyout
@@ -321,6 +383,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "interval: 700" not in bridge
     guard = (rendered / "ScreenShareGuardCard.qml").read_text()
     assert "/umbriel/awtarchy/screenshare-guard.sh" in guard
+    assert "Quickshell flyouts are not protected in Umbriel." in guard
     floating = (rendered / "FloatingWindowsState.qml").read_text()
     assert "/umbriel/awtarchy/floating-windows.sh" in floating
     assert "awtarchy-umbriel-floating-windows-state" in floating
@@ -353,6 +416,21 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        # The managed native include carries theme environment into genuine
+        # compositor-spawned Qt applications, not merely session.sh children.
+        installed_config = home / ".config/umbriel/awtarchy/config.toml"
+        installed_env = tomllib.loads(installed_config.read_text())["environment"]
+        assert installed_env["QT_QPA_PLATFORMTHEME"] == "qt5ct:qt6ct"
+        assert installed_env["QT6CT_PLATFORM_PLUGIN"] == "qt6ct"
+        gate_target = home / ".config/umbriel/awtarchy/sensitive-capture.sh"
+        assert gate_target.read_bytes() == vpn_gate.read_bytes()
+        assert os.access(gate_target, os.X_OK), "Umbriel VPN privacy gate is not executable"
+        restore_shared = home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"
+        assert restore_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh").read_bytes()
+        foot_shared = home / ".config/awtarchy/scripts/foot_theme_live.py"
+        assert foot_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/foot_theme_live.py").read_bytes()
+        sound_shared = home / ".config/awtarchy/scripts/screenshot_sound.sh"
+        assert sound_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/screenshot_sound.sh").read_bytes()
         shared = home / ".config/awtarchy/scripts/default_applications.py"
         assert shared.read_bytes() == (
             ROOT / "config/awtarchy/scripts/default_applications.py").read_bytes()
@@ -416,8 +494,16 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert os.access(steam_helper, os.X_OK)
         helper = home / ".config/umbriel/awtarchy/application-state.sh"
         assert helper.is_file()
-        assert "quickshell-state.json" in helper.read_text()
+        assert "/awtarchy/scripts/quickshell_application_state.sh" in helper.read_text()
         assert "/umbriel/awtarchy/quickshell.sh" in helper.read_text()
+        shared_state = home / ".config/awtarchy/scripts/quickshell_application_state.sh"
+        source_state = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
+        assert shared_state.read_bytes() == source_state.read_bytes()
+        assert "quickshell-state.json" in shared_state.read_text()
+        shared_idle = home / ".config/awtarchy/scripts/idle_inhibitor_global.sh"
+        assert shared_idle.read_bytes() == (
+            ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes()
+        assert os.access(shared_idle, os.X_OK)
         settings = home / ".config/umbriel/awtarchy/quicksettings.py"
         assert "mode-control.py" in settings.read_text()
         assert "toggle-utility.py" in settings.read_text()

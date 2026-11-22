@@ -39,6 +39,15 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
         ROOT / "config/hypr/scripts/screenshot_sound.sh"
     ).read_bytes()
 
+    shared_restore = home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"
+    assert shared_restore in desired
+    assert desired[shared_restore] == (ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh").read_bytes()
+    shared_foot = home / ".config/awtarchy/scripts/foot_theme_live.py"
+    assert shared_foot in desired
+    assert desired[shared_foot] == (ROOT / "config/awtarchy/scripts/foot_theme_live.py").read_bytes()
+    shared_sound = home / ".config/awtarchy/scripts/screenshot_sound.sh"
+    assert shared_sound in desired
+    assert desired[shared_sound] == (ROOT / "config/awtarchy/scripts/screenshot_sound.sh").read_bytes()
     shared_path = home / ".config/awtarchy/scripts/default_applications.py"
     assert shared_path in desired
     assert desired[shared_path] == (
@@ -275,6 +284,27 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     report = run("apply")
     assert "PRESERVE modified file: " + manager_key in report
     assert manager_path.read_bytes() == custom
+
+    # Do not restore a shared helper through a linked Awtarchy parent. This
+    # tests the new screenshot source even when default_apps already exists.
+    awtarchy = home / ".config/awtarchy"
+    old_awtarchy = base / "saved-awtarchy-config"
+    awtarchy.rename(old_awtarchy)
+    external = base / "user-owned-external-awtarchy"
+    (external / "scripts").mkdir(parents=True)
+    (external / "scripts/default_applications.py").write_bytes(
+        desired[home / ".config/awtarchy/scripts/default_applications.py"])
+    awtarchy.symlink_to(external, target_is_directory=True)
+    sound_on_external = external / "scripts/screenshot_sound.sh"
+    assert not sound_on_external.exists()
+    try:
+        run("apply")
+    except ValueError as error:
+        assert "Unsafe shared Awtarchy directory" in str(error), str(error)
+    else:
+        raise AssertionError("Symlinked Awtarchy parent was accepted")
+    assert not sound_on_external.exists()
+    assert (old_awtarchy / "scripts/screenshot_sound.sh").exists()
 
 
 # Hot activation must target exactly this Awtarchy Sway session. Mock the

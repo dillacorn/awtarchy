@@ -77,6 +77,7 @@ jobs:
           python tests/test-sway-modes.py
           python tests/test-sway-screen-picker.py
           python tests/test-sway-idle.py
+          python tests/test-shared-obs-idle.py
           python tests/test-sway-source-refresh.py
           python tests/test-sway-monitors.py
           python tests/test-sway-quickshell-parity.py

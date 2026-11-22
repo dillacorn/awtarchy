@@ -1667,7 +1667,7 @@ Use Update configs to refresh installed compositor profiles."
         title="Install Sway
 
 Install Sway and required dependencies.
-Import compatible Hyprland settings when available.
+Import compatible display settings only when no Sway display state exists.
 Preserve existing Sway and Hyprland configurations.
 Keep Hyprland installed."
         action="Install" ;;
@@ -1720,7 +1720,7 @@ compositor_offer_once() {
   local marker="$TARGET_HOME/.local/state/awtarchy/compositor-v420-offered" choice
   [[ ! -e "$marker" && ! -L "$marker" ]] || return 0
   choice="$(single_select_menu \
-    $'Awtarchy v4.2.0 introduces optional Sway support.\nHyprland remains the default and is preserved. Explore Sway?' 0 \
+    $'Awtarchy v4.2.0 introduces optional Sway support.\nYour current compositor stays installed. Explore Sway?' 0 \
     "Yes, open compositor management" "No, keep my current compositor")" || return 0
   install -d -m 0755 "$TARGET_HOME/.local/state/awtarchy"
   : >"$marker"

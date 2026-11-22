@@ -107,6 +107,8 @@ jobs:
           bash -n config/hypr/scripts/quickshell_sensitive_capture.sh
           bash -n config/hypr/scripts/quickshell_theme_apply.sh
           bash -n config/hypr/scripts/quickshell_theme_restore.sh
+          bash -n config/awtarchy/scripts/quickshell_theme_restore.sh
+          bash -n config/awtarchy/scripts/obs_output_active.sh
           bash -n config/hypr/scripts/quickshell_theme_catalog.sh
           bash -n config/hypr/scripts/quickshell_volume.sh
           bash -n config/hypr/scripts/quickshell_wireguard.sh
@@ -267,6 +269,7 @@ jobs:
             config/hypr/scripts/quickshell_sensitive_capture.sh \
             config/hypr/scripts/quickshell_theme_catalog.sh \
             config/hypr/scripts/quickshell_theme_restore.sh \
+            config/awtarchy/scripts/quickshell_theme_restore.sh \
             config/hypr/scripts/quickshell_volume.sh \
             config/hypr/scripts/quickshell_wireguard.sh \
             config/hypr/scripts/usb_refresh_fixer.sh \

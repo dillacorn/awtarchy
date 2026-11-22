@@ -20,6 +20,7 @@ on:
       - 'tests/test-umbriel-launcher-activation.py'
       - 'tests/test-umbriel-power-menu.py'
       - 'tests/test-umbriel-idle.py'
+      - 'tests/test-shared-obs-idle.py'
       - 'tests/test-theme-login-restore.py'
       - 'tests/test-umbriel-resize.py'
       - 'tests/test-launcher-pointer-selection.py'
@@ -63,6 +64,7 @@ jobs:
           python3 tests/test-umbriel-launcher-activation.py
           python3 tests/test-umbriel-power-menu.py
           python3 tests/test-umbriel-idle.py
+          python3 tests/test-shared-obs-idle.py
           python3 tests/test-umbriel-resize.py
           python3 tests/test-umbriel-tty.py
           python3 tests/test-launcher-pointer-selection.py

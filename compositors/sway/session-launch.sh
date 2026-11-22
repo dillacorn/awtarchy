@@ -24,6 +24,8 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export QT_QPA_PLATFORMTHEME=qt5ct:qt6ct
 export QT6CT_PLATFORM_PLUGIN=qt6ct
 export MOZ_ENABLE_WAYLAND=1
+# Prefer Firefox's native idle-inhibit-v1 protocol over a broken portal fallback.
+export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit
 export GDK_SCALE=1
 export QT_SCALE_FACTOR=1
 export XCURSOR_SIZE=24

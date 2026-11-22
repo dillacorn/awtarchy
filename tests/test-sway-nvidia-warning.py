@@ -24,7 +24,17 @@ new_tail = (
     'exec /usr/bin/sway "${sway_args[@]}" --config "$configuration"\n'
 )
 assert session.endswith(new_tail), "Unexpected NVIDIA launcher implementation"
-original = session[: -len(new_tail)] + old_line
+wake_lock_change = (
+    "# Prefer Firefox's native idle-inhibit-v1 protocol over a broken portal fallback.\n"
+    "export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit\n"
+)
+assert session.count(wake_lock_change) == 1
+previous_stock = session.replace(wake_lock_change, "")
+previous_hash = subprocess.run(["git", "hash-object", "--stdin"], input=previous_stock,
+                               text=True, capture_output=True, check=True).stdout.strip()
+assert previous_hash == "d551c02191456082c1b4e1b78d9a01f29de33d91", previous_hash
+assert previous_hash in updater, "Current pre-fix stock Ly wrapper must be upgradable"
+original = previous_stock[: -len(new_tail)] + old_line
 stock = subprocess.run(["git", "hash-object", "--stdin"], input=original,
                        text=True, capture_output=True, check=True).stdout.strip()
 assert stock == "ffe175ba53f95f7480e478eeae63814609f8ca58", stock
@@ -109,6 +119,17 @@ with tempfile.TemporaryDirectory(prefix="sway-nvidia-contract-") as temporary:
         "awtarchy-sway-session.backup-*")), "Old stock file not backed up"
     result = update("plan")
     assert result.returncode == 0 and "current" in result.stdout, result
+    # The immediately preceding released wrapper (with NVIDIA flag but no
+    # native Firefox wake-lock override) also upgrades and is backed up.
+    target.write_text(previous_stock)
+    result = update("plan")
+    assert result.returncode == 0 and "WOULD UPDATE" in result.stdout, result
+    assert target.read_text() == previous_stock
+    result = update("apply")
+    assert result.returncode == 0 and "UPDATED:" in result.stdout, result
+    assert target.read_text() == session
+    assert any(p.read_text() == previous_stock for p in target.parent.glob(
+        "awtarchy-sway-session.backup-*")), "Previous stock wrapper not backed up"
     target.write_text("# personal customized launcher\n")
     result = update("apply")
     assert result.returncode == 0 and "PRESERVE" in result.stdout, result

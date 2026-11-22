@@ -17,6 +17,9 @@ Singleton {
     property var pendingWifiNetwork: null
     property string wifiPassword: ""
     property string actionMessage: ""
+    property string vpnPrivacyError: ""
+    // The optional compositor renderers override this at build time.
+    readonly property bool vpnLayerCaptureSupported: true
     property bool settingsOpen: false
     property bool vpnOpen: false
     property bool vpnPrivacyOpening: false
@@ -577,12 +580,21 @@ Singleton {
         }
         vpnPrivacyUnlockPending = false;
         vpnPrivacyAction = "unlock";
-        vpnPrivacyProcess.exec([root.sensitiveCaptureScript, "network", "unlock"]);
+        vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "unlock"]);
     }
 
     function openVpnView() {
         if (vpnOpen || vpnPrivacyOpening)
             return;
+        if (!vpnLayerCaptureSupported) {
+            // Make the explanation visible even when the user clicked the VPN
+            // shield while the flyout settings panel was expanded.
+            settingsOpen = false;
+            settingsPanel.resetCopySelection();
+            actionMessage = "VPN panel blocked";
+            vpnPrivacyError = "This compositor cannot exclude Quickshell VPN flyouts from screenshots or screen shares. The VPN panel remains closed.";
+            return;
+        }
         if (vpnPrivacyProcess.running) {
             actionMessage = "VPN privacy protection is still initializing";
             return;
@@ -590,11 +602,15 @@ Singleton {
         settingsOpen = false;
         settingsPanel.resetCopySelection();
         settingsMessage = "";
+        vpnPrivacyError = "";
         cancelWifiPassword();
         vpnPrivacyUnlockPending = false;
         vpnPrivacyOpening = true;
         vpnPrivacyAction = "lock";
-        vpnPrivacyProcess.exec([root.sensitiveCaptureScript, "network", "lock"]);
+        // Bash must start even when the optional compositor helper is absent;
+        // otherwise Process may fail to spawn and leave vpnPrivacyOpening stuck.
+        // A missing helper now exits nonzero and the visible fail-closed handler runs.
+        vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"]);
     }
 
     function closeVpnView() {
@@ -633,6 +649,7 @@ Singleton {
     function toggleSettings() {
         if (vpnOpen || vpnPrivacyOpening)
             closeVpnView();
+        vpnPrivacyError = "";
         settingsOpen = !settingsOpen;
         settingsPanel.resetCopySelection();
         settingsMessage = "";
@@ -652,6 +669,7 @@ Singleton {
             networkWindow.screen = targetScreen;
         placement = placementForScreen(targetScreen);
         actionMessage = "";
+        vpnPrivacyError = "";
         settingsOpen = false;
         if (vpnOpen || vpnPrivacyOpening)
             closeVpnView();
@@ -751,7 +769,8 @@ Singleton {
                 if (exitCode !== 0) {
                     root.vpnPrivacyOpening = false;
                     root.vpnOpen = false;
-                    root.actionMessage = "VPN capture protection unavailable";
+                    root.actionMessage = "VPN panel blocked";
+                    root.vpnPrivacyError = "Cannot verify screenshot or screen-share protection for this VPN panel. The VPN panel remains closed to protect private information.";
                     root.vpnPrivacyUnlockPending = false;
                     Qt.callLater(() => root.startVpnUnlock());
                     return;
@@ -778,7 +797,7 @@ Singleton {
     Component.onCompleted: {
         networkWindow.visible = false;
         root.vpnPrivacyAction = "unlock";
-        vpnPrivacyProcess.exec([root.sensitiveCaptureScript, "network", "unlock"]);
+        vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "unlock"]);
     }
 
     IpcHandler {
@@ -940,13 +959,37 @@ Singleton {
                     }
                 }
 
+                // A capture lock failure is a privacy decision, not a silent
+                // button failure. Keep the protected VPN section unmapped and
+                // explain the result in the visible flyout without showing data.
+                Rectangle {
+                    Layout.row: 1
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: visible ? 76 : 0
+                    visible: root.vpnPrivacyError.length > 0 && !root.settingsOpen
+                    color: Theme.popupButton
+                    border.width: 1
+                    border.color: Theme.muted
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        text: root.vpnPrivacyError
+                        color: Theme.foreground
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.scaledText(12)
+                        wrapMode: Text.WordWrap
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
                 NetworkVpnSection {
                     id: vpnSection
                     Layout.row: root.bottomEdgeLayout ? 0 : 2
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.margins: 6
-                    visible: root.vpnOpen
+                    visible: root.vpnOpen && root.vpnLayerCaptureSupported
                     standalone: true
                     active: visible && networkWindow.visible
                     textScale: root.effectiveTextScale

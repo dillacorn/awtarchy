@@ -10,7 +10,8 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-RESTORE = ROOT / "config/hypr/scripts/quickshell_theme_restore.sh"
+RESTORE = ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh"
+LEGACY_RESTORE = ROOT / "config/hypr/scripts/quickshell_theme_restore.sh"
 SCRIPTS = {
     "hyprland": (ROOT / "config/hypr/scripts/quickshell_theme_apply.sh",
                  "hypr/scripts/quickshell_theme_apply.sh", "awtarchy"),
@@ -19,7 +20,7 @@ SCRIPTS = {
     "umbriel": (ROOT / "compositors/umbriel/theme-apply.sh",
                 "umbriel/awtarchy/theme-apply.sh", "awtarchy-umbriel"),
 }
-for script in [RESTORE, *(item[0] for item in SCRIPTS.values()),
+for script in [RESTORE, LEGACY_RESTORE, *(item[0] for item in SCRIPTS.values()),
                ROOT / "compositors/sway/session.sh",
                ROOT / "compositors/umbriel/session.sh"]:
     subprocess.run(["bash", "-n", str(script)], check=True)
@@ -36,11 +37,20 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     state = home / ".local/state/awtarchy"
     (cfg / "hypr/scripts").mkdir(parents=True)
     (cfg / "hypr/themes").mkdir(parents=True)
+    (cfg / "awtarchy/scripts").mkdir(parents=True)
     (cfg / "foot/themes").mkdir(parents=True)
     (cfg / "micro").mkdir(parents=True)
     state.mkdir(parents=True)
     (cfg / "quickshell").mkdir()
-    shutil.copy2(RESTORE, cfg / "hypr/scripts/quickshell_theme_restore.sh")
+    shutil.copy2(RESTORE, cfg / "awtarchy/scripts/quickshell_theme_restore.sh")
+    shutil.copy2(LEGACY_RESTORE, cfg / "hypr/scripts/quickshell_theme_restore.sh")
+    # Do not send OSC color changes to real Foot terminals running tests.
+    # Exercise the shared-helper path with an isolated fixture instead.
+    (cfg / "awtarchy/scripts/foot_theme_live.py").write_text(
+        'from pathlib import Path\n'
+        'import os\n'
+        'with Path(os.environ["THEME_TEST_LOG"]).open("a") as output:\n'
+        '    output.write("foot-live\\n")\n')
     for src, relative, _ in SCRIPTS.values():
         dest = cfg / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -124,10 +134,56 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         assert_palette(compositor)
         assert "hyprctl:" not in log.read_text(), "Login restore reloaded Hyprland"
         assert "systemctl:" not in log.read_text(), "Login restore restarted PolicyKit"
+    assert "foot-live" in log.read_text(), "Shared Foot helper not reached"
+    for rel in ("compositors/sway/session.sh", "compositors/umbriel/session.sh",
+                "config/hypr/scripts/quickshell.sh"):
+        assert "awtarchy/scripts/quickshell_theme_restore.sh" in (ROOT / rel).read_text()
+    legacy_result = subprocess.run(
+        ["bash", str(cfg / "hypr/scripts/quickshell_theme_restore.sh")],
+        env=dict(env, XDG_CURRENT_DESKTOP="umbriel"),
+        capture_output=True, text=True, timeout=25)
+    assert legacy_result.returncode == 0, legacy_result.stderr
+    assert_palette("umbriel")
     assert "sway:pink" in log.read_text()
     assert (cfg / "umbriel/awtarchy/theme.toml").is_file()
     assert (state / "active-theme-sway").read_text() == "pink\n"
     assert (state / "active-theme-umbriel").read_text() == "catppuccin-frappé\n"
+
+    # Simulate an update that re-staged the global Hyprland Foot palette.
+    # The post-update hook must restore the *current* compositor selection
+    # immediately, without requiring logout or changing Hyprland's selection.
+    runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
+    hook_start = runtime.index("reapply_active_compositor_theme_after_update() {")
+    hook_end = runtime.index("\n}\n", hook_start) + 2
+    hook = runtime[hook_start:hook_end]
+    assert "\n  reapply_active_compositor_theme_after_update\n" in runtime
+    def restore_after_update(compositor):
+        harness = (
+            "set -euo pipefail\n"
+            "run_target() { \"$@\"; }\n"
+            "warn() { printf '%s\\n' \"$*\" >&2; }\n"
+            "log() { :; }\n"
+            "HOME_DIR=\"$HOME\"\n"
+            "STATE_DIR=\"$HOME/.local/state/awtarchy\"\n"
+            + hook + "\n"
+            "reapply_active_compositor_theme_after_update\n"
+        )
+        result = subprocess.run(["bash", "-c", harness],
+                                env=dict(env, XDG_CURRENT_DESKTOP=compositor),
+                                capture_output=True, text=True, timeout=25)
+        assert result.returncode == 0, (compositor, result.stderr)
+        return result
+
+    stock_foot = (ROOT / "config/foot/foot.ini").read_bytes()
+    for compositor in ("umbriel", "sway"):
+        (cfg / "foot/foot.ini").write_bytes(stock_foot)
+        restore_after_update(compositor)
+        assert_palette(compositor)
+        assert (state / "active-theme").read_text() == "gruvbox\n"
+
+    (cfg / "foot/foot.ini").write_bytes(stock_foot)
+    restore_after_update("hyprland")
+    assert (cfg / "foot/foot.ini").read_bytes() == stock_foot
 
     # An optional compositor with no selection inherits Hyprland only once.
     (state / "active-theme-sway").unlink()

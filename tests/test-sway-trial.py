@@ -2,6 +2,7 @@
 """Read-only Sway trial preflight; no live compositor required."""
 from pathlib import Path
 import ast
+import os
 import re
 import shlex
 import subprocess
@@ -29,6 +30,27 @@ for path in sorted(TRIAL.glob("*.sh")) + [
     ROOT / "local/share/awtarchy/awtarchy-runtime.sh",
 ]:
     command("bash", "-n", str(path))
+
+# Startup cleanup on Sway must be a no-op, while a privacy lock is never
+# granted for a Quickshell layer-shell surface. Refuse requests off-session.
+vpn_gate = TRIAL / "sensitive-capture.sh"
+with tempfile.TemporaryDirectory(prefix="awtarchy-sway-vpn-gate-") as temp:
+    def check_vpn_gate(action, desktop="sway", display="wayland-test", args=("network",)):
+        return subprocess.run(
+            ["bash", str(vpn_gate), *args, action],
+            env={"HOME": temp, "XDG_CURRENT_DESKTOP": desktop,
+                 "WAYLAND_DISPLAY": display, "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, timeout=8
+        )
+    assert check_vpn_gate("unlock").returncode == 0
+    denied = check_vpn_gate("lock")
+    assert denied.returncode != 0
+    assert "cannot currently exclude Quickshell layer-shell VPN panels" in denied.stderr
+    assert check_vpn_gate("unlock", desktop="Umbriel").returncode != 0
+    assert check_vpn_gate("unlock", display="").returncode != 0
+    assert check_vpn_gate("unexpected").returncode != 0
+    assert check_vpn_gate("unlock", args=("wrong",)).returncode != 0
+    assert not (Path(temp) / ".config").exists(), "VPN gate unexpectedly wrote user state"
 
 assert "SwayWM_Migration_Trial_Investigation" in INSTALLER
 for phrase in ('options+=("Install Sway")',
@@ -142,6 +164,19 @@ assert 'session_environment[@]' in SESSION
 assert CONFIG.count("QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3") == 2
 assert 'session-wrapper-update.sh" apply "$repo"' in MANAGER
 assert 'session-wrapper-update.sh" plan "$repo"' in MANAGER
+# The managed updater must recognize its own most recently installed stock
+# launcher as safe to back up and refresh on the NEXT config update.
+wrapper_update = (TRIAL / "session-wrapper-update.sh").read_text(encoding="utf-8")
+stock_launcher_hash = subprocess.run(
+    ["git", "hash-object", "--no-filters", "--", str(TRIAL / "session-launch.sh")],
+    capture_output=True, text=True, check=True, timeout=10
+).stdout.strip()
+assert stock_launcher_hash in wrapper_update, (
+    "Current stock Sway Ly launcher is missing from the preservation allowlist")
+# An explicitly selected clean Awtarchy checkout must not depend on a retired
+# hard-coded feature branch name; the calling manager selects the exact source.
+assert '-n "$(git -C "$repo" branch --show-current)"' in wrapper_update
+assert "feature/simplify-compositor-management" not in wrapper_update
 assert "swaybg_command -" in CONFIG
 assert "swaylock -f" not in CONFIG
 assert "Mod4+Control+l exec swaylock" not in CONFIG
@@ -173,8 +208,66 @@ assert "nwg-displays" in sway_manager_install.split()
 assert 'include outputs' in CONFIG and 'include ../workspaces' in CONFIG
 assert "/awtarchy/scripts/default_applications.py" in CONFIG
 assert "/hypr/scripts/default_applications.py" not in CONFIG
+# Sway-only installs have no ~/.config/hypr/scripts/Qalc wrapper. Every
+# normal, no-alt and VM-mode binding must run Qalc directly inside Foot.
+qalc_command = "exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
+assert CONFIG.count(qalc_command) == 5
+assert "/hypr/scripts/qalc-terminal.sh" not in CONFIG
+for chord in ("Mod1+Shift+c", "Mod4+Shift+c"):
+    assert any(qalc_command == action for action in bindings[chord]), chord
+# VM mode bind is nested/indented and deliberately excluded from the
+# top-level bindsym parser above.
+assert "    bindsym Mod4+Mod1+c " + qalc_command in CONFIG
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "sync.py").read_text()
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "setup.sh").read_text()
+# Sway's Quick Settings and launcher settings must work without Hyprland
+# installed. The managed Sway wrapper points to a separately staged source.
+app_state = (TRIAL / "application-state.sh").read_text()
+assert 'shared="$config/awtarchy/scripts/quickshell_application_state.sh"' in app_state
+assert 'manager="$config/sway/awtarchy-trial/quickshell.sh"' in app_state
+assert "/hypr/scripts/quickshell_application_state.sh" not in app_state
+for manifest in ("sync.py", "setup.sh"):
+    assert "awtarchy/scripts/quickshell_application_state.sh" in (TRIAL / manifest).read_text(), manifest
+backend = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
+assert backend.is_file() and not backend.is_symlink()
+assert "quickshell-state.json" in backend.read_text()
+assert "awtarchy/scripts/idle_inhibitor_global.sh" in (TRIAL / "setup.sh").read_text()
+assert "awtarchy/scripts/idle_inhibitor_global.sh" in (TRIAL / "sync.py").read_text()
+assert 'HYPR_QUICKSHELL_SCRIPT' in backend.read_text()
+# Execute the real wrappers with a private fake shared backend. No Hyprland
+# config is present, and manager selection/argument forwarding must be exact.
+with tempfile.TemporaryDirectory(prefix="awtarchy-appstate-parity-") as tmp:
+    cfg = Path(tmp) / ".config"
+    backend_file = cfg / "awtarchy/scripts/quickshell_application_state.sh"
+    backend_file.parent.mkdir(parents=True)
+    backend_file.write_text(
+        '#!/usr/bin/env bash\n'
+        'printf "%s|%s|%s\n" "$HYPR_QUICKSHELL_SCRIPT" "$1" "$2"\n')
+    for wm, path_to_manager, wrapper in (
+        ("sway", "sway/awtarchy-trial/quickshell.sh",
+         TRIAL / "application-state.sh"),
+        ("umbriel", "umbriel/awtarchy/quickshell.sh",
+         ROOT / "compositors/umbriel/application-state.sh"),
+    ):
+        manager = cfg / path_to_manager
+        manager.parent.mkdir(parents=True)
+        manager.write_text("#!/bin/sh\n")
+        result = subprocess.run(
+            ["bash", str(wrapper), "set", "theme"],
+            env={**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(cfg)},
+            capture_output=True, text=True, timeout=8)
+        assert result.returncode == 0, (wm, result.stderr)
+        assert result.stdout.strip() == f"{manager}|set|theme", (wm, result.stdout)
+        backend_file.unlink()
+        refused = subprocess.run(
+            ["bash", str(wrapper), "status"],
+            env={**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(cfg)},
+            capture_output=True, text=True, timeout=8)
+        assert refused.returncode != 0, wm
+        assert "shared state backend missing" in refused.stderr
+        backend_file.write_text(
+            '#!/usr/bin/env bash\n'
+            'printf "%s|%s|%s\n" "$HYPR_QUICKSHELL_SCRIPT" "$1" "$2"\n')
 assert "toggle-utility.py hyprmoncfg" not in CONFIG
 assert 'for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center' in CONFIG
 # Historical, explicitly owned swaylock remains eligible for removal,
@@ -329,6 +422,17 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
             "--dest", str(shell), "--bridge-dir", str(TRIAL))
     rendered = (shell / "shell.qml").read_text(encoding="utf-8")
     assert "ShellId awtarchy-sway" in rendered
+    vpn_view = (shell / "NetworkMenu.qml").read_text()
+    assert "readonly property bool vpnLayerCaptureSupported: false" in vpn_view
+    assert "visible: root.vpnOpen && root.vpnLayerCaptureSupported" in vpn_view
+    assert "if (!vpnLayerCaptureSupported) {" in vpn_view
+    capture_eye = (shell / "CaptureEyeButton.qml").read_text()
+    assert "ToolTip.visible: captureMouse.containsMouse" in capture_eye
+    assert "Capture exclusion is unavailable for Quickshell flyouts" in capture_eye
+    assert "onClicked: {}" in capture_eye
+    assert "onClicked: root.clicked()" not in capture_eye
+    assert "opacity: 0.4" in capture_eye
+
     for path in shell.glob("*.qml"):
         data = path.read_text(encoding="utf-8")
         assert "import Quickshell.Hyprland" not in data, path.name

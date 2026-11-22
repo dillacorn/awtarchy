@@ -71,11 +71,53 @@ workspace_target="$config/sway/workspaces"
 # The shared helper is installed separately, without touching old Hyprland dots.
 shared_app_source="$repo/config/awtarchy/scripts/default_applications.py"
 shared_app_target="$config/awtarchy/scripts/default_applications.py"
+shared_sound_source="$repo/config/awtarchy/scripts/screenshot_sound.sh"
+shared_sound_target="$config/awtarchy/scripts/screenshot_sound.sh"
+shared_foot_source="$repo/config/awtarchy/scripts/foot_theme_live.py"
+shared_foot_target="$config/awtarchy/scripts/foot_theme_live.py"
+shared_restore_source="$repo/config/awtarchy/scripts/quickshell_theme_restore.sh"
+shared_restore_target="$config/awtarchy/scripts/quickshell_theme_restore.sh"
+shared_state_source="$repo/config/awtarchy/scripts/quickshell_application_state.sh"
+shared_state_target="$config/awtarchy/scripts/quickshell_application_state.sh"
+shared_idle_source="$repo/config/awtarchy/scripts/idle_inhibitor_global.sh"
+shared_idle_target="$config/awtarchy/scripts/idle_inhibitor_global.sh"
+shared_obs_source="$repo/config/awtarchy/scripts/obs_output_active.sh"
+shared_obs_target="$config/awtarchy/scripts/obs_output_active.sh"
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
 [[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
    ( -f "$shared_app_target" && ! -L "$shared_app_target" ) ]] ||
     { fail "Unsafe shared default-applications destination"; exit 1; }
+[[ -f "$shared_sound_source" && ! -L "$shared_sound_source" ]] ||
+    { fail "Missing safe shared screenshot sound helper"; exit 1; }
+[[ ! -e "$shared_sound_target" && ! -L "$shared_sound_target" ||
+   ( -f "$shared_sound_target" && ! -L "$shared_sound_target" ) ]] ||
+    { fail "Unsafe shared screenshot sound destination"; exit 1; }
+[[ -f "$shared_foot_source" && ! -L "$shared_foot_source" ]] ||
+    { fail "Missing safe shared Foot theme helper"; exit 1; }
+[[ ! -e "$shared_foot_target" && ! -L "$shared_foot_target" ||
+   ( -f "$shared_foot_target" && ! -L "$shared_foot_target" ) ]] ||
+    { fail "Unsafe shared Foot theme destination"; exit 1; }
+[[ -f "$shared_restore_source" && ! -L "$shared_restore_source" ]] ||
+    { fail "Missing safe shared theme restore helper"; exit 1; }
+[[ ! -e "$shared_restore_target" && ! -L "$shared_restore_target" ||
+   ( -f "$shared_restore_target" && ! -L "$shared_restore_target" ) ]] ||
+    { fail "Unsafe shared theme restore destination"; exit 1; }
+[[ -f "$shared_state_source" && ! -L "$shared_state_source" ]] ||
+    { fail "Missing safe shared Quickshell state helper"; exit 1; }
+[[ ! -e "$shared_state_target" && ! -L "$shared_state_target" ||
+   ( -f "$shared_state_target" && ! -L "$shared_state_target" ) ]] ||
+    { fail "Unsafe shared Quickshell state destination"; exit 1; }
+[[ -f "$shared_idle_source" && ! -L "$shared_idle_source" ]] ||
+    { fail "Missing safe shared idle inhibitor source"; exit 1; }
+[[ ! -e "$shared_idle_target" && ! -L "$shared_idle_target" ||
+   ( -f "$shared_idle_target" && ! -L "$shared_idle_target" ) ]] ||
+    { fail "Unsafe shared idle inhibitor destination"; exit 1; }
+[[ -f "$shared_obs_source" && ! -L "$shared_obs_source" ]] ||
+    { fail "Missing safe shared OBS guard source"; exit 1; }
+[[ ! -e "$shared_obs_target" && ! -L "$shared_obs_target" ||
+   ( -f "$shared_obs_target" && ! -L "$shared_obs_target" ) ]] ||
+    { fail "Unsafe shared OBS guard destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
@@ -120,6 +162,18 @@ done
 # Preserve a customized shared helper; do not adopt a user-owned replacement.
 [[ -e "$shared_app_target" ]] ||
     install -m 0644 -- "$shared_app_source" "$shared_app_target"
+[[ -e "$shared_sound_target" ]] ||
+    install -m 0755 -- "$shared_sound_source" "$shared_sound_target"
+[[ -e "$shared_foot_target" ]] ||
+    install -m 0755 -- "$shared_foot_source" "$shared_foot_target"
+[[ -e "$shared_restore_target" ]] ||
+    install -m 0755 -- "$shared_restore_source" "$shared_restore_target"
+[[ -e "$shared_state_target" ]] ||
+    install -m 0755 -- "$shared_state_source" "$shared_state_target"
+[[ -e "$shared_idle_target" ]] ||
+    install -m 0755 -- "$shared_idle_source" "$shared_idle_target"
+[[ -e "$shared_obs_target" ]] ||
+    install -m 0755 -- "$shared_obs_source" "$shared_obs_target"
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then

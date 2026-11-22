@@ -34,6 +34,10 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-focused-screenshot-") as temp:
     home = root / "home"
     bin_dir.mkdir()
     home.mkdir()
+    shared = home / ".config/awtarchy/scripts"
+    shared.mkdir(parents=True)
+    (shared / "screenshot_sound.sh").write_bytes(
+        (ROOT / "config/awtarchy/scripts/screenshot_sound.sh").read_bytes())
     (root / "run").mkdir()
     events = root / "events"
     events.touch()

@@ -4,11 +4,14 @@ import importlib.util
 import os
 from pathlib import Path
 import pty
+import re
+import shutil
+import subprocess
 import tempfile
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "config/hypr/scripts/foot_theme_live.py"
+SCRIPT = ROOT / "config/awtarchy/scripts/foot_theme_live.py"
 spec = importlib.util.spec_from_file_location("awtarchy_foot_live", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -98,5 +101,74 @@ with tempfile.TemporaryDirectory() as temp:
     finally:
         os.close(master)
         os.close(slave)
+
+# The historical Python path must dispatch to the single shared source
+# without invoking any recoloring when passed an invalid argument list.
+legacy = ROOT / "config/hypr/scripts/foot_theme_live.py"
+assert "runpy.run_path" in legacy.read_text()
+for backend in ("config/hypr/scripts/quickshell_theme_apply.sh",
+                "compositors/sway/theme-apply.sh",
+                "compositors/umbriel/theme-apply.sh"):
+    body = (ROOT / backend).read_text()
+    assert 'FOOT_LIVE_THEME="$CONFIG_HOME/awtarchy/scripts/foot_theme_live.py"' in body
+    assert 'FOOT_LIVE_THEME="$CONFIG_HOME/hypr/scripts/foot_theme_live.py"' not in body
+runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
+assert "for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh; do" in runtime
+assert 'warn "PRESERVE customized legacy/shared helper:' in runtime
+
+with tempfile.TemporaryDirectory(prefix="awtarchy-foot-compat-") as temp:
+    config = Path(temp) / ".config"
+    shared = config / "awtarchy/scripts"
+    shared.mkdir(parents=True)
+    target = shared / "foot_theme_live.py"
+    shutil.copy2(SCRIPT, target)
+    env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(config))
+    forwarded = subprocess.run(["python3", str(legacy)], env=env,
+                               capture_output=True, text=True, timeout=10)
+    assert forwarded.returncode == 2, forwarded.stderr
+    assert "usage: foot_theme_live.py FOOT_INI" in forwarded.stderr
+    target.unlink()
+    missing = subprocess.run(["python3", str(legacy)], env=env,
+                             capture_output=True, text=True, timeout=10)
+    assert missing.returncode != 0
+    assert "Missing or unsafe shared Foot theme helper" in missing.stderr
+
+# Exercise preserve-mode updater classification with isolated stub functions.
+# Customized prior/new shared files are never replaced automatically.
+function = re.search(r"(?ms)^apply_plan\(\) \{\n.*?^\}", runtime)
+assert function, "Missing Awtarchy updater apply-plan implementation"
+with tempfile.TemporaryDirectory(prefix="awtarchy-foot-preserve-") as temp:
+    plan = Path(temp) / "plan.tsv"
+    harness = (
+        "set -euo pipefail\n"
+        "UPDATE_MODE=preserve; PRESERVED=(); FAILED=()\n"
+        "validate_plan_row() { return 0; }\n"
+        'install_live_file() { printf "installed:%s\\n" "$1"; }\n'
+        'rollback_changes() { :; }\n'
+        'warn() { :; }\n'
+        + function.group() + "\n"
+        'apply_plan "$1"\n'
+        'printf "preserved:%s\\n" "${PRESERVED[@]}"\n'
+    )
+    for rel in (".config/hypr/scripts/foot_theme_live.py",
+                ".config/awtarchy/scripts/foot_theme_live.py",
+                ".config/hypr/scripts/quickshell_theme_restore.sh",
+                ".config/awtarchy/scripts/quickshell_theme_restore.sh",
+                ".config/awtarchy/scripts/quickshell_application_state.sh",
+                ".config/awtarchy/scripts/idle_inhibitor_global.sh",
+                ".config/awtarchy/scripts/obs_output_active.sh"):
+        for classification in ("USER", "LEGACY", "BOTH", "OUTDATED"):
+            plan.write_text(
+                "\t".join([classification, rel, "/mock/live", "/mock/target", "/mock/baseline"])
+                + "\n"
+            )
+            output = subprocess.run(["bash", "-c", harness, "foot-test", str(plan)],
+                                    capture_output=True, text=True, timeout=10)
+            assert output.returncode == 0, (rel, classification, output.stderr)
+            if classification == "OUTDATED":
+                assert f"installed:{rel}" in output.stdout, (rel, output.stdout)
+            else:
+                assert f"preserved:{rel}" in output.stdout, (rel, output.stdout)
+                assert "installed:" not in output.stdout, (rel, output.stdout)
 
 print("PASS: Foot live OSC colors, PTY targeting, session and PolicyKit isolation")

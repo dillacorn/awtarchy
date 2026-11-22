@@ -21,7 +21,9 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Hyprland pointer-only mouse submap | Alt drag required | Alt drag required |
 | Global floating-only preference | Not equivalent | User verified working |
 | Quickshell DDC brightness | Adapted | User verified working |
-| Screen-share guard | Unsupported | Native Umbriel guard, user verified |
+| Screen-share guard | No verified application capture exclusions | Native `block_capture` application-window guard, user verified; does not cover Quickshell layer-shell flyouts |
+| Flyout capture eyes (#383) | Disabled with explicit hover explanation; no verified layer-shell capture exclusion | Disabled with explicit hover explanation; native layer-rule capture exclusion is not supported upstream |
+| Network VPN private panel (#384) | Generated UI blocks unsupported layer capture; existing helper also fails closed | Generated UI blocks unsupported layer capture before invoking any helper; staged privacy-gate helper also fails closed, and shield shows an explanation; live runtime check pending |
 | Per-monitor bar/flyout state | Shared Quickshell manager | Shared Quickshell manager |
 | Screenshot sounds and login audio | Private helper and exact managed MP3; runtime verify | Private helper and exact managed MP3; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
@@ -36,6 +38,13 @@ missing Awtarchy files and validates the native package-owned session. An
 incompatible personalized native config is preserved and may require manual
 review. The general config updater still does not adopt an Umbriel
 installation with no managed baseline.
+
+Screen Share Guard and flyout eyes address different compositor surfaces.
+Umbriel currently documents `block_capture` for normal application
+`[[window_rule]]` entries, while its `[[layer_rule]]` set only exposes
+visual effects. Awtarchy must not claim screenshot privacy for Quickshell's
+layer-shell flyouts until the compositor offers a verified exclusion API.
+The VPN private view remains closed if capture exclusion cannot be confirmed.
 
 ## Keyboard shortcut parity audit
 
@@ -63,7 +72,7 @@ display state takes priority. These source checks do not prove live behavior.
 | Media keys | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority |
 | Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
 | Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |
-| Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams inhibitors; runtime verify | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind guards; GPU runtime verify |
+| Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams inhibitors; native Firefox Wayland idle-inhibit env (runtime verify) | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind guards; native Firefox Wayland idle-inhibit env (GPU runtime verify) |
 | Initial lock password-feedback display | Focused output captured from Sway IPC before WlSessionLock; mask-only feedback routed to that display, safe fallback; runtime verify | Focused output captured from Umbriel IPC before WlSessionLock; mask-only feedback routed to that display, safe fallback; runtime verify |
 
 Retired Fuzzel is deliberately excluded from the Sway/Umbriel installer

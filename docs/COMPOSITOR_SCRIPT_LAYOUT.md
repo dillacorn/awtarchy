@@ -8,6 +8,12 @@ while source paths, installed baselines, and Quickshell integrations move.
 | --- | --- |
 | Compositor-neutral scripts | `~/.config/awtarchy/scripts/` |
 | Shared default-app launcher | `~/.config/awtarchy/scripts/default_applications.py` |
+| Shared screenshot/login sound preferences and playback | `~/.config/awtarchy/scripts/screenshot_sound.sh` |
+| Shared live Foot terminal recoloring | `~/.config/awtarchy/scripts/foot_theme_live.py` |
+| Compositor-aware theme restoration | `~/.config/awtarchy/scripts/quickshell_theme_restore.sh` |
+| Shared Quickshell application state implementation | `~/.config/awtarchy/scripts/quickshell_application_state.sh` |
+| Shared Keep Awake / Always Awake inhibitor backend | `~/.config/awtarchy/scripts/idle_inhibitor_global.sh` |
+| Shared OBS output idle guard for Sway/Umbriel | `~/.config/awtarchy/scripts/obs_output_active.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |
@@ -15,6 +21,36 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared Quickshell bar/flyout preferences | `~/.cache/awtarchy/quickshell-state.json` or XDG_CACHE_HOME equivalent |
 
 Only truly compositor-neutral helpers belong in the shared directory.
+The historical `hypr/scripts/screenshot_sound.sh`, Sway and Umbriel
+private screenshot-sound entrypoints are compatibility dispatchers to the
+single shared implementation. The historical
+`~/.config/hypr/scripts/foot_theme_live.py` remains a Python-compatible
+adapter; all three compositor theme backends now call the shared Foot helper
+so Sway-only and Umbriel-only installs do not rely on a Hyprland copy.
+The compositor-aware theme restoration implementation is also shared, with
+its old `hypr/scripts/quickshell_theme_restore.sh` retained as a compatibility
+adapter. Login paths and live-update palette restoration call the shared
+implementation directly. No compositor-specific theme preferences are merged. They preserve existing capture/Quick Settings
+paths while installed source and state live under Awtarchy's shared tree.
+Sway and Umbriel use private `application-state.sh` wrappers with the exact
+compositor shell manager path, calling the one shared Quickshell state backend.
+The original Hyprland state entrypoint remains installed and unchanged for
+compatibility. Personal edits to compositor wrappers and shared destinations
+remain protected by managed update baselines.
+The bar's `SystemState.qml` and the Sway/Umbriel idle guards use the same
+shared idle inhibitor backend. Its historical Hyprland copy remains intact
+for compatibility, but optional compositors no longer depend on that copy.
+
+Firefox's Umbriel/Sway wake-lock selection is a **native compositor/session environment** rule,
+not a shared polling script. `MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` forces
+Firefox's Wayland idle-inhibit protocol instead of a portal backend that may
+report success without inhibiting idle. Umbriel sets it in native TOML's
+`[environment]` section **before its compositor spawns apps**. Both
+compositor sessions import it into their app and D-Bus/systemd environments. Restart the compositor
+session and every Firefox instance to test it. This keeps the native idle
+timer lifecycle: playing video inhibits; paused video releases the inhibitor.
+Hyprland's existing video guard remains unchanged.
+
 Native commands must use the active compositor's IPC and fail visibly
 when that session is unavailable. Do not copy another compositor's
 keybindings, window rules, animations or input settings.

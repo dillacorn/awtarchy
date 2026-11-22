@@ -224,6 +224,15 @@ def render(source: Path, destination: Path, trial: Path):
                 if path.name in CAPTURE_SURFACES:
                     text = disable_unavailable_capture_controls(
                         text, CAPTURE_SURFACES[path.name])
+                if path.name == "NetworkMenu.qml":
+                    # Native layer-shell privacy exclusion is unverified in
+                    # Sway and Umbriel. A customized helper returning success
+                    # must not permit VPN secrets to appear in a captured layer.
+                    guard = 'readonly property bool vpnLayerCaptureSupported: true'
+                    if text.count(guard) != 1:
+                        raise ValueError("Network VPN capture gate changed")
+                    text = text.replace(
+                        guard, 'readonly property bool vpnLayerCaptureSupported: false', 1)
                 for old, new in TRANSLATIONS.items():
                     text = text.replace(old, new)
                 if path.name in SWAY_LAYER_FLYOUTS:
@@ -529,11 +538,36 @@ Qs.Singleton {
                         '        managedMessage = "Sway does not support per-window capture exclusion.";\n'
                         '    }') + text[end:]
                 if path.name == "CaptureEyeButton.qml":
-                    # The shared eye icon must never accept clicks that
-                    # pretend Sway can exclude surfaces from screencopy.
-                    if 'enabled: !root.locked' not in text:
+                    # Neither Sway nor Umbriel verifies capture exclusion for
+                    # layer-shell flyouts. Keep the eye inert and visibly
+                    # disabled, but explain the limitation on hover rather
+                    # than presenting a button that silently does nothing.
+                    required = (
+                        'import QtQuick\n',
+                        'opacity: root.locked ? 0.5 : 1',
+                        'enabled: !root.locked',
+                        'hoverEnabled: enabled',
+                        'cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor',
+                        'onClicked: root.clicked()',
+                    )
+                    if any(text.count(value) != 1 for value in required):
                         raise ValueError("CaptureEyeButton changed")
-                    text = text.replace('enabled: !root.locked', 'enabled: false')
+                    text = text.replace('import QtQuick\n',
+                                        'import QtQuick\nimport QtQuick.Controls\n', 1)
+                    text = text.replace('opacity: root.locked ? 0.5 : 1',
+                                        'opacity: 0.4', 1)
+                    text = text.replace('enabled: !root.locked', 'enabled: true', 1)
+                    text = text.replace('hoverEnabled: enabled', 'hoverEnabled: true', 1)
+                    text = text.replace('cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor',
+                                        'cursorShape: Qt.ArrowCursor', 1)
+                    text = text.replace('onClicked: root.clicked()', 'onClicked: {}', 1)
+                    anchor = '    signal clicked()\n'
+                    if text.count(anchor) != 1:
+                        raise ValueError("CaptureEyeButton signal changed")
+                    text = text.replace(anchor, anchor +
+                        '    ToolTip.visible: captureMouse.containsMouse\n'
+                        '    ToolTip.delay: 350\n'
+                        '    ToolTip.text: "Capture exclusion is unavailable for Quickshell flyouts in this compositor."\n', 1)
                 if path.name == "QuickSettings.qml":
                     # The status adapter is asynchronous and may momentarily
                     # provide a missing/stale bar.enabled value during startup.

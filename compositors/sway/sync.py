@@ -79,6 +79,30 @@ def expected_files(repo, home, temporary):
     if shared_app.is_symlink() or not shared_app.is_file():
         raise ValueError("Missing or unsafe shared default-applications helper")
     result[home / ".config/awtarchy/scripts/default_applications.py"] = shared_app.read_bytes()
+    shared_sound = repo / "config/awtarchy/scripts/screenshot_sound.sh"
+    if shared_sound.is_symlink() or not shared_sound.is_file():
+        raise ValueError("Missing or unsafe shared screenshot sound helper")
+    result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
+    shared_foot = repo / "config/awtarchy/scripts/foot_theme_live.py"
+    if shared_foot.is_symlink() or not shared_foot.is_file():
+        raise ValueError("Missing or unsafe shared Foot theme helper")
+    result[home / ".config/awtarchy/scripts/foot_theme_live.py"] = shared_foot.read_bytes()
+    shared_restore = repo / "config/awtarchy/scripts/quickshell_theme_restore.sh"
+    if shared_restore.is_symlink() or not shared_restore.is_file():
+        raise ValueError("Missing or unsafe shared theme restore helper")
+    result[home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"] = shared_restore.read_bytes()
+    shared_state = repo / "config/awtarchy/scripts/quickshell_application_state.sh"
+    if shared_state.is_symlink() or not shared_state.is_file():
+        raise ValueError("Missing or unsafe shared application state helper")
+    result[home / ".config/awtarchy/scripts/quickshell_application_state.sh"] = shared_state.read_bytes()
+    shared_idle = repo / "config/awtarchy/scripts/idle_inhibitor_global.sh"
+    if shared_idle.is_symlink() or not shared_idle.is_file():
+        raise ValueError("Missing or unsafe shared idle inhibitor")
+    result[home / ".config/awtarchy/scripts/idle_inhibitor_global.sh"] = shared_idle.read_bytes()
+    shared_obs = repo / "config/awtarchy/scripts/obs_output_active.sh"
+    if shared_obs.is_symlink() or not shared_obs.is_file():
+        raise ValueError("Missing or unsafe shared OBS guard")
+    result[home / ".config/awtarchy/scripts/obs_output_active.sh"] = shared_obs.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
@@ -509,6 +533,12 @@ def main():
             )
             new_helper = key in (
                 ".config/awtarchy/scripts/default_applications.py",
+                ".config/awtarchy/scripts/screenshot_sound.sh",
+                ".config/awtarchy/scripts/foot_theme_live.py",
+                ".config/awtarchy/scripts/quickshell_theme_restore.sh",
+                ".config/awtarchy/scripts/quickshell_application_state.sh",
+                ".config/awtarchy/scripts/idle_inhibitor_global.sh",
+                ".config/awtarchy/scripts/obs_output_active.sh",
                 ".config/sway/workspaces",
                 ".local/bin/sway",
                 ".config/sway/config",
@@ -558,9 +588,18 @@ def main():
                     ):
                         raise ValueError("Unsafe Sway portal configuration directory")
                     directory.mkdir(mode=0o700, exist_ok=True)
-                if key == ".config/awtarchy/scripts/default_applications.py":
-                    # Older Sway installs may not yet have the shared folder.
-                    for directory in (home / ".config/awtarchy",
+                if key in (".config/awtarchy/scripts/default_applications.py",
+                           ".config/awtarchy/scripts/screenshot_sound.sh",
+                           ".config/awtarchy/scripts/foot_theme_live.py",
+                           ".config/awtarchy/scripts/quickshell_theme_restore.sh",
+                           ".config/awtarchy/scripts/quickshell_application_state.sh",
+                           ".config/awtarchy/scripts/idle_inhibitor_global.sh",
+                           ".config/awtarchy/scripts/obs_output_active.sh"):
+                    # Older installs may lack the shared folder. Guard every
+                    # parent: a linked ~/.config/awtarchy is not permission
+                    # to write into another user's customized config tree.
+                    for directory in (home / ".config",
+                                      home / ".config/awtarchy",
                                       home / ".config/awtarchy/scripts"):
                         if directory.is_symlink() or (directory.exists()
                                 and not directory.is_dir()):
