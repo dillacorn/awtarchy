@@ -957,12 +957,12 @@ default_position = { x = 0, y = 8, anchor = "bottom_right" }
 # Quickshell fades in only the panel contents at their final positions.
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
 opacity = 0.0
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
 block_capture = false
 
 # The existing WireGuard profile editor launches Foot with this exact app-id.
