@@ -55,7 +55,7 @@ require "$CONFIG" 'alpha=0.85'
 require "$ROOT/config/hypr/scripts/quickshell_theme_apply.sh" 'FOOT_CONF="$CONFIG_HOME/foot/foot.ini"'
 require "$ROOT/config/hypr/scripts/quickshell_theme_catalog.sh" '"foot": path.name,'
 require "$ROOT/config/hypr/scripts/quickshell_theme_apply.sh" 'foot_theme_live.py'
-require "$ROOT/config/hypr/scripts/foot_theme_live.py" 'def broadcast(colors:'
+require "$ROOT/config/awtarchy/scripts/foot_theme_live.py" 'def broadcast(colors:'
 if grep -Eq '^[[:space:]]*alacritty-graphics([[:space:]]|$)' "$RUNTIME"; then
     printf 'FAIL: Alacritty Graphics remains in the package catalog\n' >&2
     exit 1
