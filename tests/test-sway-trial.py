@@ -2,6 +2,7 @@
 """Read-only Sway trial preflight; no live compositor required."""
 from pathlib import Path
 import ast
+import os
 import re
 import shlex
 import subprocess
