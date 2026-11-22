@@ -10730,7 +10730,7 @@ main() {
             ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
          [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" &&
             ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; } &&
-          -f "$repo_dir/compositors/umbriel/sync.py" &&
+       [[ -f "$repo_dir/compositors/umbriel/sync.py" &&
           ! -L "$repo_dir/compositors/umbriel/sync.py" ]]; then
       log "Reviewing Umbriel managed changes from the same immutable release..."
       run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
