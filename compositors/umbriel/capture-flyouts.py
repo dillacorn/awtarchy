@@ -168,19 +168,36 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "        }\n"
     )
     if filename == "QuickSettings.qml":
-        # Resizing a mapped XDG toplevel requires actual width and height
-        # bindings. The compositor must re-anchor the resulting geometry,
-        # not merely accept an old implicit-height notification.
+        # Quickshell's width/height are compositor-reported actual geometry,
+        # not the requested size. The inherited implicitWidth/Height own
+        # requests. Umbriel may retain its floating window's previous size
+        # while mapped, so constrain BOTH bounds to the compact dimensions
+        # in settings mode. Restore the user's adjustable bounds on close.
         marker = "        property bool captureMappedOnce: false\n"
         if replacement.count(marker) != 1:
             raise ValueError("Umbriel Quick Settings geometry hook drift")
         replacement = replacement.replace(
             marker,
-            marker + "        width: root.configuredPanelWidth\n"
-                   "        height: root.settingsOpen ? root.settingsModePanelHeight : root.configuredPanelHeight\n"
-                   "        onWidthChanged: reanchorOnChange()\n"
-                   "        onHeightChanged: reanchorOnChange()\n",
+            marker + "        minimumSize: root.settingsOpen\n"
+                     "            ? Qt.size(root.configuredPanelWidth, root.settingsModePanelHeight)\n"
+                     "            : Qt.size(root.minimumPanelWidth, root.minimumPanelHeight)\n"
+                     "        maximumSize: root.settingsOpen\n"
+                     "            ? Qt.size(root.configuredPanelWidth, root.settingsModePanelHeight)\n"
+                     "            : Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)\n"
+                     "        onWidthChanged: reanchorOnChange()\n"
+                     "        onHeightChanged: reanchorOnChange()\n",
             1)
+        # The source's normal bounds remain below on the original window.
+        # Replace only those two declarations, leaving the shared source
+        # and Hyprland/Sway unchanged.
+        old_bounds = (
+            "        minimumSize: Qt.size(root.minimumPanelWidth,\n"
+            "            root.settingsOpen ? root.minimumSettingsPanelHeight : root.minimumPanelHeight)\n"
+            "        maximumSize: Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)\n"
+        )
+        if text.count(old_bounds) != 1:
+            raise ValueError("Umbriel Quick Settings minimum/maximum drift")
+        text = text.replace(old_bounds, "", 1)
 
     text = text.replace(opening, replacement, 1)
 
