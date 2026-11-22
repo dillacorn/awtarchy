@@ -1828,9 +1828,9 @@ def report_all_missing():
     native_state = home / ".local/state/awtarchy"
     report_missing_optional("Sway", sys.argv[4] == "1",
         native_state / "sway-managed-baseline.json", (
-        ".config/sway/awtarchy-trial/config",
-        ".config/sway/awtarchy-trial/session.sh",
-        ".config/sway/awtarchy-trial/quickshell.sh",
+        ".config/sway/awtarchy/config/config",
+        ".config/sway/awtarchy/scripts/session.sh",
+        ".config/sway/awtarchy/scripts/quickshell.sh",
         ".config/sway/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-sway/shell.qml",
     ))
@@ -1896,14 +1896,14 @@ def verified_profile_marker(*markers):
 
 has_optional_profile = False
 if sys.argv[4] == "1" and verified_profile_marker(
-        ".config/sway/awtarchy-trial/config",
-        ".config/sway/awtarchy-trial/session.sh"):
+        ".config/sway/awtarchy/config/config",
+        ".config/sway/awtarchy/scripts/session.sh"):
     has_optional_profile = True
     required += [
         ".config/sway/config",
-        ".config/sway/awtarchy-trial/config",
-        ".config/sway/awtarchy-trial/session.sh",
-        ".config/sway/awtarchy-trial/quickshell.sh",
+        ".config/sway/awtarchy/config/config",
+        ".config/sway/awtarchy/scripts/session.sh",
+        ".config/sway/awtarchy/scripts/quickshell.sh",
         ".config/sway/awtarchy/assets/awtarchy-login.mp3",
         ".config/quickshell/awtarchy-sway/shell.qml",
         ".local/bin/sway",

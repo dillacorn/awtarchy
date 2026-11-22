@@ -31,7 +31,7 @@ fi
 [[ "$(mode_now)" == "$target" ]] || {
     printf 'Sway did not confirm the requested mode\n' >&2; exit 1;
 }
-bash "${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial/mode-state.sh" save
+bash "${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts/mode-state.sh" save
 if [[ "$current" != "$target" ]] && command -v notify-send >/dev/null 2>&1; then
     if [[ "$target" == default ]]; then
         label="$current submap: OFF"

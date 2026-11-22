@@ -43,8 +43,9 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-login-sound-") as base:
     home = root / "home"
     home.mkdir()
     config = home / ".config"
-    trial = config / "sway/awtarchy-trial"
+    trial = config / "sway/awtarchy/scripts"
     trial.mkdir(parents=True)
+    legacy = config / "sway/awtarchy-trial"
     sway_assets = config / "sway/awtarchy/assets"
     sway_assets.mkdir(parents=True)
     run_dir = root / "runtime"
@@ -180,7 +181,8 @@ with open(os.environ["EVENTS"], "a") as f:
 
     # Preserved old MP3 files remain playable; no implicit deletion.
     events.write_text("")
-    shutil.copy2(SOUND, trial / "awtarchy-login.mp3")
+    legacy.mkdir()
+    shutil.copy2(SOUND, legacy / "awtarchy-login.mp3")
     (sway_assets / "awtarchy-login.mp3").unlink()
     assert launch(SWAY).returncode == 0
     assert count() == 1

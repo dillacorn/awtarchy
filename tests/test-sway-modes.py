@@ -56,7 +56,7 @@ assert "Mod4+Mod1+Shift+2 move container to workspace number 2" in blocks["vm"]
 assert "button1" not in blocks["mouse"]
 assert 'exec_always bash $trial/mode-state.sh sync' in config
 render = (TRIAL / "render-quickshell.py").read_text()
-assert "'/sway/awtarchy-trial/mode-control.sh'" in render
+assert "'/sway/awtarchy/scripts/mode-control.sh'" in render
 assert '[bar.mouseSubmapScript, "toggle", "mouse"]' in render
 assert 'boolean:transient:true' in (TRIAL / "mode-control.sh").read_text()
 assert 'submap: ON' in (TRIAL / "mode-control.sh").read_text()
@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix="sway-modes-") as tmp:
     runtime.mkdir(mode=0o700)
     binpath = home / "bin"
     binpath.mkdir()
-    installed = home / ".config/sway/awtarchy-trial"
+    installed = home / ".config/sway/awtarchy/scripts"
     installed.mkdir(parents=True)
     (installed / "mode-state.sh").write_text((TRIAL / "mode-state.sh").read_text())
     mock = binpath / "swaymsg"

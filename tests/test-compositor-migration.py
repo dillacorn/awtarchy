@@ -80,6 +80,35 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     assert report["outputs"] == 1
     assert "DP-2" not in tomllib.loads(raw.decode())["output"]
 
+    # A newly organized Sway output include is newer than the retired
+    # awtarchy-trial and generic saved-output files. Never apply stale modes
+    # after migrating to the native config/ folder.
+    organized = home / ".config/sway/awtarchy/config"
+    organized.mkdir(parents=True)
+    (organized / "config").write_text("# Awtarchy Sway native profile\n")
+    new_outputs = organized / "outputs"
+    new_outputs.write_text(
+        'output "DP-1" {\n'
+        '    mode 1920x1080@180Hz\n'
+        '    pos 0 0\n'
+        '    scale 1\n'
+        '}\n')
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["outputs"] == 1
+    assert tomllib.loads(raw.decode())["output"]["DP-1"]["mode"] == "1920x1080@180"
+    external_new = home / "untrusted-modern-output"
+    external_new.write_text('output "DP-1" disable\n')
+    new_outputs.unlink()
+    new_outputs.symlink_to(external_new)
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["outputs"] == 0, "Linked latest output file must not fall back"
+    assert external_new.read_text() == 'output "DP-1" disable\n'
+    new_outputs.unlink()
+    (organized / "config").unlink()
+    organized.rmdir()
+
     # nwg-displays records deliberately disabled connectors outside blocks.
     # A disabled output must not receive the global named workspaces.
     current_sway.write_text(

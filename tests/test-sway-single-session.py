@@ -13,7 +13,7 @@ RUNTIME = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
 LAUNCHER = (ROOT / "local/bin/awtarchy").read_text()
 SETUP = (TRIAL / "setup.sh").read_text()
 ENTRY = (TRIAL / "native-config").read_text()
-assert ENTRY.strip().endswith("include awtarchy-trial/config")
+assert ENTRY.strip().endswith("include awtarchy/config/config")
 assert 'native_config="$config/sway/config"' in SETUP
 assert 'install -m 0644 -- "$native_source" "$native_config"' in SETUP
 assert 'legacy-session-cleanup.sh" apply "$repo"' in MANAGER

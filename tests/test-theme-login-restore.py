@@ -16,7 +16,7 @@ SCRIPTS = {
     "hyprland": (ROOT / "config/hypr/scripts/quickshell_theme_apply.sh",
                  "hypr/scripts/quickshell_theme_apply.sh", "awtarchy"),
     "sway": (ROOT / "compositors/sway/theme-apply.sh",
-             "sway/awtarchy-trial/theme-apply.sh", "awtarchy-sway"),
+             "sway/awtarchy/scripts/theme-apply.sh", "awtarchy-sway"),
     "umbriel": (ROOT / "compositors/umbriel/theme-apply.sh",
                 "umbriel/awtarchy/scripts/theme-apply.sh", "awtarchy-umbriel"),
 }
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         shutil.copy2(src, dest)
     shutil.copy2(ROOT / "compositors/umbriel/theme-colors.py",
                  cfg / "umbriel/awtarchy/scripts/theme-colors.py")
-    sway_border = cfg / "sway/awtarchy-trial/theme-colors.sh"
+    sway_border = cfg / "sway/awtarchy/scripts/theme-colors.sh"
     sway_border.write_text('#!/usr/bin/env bash\nprintf "sway:%s\\n" "$*" >>"$THEME_TEST_LOG"\n')
     (cfg / "foot/foot.ini").write_bytes(
         (ROOT / "config/foot/foot.ini").read_bytes())

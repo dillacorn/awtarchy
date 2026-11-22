@@ -189,7 +189,7 @@ if [[ "$operation" == install-sway ]]; then
   done
   bash "$repo/compositors/sway/setup.sh" --install
   if [[ "${XDG_CURRENT_DESKTOP:-}" == Hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    config="$HOME/.config/sway/awtarchy-trial/config"
+    config="$HOME/.config/sway/awtarchy/config/config"
     if python3 - "$config" <<'PY'
 from pathlib import Path
 import sys

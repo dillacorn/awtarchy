@@ -11,13 +11,23 @@ tty_source="$src/tty-launch.sh"
 tty_dir="$HOME/.local/bin"
 tty_launcher="$tty_dir/sway"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-trial="$config/sway/awtarchy-trial"
+profile="$config/sway/awtarchy"
+trial="$profile/scripts"
+config_dir="$profile/config"
+# Never seed a fresh stock profile over an older Sway installation that
+# contains saved monitor output and personalized scripts. Update-sway's
+# manifest-aware path performs that migration; install remains create-only.
+if [[ -e "$config/sway/awtarchy-trial/config" &&
+      ! -e "$config_dir/config" ]]; then
+    fail "Previous Sway profile detected; use the preserve-first update-sway workflow"
+    exit 1
+fi
 native_source="$src/native-config"
 native_config="$config/sway/config"
 shell_dir="$config/quickshell/awtarchy-sway"
 portal="$config/xdg-desktop-portal/sway-portals.conf"
 screencast_chooser="$config/xdg-desktop-portal-wlr/sway"
-for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/sway/awtarchy" "$config/sway/awtarchy/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$profile" "$config_dir" "$trial" "$profile/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] || { fail "Unsafe directory: $directory"; exit 1; }
 done
 [[ -f "$native_source" && ! -L "$native_source" ]] ||
@@ -40,12 +50,15 @@ trap 'rm -rf -- "$temp"' EXIT
 python3 "$src/render-quickshell.py" --source "$repo/config/quickshell/awtarchy" --dest "$temp/awtarchy-sway" --bridge-dir "$src" || { fail 'Quickshell render failed'; exit 1; }
 python3 "$src/render-manager.py" --source "$repo/config/hypr/scripts/quickshell.sh" --dest "$temp/quickshell.sh" || { fail 'Quickshell manager render failed'; exit 1; }
 bash -n "$temp/quickshell.sh" || { fail 'Rendered manager syntax invalid'; exit 1; }
+# Validate the source config with the source-tree relative include first.
 sway -C -c "$src/config" || { fail 'Sway configuration rejected; nothing changed'; exit 1; }
 sources=(config awtwall.sh session.sh ipc.sh launcher.sh power.sh clipboard.sh notifications.sh quick-settings.sh application-state.sh cursor-theme.sh default-apps.sh mode-state.sh mode-help.sh mode-control.sh portal-chooser.py idle-manager.py idle-action.sh swayidle.conf lock.sh lock-manager.sh lock-capture.sh sensitive-capture.sh runtime-rules.sh position.sh capture.sh keyboard-state.py mime-parity.py login-sound.sh scheduler.sh quicksettings.sh quicksettings.py monitor-info.py workspace-state.py theme-apply.sh theme-colors.sh toggle-utility.py diagnose.sh ddc.sh sway-portals.conf focus-cycle.py screencast-chooser.conf outputs)
 targets=()
 for name in "${sources[@]}"; do
     [[ -f "$src/$name" && ! -L "$src/$name" ]] || { fail "Missing source $name"; exit 1; }
     case "$name" in
+        config) target="$config_dir/config" ;;
+        outputs) target="$config_dir/outputs" ;;
         sway-portals.conf) target="$portal" ;;
         screencast-chooser.conf) target="$screencast_chooser" ;;
         *) target="$trial/$name" ;;
@@ -169,15 +182,22 @@ if [[ "$action" == --check ]]; then
     printf 'PASS: Sway config accepted, isolated UI generated, paths checked\n'
     exit 0
 fi
-for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/sway/awtarchy" "$config/sway/awtarchy/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$profile" "$config_dir" "$trial" "$profile/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ -d "$directory" ]] || mkdir -m 0700 -- "$directory"
 done
+# An installed config lives one directory deeper than the checkout's
+# isolated source. Only adjust the known native workspace include.
+[[ $(grep -Fxc 'include ../workspaces' "$src/config") -eq 1 ]] ||
+    { fail "Unknown Sway workspace include; refusing relocation"; exit 1; }
+sed 's|^include ../workspaces$|include ../../workspaces|' "$src/config" >"$temp/installed-config"
 for i in "${!sources[@]}"; do
     name="${sources[$i]}"
     target="${targets[$i]}"
     [[ ! -e "$target" ]] || continue
     case "$name" in *.sh) perms=0755 ;; *) perms=0644 ;; esac
-    install -m "$perms" -- "$src/$name" "$target"
+    source_file="$src/$name"
+    [[ "$name" == config ]] && source_file="$temp/installed-config"
+    install -m "$perms" -- "$source_file" "$target"
 done
 [[ -e "$workspace_target" ]] || install -m 0644 -- "$workspace_source" "$workspace_target"
 # Preserve a customized shared helper; do not adopt a user-owned replacement.

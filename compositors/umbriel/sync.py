@@ -80,7 +80,7 @@ def port_quicksettings(repo: Path) -> dict[str, bytes]:
         if path.is_symlink() or not path.is_file():
             raise ValueError("Missing or unsafe shared Quick Settings adapter " + str(path))
         body = path.read_text(encoding="utf-8")
-        body = body.replace("Sway", "Umbriel").replace("sway/awtarchy-trial", "umbriel/awtarchy/scripts")
+        body = body.replace("Sway", "Umbriel").replace("sway/awtarchy/scripts", "umbriel/awtarchy/scripts")
         body = body.replace("awtarchy-sway-submap", "awtarchy-umbriel-submap")
         if name == "ddc.sh":
             body = body.replace('"${SWAYSOCK:-}"', '"${WAYLAND_DISPLAY:-}"')

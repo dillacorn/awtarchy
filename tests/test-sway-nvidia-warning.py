@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix="sway-nvidia-contract-") as temporary:
     native.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n')
     native.chmod(0o755)
     driver_marker = root / "proc-modules"
-    config = root / "config/sway/awtarchy-trial/config"
+    config = root / "config/sway/awtarchy/config/config"
     config.parent.mkdir(parents=True)
     config.write_text("# fixture\n")
     fixture = root / "session"

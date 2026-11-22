@@ -21,7 +21,7 @@ assert "chooser_type=dmenu" in config
 assert "portal-chooser.py" in config
 assert "chooser_cmd=fuzzel" not in config
 assert "portal-chooser.py" in (TRIAL / "setup.sh").read_text()
-assert '".config/sway/awtarchy-trial/portal-chooser.py"' in (
+assert '".config/sway/awtarchy/scripts/portal-chooser.py"' in (
     TRIAL / "sync.py").read_text()
 assert "ScreenSharePicker.qml" in (TRIAL / "render-quickshell.py").read_text()
 qml = (TRIAL / "ScreenSharePicker.qml").read_text()

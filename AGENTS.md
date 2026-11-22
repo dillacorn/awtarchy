@@ -734,3 +734,5 @@ Do not update it merely because a normal UI feature, label, package, animation, 
 Prefer durable rules and pointers to source-of-truth files over exhaustive inventories. Do not turn this file into a changelog, package manifest, or duplicate of the README/tests.
 
 The goal is simple: give an unfamiliar agent enough verified project context to avoid damaging assumptions, then make it inspect the actual target before it acts.
+
+- Sway native config is staged to `~/.config/sway/awtarchy/config/config`, outputs to `~/.config/sway/awtarchy/config/outputs`, and native adapter scripts to `~/.config/sway/awtarchy/scripts/`. The old `awtarchy-trial` profile must remain intact during upgrades. `sync.py` may copy only verified or personalized old data to the new tree; it must not replace an untracked native include or user-owned output.

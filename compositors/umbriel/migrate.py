@@ -220,7 +220,9 @@ def hypr_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
 def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
     """Read Sway's current nwg-displays blocks before legacy trial values.
 
-    nwg-displays writes 'output "DP-1" { ... }' in ~/.config/sway/outputs.
+    nwg-displays writes Sway-specific saved output blocks to the native
+    awtarchy/config/outputs include. Preserve older generic and trial
+    output paths only when newer saved state is absent or valid.
     Older Awtarchy imports sometimes used single-line output commands.
     Parse both as data, never run Sway directives or inherit keybindings.
     """
@@ -228,6 +230,7 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
         home / ".config/sway/awtarchy-trial/config",
         home / ".config/sway/awtarchy-trial/outputs",
         home / ".config/sway/outputs",
+        home / ".config/sway/awtarchy/config/outputs",
     ]
     name_pattern = r"[A-Za-z0-9_.-]+"
     mode_pattern = r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz"
@@ -251,7 +254,7 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
         if text is None:
             # Never import old values when a newer output file is linked,
             # unowned or inaccessible. The Umbriel native defaults are safer.
-            if index == len(paths) - 1 and (path.exists() or path.is_symlink()):
+            if index >= 2 and (path.exists() or path.is_symlink()):
                 return {}
             continue
         parsed: dict[str, dict] = {}
@@ -384,7 +387,10 @@ def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
     if value and value.strip().lower() in ("hyprland", "sway"):
         return value.strip().lower(), "recorded last used compositor"
     has_hyprland = safe_read(home / ".config/hypr/hyprland.lua") is not None
-    has_sway = safe_read(home / ".config/sway/awtarchy-trial/config") is not None
+    has_sway = (
+        safe_read(home / ".config/sway/awtarchy/config/config") is not None or
+        safe_read(home / ".config/sway/awtarchy-trial/config") is not None
+    )
     if has_hyprland and has_sway:
         return "none", "multiple source compositors; last use unknown"
     if has_hyprland:

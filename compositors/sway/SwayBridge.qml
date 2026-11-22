@@ -13,7 +13,7 @@ Singleton {
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")
     readonly property string workspaceScript: configHome
-        + "/sway/awtarchy-trial/workspace-state.py"
+        + "/sway/awtarchy/scripts/workspace-state.py"
     property var workspaces: ({ values: [] })
     property var toplevels: ({ values: [] })
     property var focusedMonitor: null
@@ -79,7 +79,7 @@ Singleton {
         if (!utility)
             return false;
         Quickshell.execDetached([
-            "python3", configHome + "/sway/awtarchy-trial/toggle-utility.py",
+            "python3", configHome + "/sway/awtarchy/scripts/toggle-utility.py",
             utility
         ]);
         return true;

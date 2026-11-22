@@ -4,7 +4,7 @@ set -euo pipefail
 [[ -n "${HOME:-}" && "$HOME" == /* ]] || {
     printf 'Missing absolute login HOME for Sway trial\n' >&2; exit 1;
 }
-configuration="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial/config"
+configuration="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/config/config"
 [[ -f "$configuration" && ! -L "$configuration" ]] || {
     printf 'Missing isolated Awtarchy Sway configuration: %s\n' "$configuration" >&2; exit 1;
 }

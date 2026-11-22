@@ -27,7 +27,7 @@ systemctl --user import-environment "${session_environment[@]}" || true
 if command -v lxqt-policykit-agent >/dev/null 2>&1; then
     lxqt-policykit-agent >/dev/null 2>&1 &
 fi
-trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial"
+trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts"
 # One restore attempt per login after Sway IPC is available; never on reload.
 if [[ -f "$trial/mode-state.sh" && ! -L "$trial/mode-state.sh" ]]; then
     bash "$trial/mode-state.sh" restore ||

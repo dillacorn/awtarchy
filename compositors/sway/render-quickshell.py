@@ -183,17 +183,17 @@ def disable_unavailable_capture_controls(text: str, surface: str) -> str:
     return text
 
 TRANSLATIONS = {
-    "/hypr/scripts/quickshell.sh": "/sway/awtarchy-trial/quickshell.sh",
-    "/hypr/scripts/quickshell_runtime_rules.sh": "/sway/awtarchy-trial/runtime-rules.sh",
-    "/hypr/scripts/quickshell_launcher_position.sh": "/sway/awtarchy-trial/position.sh",
-    "/hypr/scripts/quickshell_flyout_position.sh": "/sway/awtarchy-trial/position.sh",
-    "/hypr/scripts/quickshell_flyout_prepare.sh": "/sway/awtarchy-trial/position.sh",
-    "/hypr/scripts/hypr_quicksettings.sh": "/sway/awtarchy-trial/quicksettings.sh",
-    "/hypr/scripts/quickshell_application_state.sh": "/sway/awtarchy-trial/application-state.sh",
-    "/hypr/scripts/quickshell_sensitive_capture.sh": "/sway/awtarchy-trial/sensitive-capture.sh",
-    "/hypr/scripts/quickshell_bar_drag_runtime.sh": "/sway/awtarchy-trial/runtime-rules.sh",
-    "/hypr/scripts/quickshell_theme_apply.sh": "/sway/awtarchy-trial/theme-apply.sh",
-    "/hypr/scripts/ddc_brightness.sh": "/sway/awtarchy-trial/ddc.sh",
+    "/hypr/scripts/quickshell.sh": "/sway/awtarchy/scripts/quickshell.sh",
+    "/hypr/scripts/quickshell_runtime_rules.sh": "/sway/awtarchy/scripts/runtime-rules.sh",
+    "/hypr/scripts/quickshell_launcher_position.sh": "/sway/awtarchy/scripts/position.sh",
+    "/hypr/scripts/quickshell_flyout_position.sh": "/sway/awtarchy/scripts/position.sh",
+    "/hypr/scripts/quickshell_flyout_prepare.sh": "/sway/awtarchy/scripts/position.sh",
+    "/hypr/scripts/hypr_quicksettings.sh": "/sway/awtarchy/scripts/quicksettings.sh",
+    "/hypr/scripts/quickshell_application_state.sh": "/sway/awtarchy/scripts/application-state.sh",
+    "/hypr/scripts/quickshell_sensitive_capture.sh": "/sway/awtarchy/scripts/sensitive-capture.sh",
+    "/hypr/scripts/quickshell_bar_drag_runtime.sh": "/sway/awtarchy/scripts/runtime-rules.sh",
+    "/hypr/scripts/quickshell_theme_apply.sh": "/sway/awtarchy/scripts/theme-apply.sh",
+    "/hypr/scripts/ddc_brightness.sh": "/sway/awtarchy/scripts/ddc.sh",
 }
 
 def render(source: Path, destination: Path, trial: Path):
@@ -327,7 +327,7 @@ def render(source: Path, destination: Path, trial: Path):
                         '')
                     text = text.replace(
                         '/hypr/scripts/toggle_mouse_submap.sh',
-                        '/sway/awtarchy-trial/mode-control.sh')
+                        '/sway/awtarchy/scripts/mode-control.sh')
                     text = text.replace(
                         'tooltip: "Toggle mouse submap"',
                         'tooltip: "Mouse submap (Alt+drag still required)"')
@@ -480,7 +480,7 @@ def render(source: Path, destination: Path, trial: Path):
                         raise ValueError("Quickshell theme path changed; refusing port")
                     text = text.replace(old_theme, '/quickshell/awtarchy-sway/theme.json')
                 if path.name == "ThemePicker.qml":
-                    if '/sway/awtarchy-trial/theme-apply.sh' not in text:
+                    if '/sway/awtarchy/scripts/theme-apply.sh' not in text:
                         raise ValueError("ThemePicker still uses Hyprland apply backend")
                     state_name = '/awtarchy/active-theme'
                     if text.count(state_name) != 1:
@@ -507,7 +507,7 @@ def render(source: Path, destination: Path, trial: Path):
                 if path.name == "KeyboardLockState.qml":
                     text = text.replace(
                         '["hyprctl", "devices", "-j"]',
-                        '["python3", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/sway/awtarchy-trial/keyboard-state.py"]')
+                        '["python3", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/sway/awtarchy/scripts/keyboard-state.py"]')
                 if path.name == "NumlockSessionTweak.qml":
                     # Sway does not have a verified equivalent to Hyprland's
                     # numlock_by_default mutation. Do not run synthetic commands
@@ -652,14 +652,14 @@ Qs.Singleton {
                     # before this pass, so match the translated destination.
                     old_writer = old_writer.replace(
                         '/hypr/scripts/quickshell_runtime_rules.sh',
-                        '/sway/awtarchy-trial/runtime-rules.sh')
+                        '/sway/awtarchy/scripts/runtime-rules.sh')
                     new_writer = (
                         '    Process {\\n'
                         '        id: stateWriter\\n'
                         '        onExited: (exitCode, exitStatus) => {\\n'
                         '            if (exitCode === 0) {\\n'
                         '                BarState.refresh();\\n'
-                        '                privacyRuleUpdater.exec([root.configHome + "/sway/awtarchy-trial/runtime-rules.sh"]);\\n'
+                        '                privacyRuleUpdater.exec([root.configHome + "/sway/awtarchy/scripts/runtime-rules.sh"]);\\n'
                         '            } else {\\n'
                         '                root.settingsMessage = "Settings write failed (" + exitCode + ")";\\n'
                         '                root.stateCommandQueue = [];\\n'
@@ -694,7 +694,7 @@ Qs.Singleton {
                     text = text.replace(old_targets, new_targets, 1)
                     text = text.replace(
                         '/hypr/scripts/default_applications.sh',
-                        '/sway/awtarchy-trial/default-apps.sh')
+                        '/sway/awtarchy/scripts/default-apps.sh')
                     # Preserve supported bar + audio and native input-mode
                     # controls. Night-light/vibrance remain unsupported.
                     text = text.replace(
@@ -779,13 +779,13 @@ Qs.Singleton {
                     text = text.replace(secondary, secondary_overlay, 1)
                     text = text.replace(
                         "/hypr/scripts/awtarchy_lock.sh",
-                        "/sway/awtarchy-trial/lock.sh")
+                        "/sway/awtarchy/scripts/lock.sh")
                     # Preserve the original secure-lock verification:
                     # Sway has no swaylock fallback and must wait for the
                     # Quickshell WlSessionLock confirmation before success.
                     text = text.replace(
                         "/hypr/scripts/quickshell_lockscreen_capture.sh",
-                        "/sway/awtarchy-trial/lock-capture.sh")
+                        "/sway/awtarchy/scripts/lock-capture.sh")
                 if '"hyprctl"' in text or "hl.dispatch(" in text:
                     raise ValueError("Unported Hyprland QML dispatch: " + path.name)
             (destination / path.name).write_text(text, encoding="utf-8")

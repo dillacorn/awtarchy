@@ -156,7 +156,7 @@ def render(repo: Path, destination: Path):
                     text = text.replace("SwayFocusGrab", "UmbrielFocusGrab")
                     text = text.replace("SwayDragBridge", "UmbrielDragBridge")
                     text = text.replace("SwayFlyoutWindow", "UmbrielFlyoutWindow")
-                    text = text.replace("/sway/awtarchy-trial/", "/umbriel/awtarchy/scripts/")
+                    text = text.replace("/sway/awtarchy/scripts/", "/umbriel/awtarchy/scripts/")
                     text = text.replace("/quickshell/awtarchy-sway/", "/quickshell/awtarchy-umbriel/")
                     text = text.replace("awtarchy-sway", "awtarchy-umbriel")
                     text = text.replace("active-theme-sway", "active-theme-umbriel")

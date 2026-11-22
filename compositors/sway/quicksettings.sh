@@ -6,4 +6,4 @@ set -euo pipefail
     exit 1
 }
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-python3 "$config/sway/awtarchy-trial/quicksettings.py" "$@"
+python3 "$config/sway/awtarchy/scripts/quicksettings.py" "$@"

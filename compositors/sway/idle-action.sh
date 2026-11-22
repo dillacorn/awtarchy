@@ -8,7 +8,7 @@ set -euo pipefail
     exit 1
 }
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-trial="$config/sway/awtarchy-trial"
+trial="$config/sway/awtarchy/scripts"
 lock="${AWTARCHY_SWAY_LOCK_SCRIPT:-$trial/lock.sh}"
 inhibitor="${AWTARCHY_SWAY_INHIBITOR_SCRIPT:-$config/awtarchy/scripts/idle_inhibitor_global.sh}"
 obs="${AWTARCHY_SWAY_OBS_SCRIPT:-$config/awtarchy/scripts/obs_output_active.sh}"

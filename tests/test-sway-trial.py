@@ -162,7 +162,7 @@ printf 'called: %s\n' "$1"
 assert "foot fuzzel" not in RUNTIME.split(
     "install_sway_repo_dependencies_stage() {", 1)[1].split(
         "\n}", 1)[0]
-assert 'str(CONFIG / "sway/awtarchy-trial/awtwall.sh"), "--resume"' in (
+assert 'str(CONFIG / "sway/awtarchy/scripts/awtwall.sh"), "--resume"' in (
     TRIAL / "toggle-utility.py").read_text(encoding="utf-8")
 assert "control:toggleLockscreenEditor" in (TRIAL / "ipc.sh").read_text()
 assert "toggleLockscreenEditor" in (
@@ -262,7 +262,7 @@ assert "awtarchy/scripts/default_applications.py" in (TRIAL / "setup.sh").read_t
 # installed. The managed Sway wrapper points to a separately staged source.
 app_state = (TRIAL / "application-state.sh").read_text()
 assert 'shared="$config/awtarchy/scripts/quickshell_application_state.sh"' in app_state
-assert 'manager="$config/sway/awtarchy-trial/quickshell.sh"' in app_state
+assert 'manager="$config/sway/awtarchy/scripts/quickshell.sh"' in app_state
 assert "/hypr/scripts/quickshell_application_state.sh" not in app_state
 for manifest in ("sync.py", "setup.sh"):
     assert "awtarchy/scripts/quickshell_application_state.sh" in (TRIAL / manifest).read_text(), manifest
@@ -282,7 +282,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-appstate-parity-") as tmp:
         '#!/usr/bin/env bash\n'
         'printf "%s|%s|%s\n" "$HYPR_QUICKSHELL_SCRIPT" "$1" "$2"\n')
     for wm, path_to_manager, wrapper in (
-        ("sway", "sway/awtarchy-trial/quickshell.sh",
+        ("sway", "sway/awtarchy/scripts/quickshell.sh",
          TRIAL / "application-state.sh"),
         ("umbriel", "umbriel/awtarchy/scripts/quickshell.sh",
          ROOT / "compositors/umbriel/application-state.sh"),
@@ -458,7 +458,7 @@ assert "toggle-utility.py" in names and "theme-colors.sh" in names
 for name in names:
     assert name and "/" not in name and (TRIAL / name).is_file(), name
 sync = (TRIAL / "sync.py").read_text(encoding="utf-8")
-assert ".config/sway/awtarchy-trial/config" in sync
+assert ".config/sway/awtarchy/config/config" in sync
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
     temporary = Path(directory)

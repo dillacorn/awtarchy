@@ -25,7 +25,7 @@ swaymsg -r -t get_tree | jq -c '
     | {id, name, app_id, shell, focused, visible, rect}
 ' || true
 printf '\n=== Workspace membership counts (no private window titles) ===\n'
-helper="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial/workspace-state.py"
+helper="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts/workspace-state.py"
 if [[ -f "$helper" && ! -L "$helper" ]]; then
     python3 "$helper" | jq '[.[] | {id, name, monitor, focused, active, count: (.clients | length)}]' || true
 else

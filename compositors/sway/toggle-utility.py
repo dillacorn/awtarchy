@@ -26,7 +26,7 @@ UTILITIES = {
     "displays": (
         ("nwg-displays",),
         ("nwg-displays", "--outputs_path",
-         str(CONFIG / "sway/awtarchy-trial/outputs"), "--num_ws", "10"), True),
+         str(CONFIG / "sway/awtarchy/config/outputs"), "--num_ws", "10"), True),
     "smtty": (
         ("smtty",), (str(HYPR_SCRIPTS / "default_terminal.sh"),
                     "--class", "smtty", "--", "smtty"), False),
@@ -35,7 +35,7 @@ UTILITIES = {
                       "--class", "smtty-O", "--hold", "--", "smtty", "-O"), False),
     "wallpicker": (
         ("wallpicker",), ("foot", "--app-id", "wallpicker", "bash",
-                          str(CONFIG / "sway/awtarchy-trial/awtwall.sh"), "--resume"), False),
+                          str(CONFIG / "sway/awtarchy/scripts/awtwall.sh"), "--resume"), False),
     "pavucontrol": (
         ("pavucontrol", "org.pulseaudio.pavucontrol"), ("pavucontrol",), False),
     "pulsemixer": (

@@ -111,10 +111,10 @@ with tempfile.TemporaryDirectory(prefix="sway-ui-regression-") as directory:
     assert "dragVisualActive ? 5 : 0" not in qml_shell
     assert "SwayBridge.moveWorkspace" in bar
     assert 'return workspace.focused || workspace.active || workspace.toplevels.values.length > 0;' in bar
-    assert '/sway/awtarchy-trial/ddc.sh' in bar
+    assert '/sway/awtarchy/scripts/ddc.sh' in bar
     assert '/hypr/scripts/ddc_brightness.sh' not in bar
     assert "/quickshell/awtarchy-sway/theme.json" in theme
-    assert "/sway/awtarchy-trial/theme-apply.sh" in picker
+    assert "/sway/awtarchy/scripts/theme-apply.sh" in picker
     assert (shell / "SwayDragBridge.qml").is_file()
     assert (shell / "ScreenSharePicker.qml").is_file()
     assert 'target: "screenshare"' in qml_shell
