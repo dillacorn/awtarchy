@@ -6066,6 +6066,36 @@ start_update_aur_sudo_keepalive() {
   UPDATE_AUR_SUDO_KEEPALIVE_PID=$!
 }
 
+# Managed updates stage the shared Foot palette using the global Hyprland
+# theme. In Sway/Umbriel, restore that session's own selected theme after all
+# managed files are committed, just as session startup already does.
+reapply_active_compositor_theme_after_update() {
+  local desktop="${XDG_CURRENT_DESKTOP:-}" helper=""
+  desktop="${desktop,,}"
+  case "$desktop" in
+    sway|umbriel) ;;
+    *) return 0 ;;
+  esac
+  [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 0
+
+  helper="${HOME_DIR}/.config/hypr/scripts/quickshell_theme_restore.sh"
+  if [[ ! -f "$helper" || -L "$helper" ]]; then
+    warn "Could not restore the current ${desktop} theme: theme helper is unavailable."
+    return 0
+  fi
+
+  log "Restoring the current ${desktop} theme to Foot and shared applications..."
+  if ! run_target env \
+    "HOME=${HOME_DIR}" \
+    "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+    "XDG_STATE_HOME=${STATE_DIR%/awtarchy}" \
+    "XDG_CURRENT_DESKTOP=${desktop}" \
+    "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}" \
+    bash "$helper"; then
+    warn "Could not restore the current ${desktop} theme; it will be retried on next login."
+  fi
+}
+
 reapply_cursor_theme_after_update() {
   local helper="${HOME_DIR}/.config/hypr/scripts/quickshell_cursor_theme.sh"
   [[ -f "$helper" && ! -L "$helper" ]] || return 0
@@ -10974,6 +11004,7 @@ main() {
   fi
 
   reload_quickshell_update_hyprland || true
+  reapply_active_compositor_theme_after_update
   reapply_cursor_theme_after_update
   restart_hypridle_after_update
   if (( ${#BACKUPS[@]} )); then
