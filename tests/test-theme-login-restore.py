@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         command.chmod(0o755)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(cfg),
                XDG_STATE_HOME=str(home / ".local/state"),
-               WAYLAND_DISPLAY="wayland-test",
+               WAYLAND_DISPLAY="wayland-test", LC_ALL="C",
                PATH=str(fake) + os.pathsep + os.environ.get("PATH", ""),
                THEME_TEST_LOG=str(log), SWAYSOCK="/mock/sway.sock")
     def restore(compositor, expected=True):
