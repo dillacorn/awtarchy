@@ -283,6 +283,12 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_awtwall.is_symlink() or not shared_awtwall.is_file():
         raise ValueError("Missing or unsafe shared Awtwall launcher")
     result[home / ".config/awtarchy/scripts/awtwall.sh"] = shared_awtwall.read_bytes()
+    # The WireGuard profiles/privileged backend are compositor-neutral.
+    # The VPN layer stays fail-closed until screenshot protection is verified.
+    shared_wireguard = repo / "config/awtarchy/scripts/quickshell_wireguard.sh"
+    if shared_wireguard.is_symlink() or not shared_wireguard.is_file():
+        raise ValueError("Missing or unsafe shared WireGuard helper")
+    result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target_scripts / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"
