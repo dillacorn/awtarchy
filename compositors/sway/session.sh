@@ -28,6 +28,11 @@ if command -v lxqt-policykit-agent >/dev/null 2>&1; then
     lxqt-policykit-agent >/dev/null 2>&1 &
 fi
 trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial"
+# One restore attempt per login after Sway IPC is available; never on reload.
+if [[ -f "$trial/mode-state.sh" && ! -L "$trial/mode-state.sh" ]]; then
+    bash "$trial/mode-state.sh" restore ||
+        printf 'Sway: saved input mode could not be restored; native mode retained.\n' >&2
+fi
 theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
 if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
     bash "$theme_restore" ||
