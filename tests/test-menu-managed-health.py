@@ -183,6 +183,10 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     hypr_desktop.unlink()
     uninstalled_hypr = run(code=hypr_probe)
     assert "Hyprland package login session entry missing" not in uninstalled_hypr.stdout
+    # The simulated installed compositor legitimately restored its managed
+    # shell above. Reset this isolated fixture before testing fresh recovery.
+    assert (home / hypr_shell).read_bytes() == (backup / hypr_shell).read_bytes()
+    (home / hypr_shell).unlink()
     assert run().returncode == 0
     assert not (home / hypr_shell).exists()
     assert run(hyprland=1).returncode == 0
