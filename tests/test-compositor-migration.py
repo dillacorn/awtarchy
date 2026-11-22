@@ -52,15 +52,27 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     # old awtarchy-trial/outputs file. That newer layout takes precedence.
     current_sway = home / ".config/sway/outputs"
     current_sway.write_text(
-        "output DP-1 mode 2560x1440@165.002Hz position 1920 0 scale 1.5\n"
-        "output DP-1 adaptive_sync off\n"
-        "output DP-2 mode 3840x2160@60Hz position 0 0 scale 1\n"
+        'output "DP-1" {\n'
+        "    mode 2560x1440@165.002Hz\n"
+        "    pos 1920 0\n"
+        "    transform 90\n"
+        "    scale 1.5\n"
+        "    scale_filter smart\n"
+        "    adaptive_sync off\n"
+        "    dpms on\n"
+        "}\n"
+        'output "DP-2" {\n'
+        "    mode 3840x2160@60Hz\n"
+        "    pos 0 0\n"
+        "    scale 1\n"
+        "}\n"
     )
     with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
         raw, report = module.migrate(home, connected=connected)
     current = tomllib.loads(raw.decode())["output"]["DP-1"]
     assert current["mode"] == "2560x1440@165.002", current
     assert current["position"] == [1920, 0], current
+    assert current["transform"] == "90", current
     assert current["scale"] == 1.0  # Sway DPI is never inherited as Umbriel DPI.
     assert "vrr" not in current  # Native Sway explicitly turned VRR off.
     assert report["outputs"] == 1
