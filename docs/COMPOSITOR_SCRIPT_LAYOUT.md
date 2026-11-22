@@ -12,6 +12,7 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared live Foot terminal recoloring | `~/.config/awtarchy/scripts/foot_theme_live.py` |
 | Compositor-aware theme restoration | `~/.config/awtarchy/scripts/quickshell_theme_restore.sh` |
 | Shared Quickshell application state implementation | `~/.config/awtarchy/scripts/quickshell_application_state.sh` |
+| Shared Keep Awake / Always Awake inhibitor backend | `~/.config/awtarchy/scripts/idle_inhibitor_global.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |
@@ -35,6 +36,9 @@ compositor shell manager path, calling the one shared Quickshell state backend.
 The original Hyprland state entrypoint remains installed and unchanged for
 compatibility. Personal edits to compositor wrappers and shared destinations
 remain protected by managed update baselines.
+The bar's `SystemState.qml` and the Sway/Umbriel idle guards use the same
+shared idle inhibitor backend. Its historical Hyprland copy remains intact
+for compatibility, but optional compositors no longer depend on that copy.
 
 Firefox's Umbriel/Sway wake-lock selection is a **native compositor/session environment** rule,
 not a shared polling script. `MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` forces
