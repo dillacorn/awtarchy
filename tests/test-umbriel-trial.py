@@ -40,6 +40,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
     missing_session = dict(env)
     missing_session.pop("XDG_CURRENT_DESKTOP")
     assert vpn_command("lock", missing_session).returncode != 0
+    missing = subprocess.run(["bash", str(Path(temp) / "not-installed.sh"), "network", "lock"],
+                             env=env, capture_output=True, text=True, timeout=8)
+    assert missing.returncode != 0, "Missing helper must reach process exit handler"
     assert not (Path(temp) / ".config").exists(), "VPN privacy gate wrote state"
 
 config = tomllib.loads((TRIAL / "config.toml").read_text())
@@ -305,6 +308,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
     network = (rendered / "NetworkMenu.qml").read_text()
     assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/sensitive-capture.sh"' in network
+    assert 'vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"])' in network
     assert 'root.vpnPrivacyError = "Cannot verify screenshot or screen-share protection' in network
     assert 'visible: root.vpnPrivacyError.length > 0 && !root.settingsOpen' in network
     assert 'if (exitCode !== 0)' in network
