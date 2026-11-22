@@ -307,6 +307,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "native portal" in (rendered / "ScreenSharePicker.qml").read_text()
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
     network = (rendered / "NetworkMenu.qml").read_text()
+    assert 'readonly property bool vpnLayerCaptureSupported: false' in network
+    assert 'if (!vpnLayerCaptureSupported) {' in network
+    assert 'visible: root.vpnOpen && root.vpnLayerCaptureSupported' in network
     assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/sensitive-capture.sh"' in network
     assert 'vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"])' in network
     assert 'root.vpnPrivacyError = "Cannot verify screenshot or screen-share protection' in network
