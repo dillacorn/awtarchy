@@ -14,7 +14,9 @@ If this file conflicts with the current implementation, verify the implementatio
 
 ## Merge and release authorization
 
-Apply the user's authorization to the requested operation and work, without introducing unnecessary repeat approvals.
+Apply the user's authorization to the requested operation and work. The maintainer now requires one explicit **final** approval before each new merge/release delivery, even when earlier conversation granted broad permission to proceed when checks look good.
+
+**Final approval checkpoint (maintainer decision, 2026-11-22):** Finish scoped fixes and validation on a testing branch, verify the live issue/PR release-readiness gate (only #229 and #295 may remain open), and present unresolved runtime risks. Before merging for publication or enabling any release publisher, ask one brief version-specific question, for example: **"v4.4.0 is ready. Approve merge and release?"** Stop until the maintainer explicitly approves. A previous open-ended instruction to release "if everything looks good" is not final approval for a new candidate. Avoid repeatedly asking while work is incomplete; ask only once the candidate is genuinely ready.
 
 - **Implementation is not publication.** A request to investigate, fix, revise, implement, or test permits that scoped work and appropriate feature branches/pull requests; it does not by itself authorize merging to the default branch, creating a tag, or publishing a release.
 - **Awtarchy release terminology:** When the maintainer asks for a "minor release" without specifying a version, treat that as a small patch release: increment only the last numeric component by 1 (for example, `v4.3.1` to `v4.3.2`). Do **not** interpret "minor" as a SemVer middle-component bump unless the maintainer explicitly specifies that version.
