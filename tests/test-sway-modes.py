@@ -95,6 +95,7 @@ else:
     state = home / "fake-mode"
     state.write_text("default")
     env = dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(runtime),
+               XDG_STATE_HOME=str(home / "state"),
                XDG_CURRENT_DESKTOP="sway", WAYLAND_DISPLAY="wayland-1",
                SWAYSOCK=str(home / "socket"), MOCK_MODE_FILE=str(state),
                PATH=str(binpath) + os.pathsep + os.environ["PATH"])
@@ -123,4 +124,49 @@ else:
                             env=env, capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr
     assert (runtime / "awtarchy-sway-submap").read_text().strip() == "noalt"
+    # Native noalt survives a fresh session, but default is remembered too.
+    preference = home / "state/awtarchy/sway-submap"
+    state.write_text("default")
+    assert call("toggle", "noalt").returncode == 0
+    assert preference.read_text() == "noalt\n"
+    assert preference.stat().st_mode & 0o077 == 0
+    state.write_text("default")
+    (runtime / "awtarchy-sway-submap").unlink()
+    def restore(**overrides):
+        return subprocess.run(["bash", str(installed / "mode-state.sh"), "restore"],
+                              env=dict(env, **overrides), capture_output=True,
+                              text=True, timeout=6)
+    result = restore()
+    assert result.returncode == 0, result.stderr
+    assert state.read_text() == "noalt"
+    assert (runtime / "awtarchy-sway-submap").read_text().strip() == "noalt"
+    assert call("toggle", "noalt").returncode == 0
+    assert state.read_text() == "default"
+    assert preference.read_text() == ""
+    assert restore().returncode == 0
+    assert state.read_text() == "default"
+
+    # A failed native restore cannot misrepresent the bar or erase preference.
+    preference.write_text("noalt\n")
+    result = restore(MOCK_REJECT="1")
+    assert result.returncode != 0, result.stderr
+    assert state.read_text() == "default"
+    assert (runtime / "awtarchy-sway-submap").read_text() == ""
+    assert preference.read_text() == "noalt\n"
+    assert restore().returncode == 0
+
+    # Invalid/user-controlled state is never dispatched or overwritten.
+    state.write_text("default")
+    preference.write_text("garbage\n")
+    assert restore().returncode == 0
+    assert state.read_text() == "default"
+    assert preference.read_text() == "garbage\n"
+    preference.unlink()
+    linked_target = home / "user-mode"
+    linked_target.write_text("noalt\n")
+    preference.symlink_to(linked_target)
+    assert restore().returncode != 0
+    assert state.read_text() == "default"
+    assert linked_target.read_text() == "noalt\n"
+
 print("PASS: Sway native modes, safe toggle and accurate submap state")
