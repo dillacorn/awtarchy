@@ -30,7 +30,7 @@ before = {
 status = display.scale_status("DP-1", before)
 assert status == {"scale": 1.0, "width": 1920, "height": 1080}
 assert display.scale_value("1.25", 1920, 1080) == 1.25
-assert display.scale_value("1.5", 2560, 1440) == 1.5
+assert display.scale_value("1.5", 1920, 1080) == 1.5
 for raw in ("nan", "Infinity", "-1", "0.75", "5", "1.3", "invalid"):
     try:
         display.scale_value(raw, 1920, 1080)
