@@ -240,6 +240,8 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
         r'\s+(?:position|pos)\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*')
     sync = re.compile(
         r'\s*output\s+(' + name_pattern + r')\s+adaptive_sync\s+(on|off)\s*')
+    rotate = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+transform\s+([A-Za-z0-9_-]+)\s*')
     values: dict[str, dict] = {}
     for index, path in enumerate(paths):
         text = safe_read(path)
@@ -251,6 +253,7 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
             continue
         parsed: dict[str, dict] = {}
         adaptive: dict[str, bool] = {}
+        rotations: dict[str, str] = {}
         seen: set[str] = set()
         invalid: set[str] = set()
         lines = text.splitlines()
@@ -330,6 +333,10 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
             if v:
                 adaptive[name] = v.group(2) == "on"
                 continue
+            rotate_match = rotate.fullmatch(line)
+            if rotate_match and rotate_match.group(2) in TRANSFORMS:
+                rotations[name] = rotate_match.group(2)
+                continue
             invalid.add(name)
         for name in seen:
             if name in invalid:
@@ -344,6 +351,11 @@ def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
                     values[name]["vrr"] = "always"
                 else:
                     values[name].pop("vrr", None)
+            if name in rotations and name in values:
+                if rotations[name] != "normal":
+                    values[name]["transform"] = rotations[name]
+                else:
+                    values[name].pop("transform", None)
     return values
 
 def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
