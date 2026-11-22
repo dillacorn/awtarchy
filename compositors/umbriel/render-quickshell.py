@@ -29,6 +29,10 @@ def render(repo: Path, destination: Path):
     spec = importlib.util.spec_from_file_location("awtarchy_sway_renderer", sway_renderer)
     sway = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sway)
+    capture_spec = importlib.util.spec_from_file_location(
+        "awtarchy_umbriel_capture_renderer", bridge_dir / "capture-flyouts.py")
+    capture = importlib.util.module_from_spec(capture_spec)
+    capture_spec.loader.exec_module(capture)
     with tempfile.TemporaryDirectory(prefix="awtarchy-umbriel-qs-") as temp:
         stage = Path(temp) / "awtarchy-sway"
         sway.render(root / "config/quickshell/awtarchy", stage, root / "compositors/sway")
@@ -60,7 +64,7 @@ def render(repo: Path, destination: Path):
                     raise ValueError("Screen Share Guard explanatory text changed")
                 text = text.replace(description,
                     "Protect sensitive application windows from screenshots and screen shares. "
-                    "Quickshell flyouts are not protected in Umbriel. "
+                    "Umbriel XDG flyouts have individual capture-protection eyes. "
                     "Unlocked changes last for this session; lock a row to remember it.", 1)
             else:
                 try:
@@ -69,6 +73,20 @@ def render(repo: Path, destination: Path):
                     shutil.copyfile(source, result / target)
                     continue
                 if source.suffix == ".qml":
+                    original = None
+                    if source.name in sway.CAPTURE_SURFACES:
+                        original = (root / "config/quickshell/awtarchy" /
+                                    source.name).read_text(encoding="utf-8")
+                    if source.name in ("CaptureEyeButton.qml", "FlyoutSettings.qml"):
+                        text = (root / "config/quickshell/awtarchy" /
+                                source.name).read_text(encoding="utf-8")
+                        # Sway's disabled eye and settings controls must not
+                        # leak into the capture-capable Umbriel renderer.
+                        for old, new in sway.TRANSLATIONS.items():
+                            text = text.replace(old, new)
+                    if original is not None:
+                        text = capture.restore_capture_ui(
+                            text, original, sway.CAPTURE_SURFACES[source.name])
                     if source.name == "DisplayScaleSettings.qml":
                         # Keep a single saved display state: wdisplays and Quick
                         # Settings use the same Umbriel display-settings helper.
@@ -161,6 +179,9 @@ def render(repo: Path, destination: Path):
                     text = text.replace("awtarchy-sway", "awtarchy-umbriel")
                     text = text.replace("active-theme-sway", "active-theme-umbriel")
                     text = text.replace("Sway", "Umbriel")
+                    if source.name in sway.SWAY_LAYER_FLYOUTS:
+                        text = capture.render_floating(
+                            text, original, source.name, sway)
                     if source.name == "shell.qml":
                         # Quickshell sets this app id on its XDG toplevels, not
                         # on layer-shell panels. Umbriel can block capture of
