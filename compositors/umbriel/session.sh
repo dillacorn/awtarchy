@@ -31,10 +31,11 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
 fi
 # start-umbriel has already imported graphical session values to systemd.
 trial="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy"
-# Publish the verified initial input mode before Quickshell reads bar state.
+# Restore the independent noalt preference once after IPC is ready, then publish
+# the actual native mode before Quickshell reads bar state.
 if [[ -f "$trial/mode-control.py" && ! -L "$trial/mode-control.py" ]]; then
-    python3 "$trial/mode-control.py" sync || \
-        printf 'Umbriel input mode state unavailable\n' >&2
+    python3 "$trial/mode-control.py" restore || \
+        printf 'Umbriel saved input mode could not be restored; native mode retained.\n' >&2
 fi
 theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
 if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
