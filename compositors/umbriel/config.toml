@@ -810,6 +810,146 @@ match.app_id = "^awtarchy-umbriel-quickshell$"
 match.title = "^Awtarchy Flyout vpn right-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "right" }
 
+# First-frame anchors for the capture-protected Quickshell bar flyouts.
+# Umbriel applies default_position before the first visible XDG buffer.
+# The title contains the user's current bar edge, so opening does not need
+# a Python window-ID lookup or a 165 ms animated compositor relocation.
+# The Notifications bell retains exact dynamic pixel positioning separately.
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) top (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) bottom (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) top (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) bottom (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) top (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) bottom (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_right" }
 # Every Umbriel Quickshell flyout starts capture-protected. Public is an
 # explicit opt-in selected by its eye; changing the title refreshes this
 # dynamic rule immediately without remapping or changing global config.
