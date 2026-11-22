@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Offline regression for conservative bare-menu recovery of missing stock files."""
 from pathlib import Path
+import hashlib
+import json
 import os
 import re
 import stat
@@ -143,6 +145,43 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert not (home / umbriel_session).exists()
     assert run(umbriel=1).returncode == 0
     assert (home / umbriel_session).read_bytes() == (backup / umbriel_session).read_bytes()
+
+    # A compositor-specific baseline has hashes, not a recovery copy.
+    # If the core stock snapshot is missing, surface an actionable warning
+    # without treating an arbitrary checkout as trusted repair material.
+    sway_baseline = state / "awtarchy/sway-managed-baseline.json"
+    umbriel_baseline = state / "awtarchy/umbriel-managed-baseline.json"
+    sway_baseline.write_text(json.dumps({
+        sway_session: hashlib.sha256((backup / sway_session).read_bytes()).hexdigest()
+    }))
+    umbriel_baseline.write_text(json.dumps({"version": 1, "hashes": {
+        umbriel_session: hashlib.sha256((backup / umbriel_session).read_bytes()).hexdigest()
+    }}))
+    (home / sway_session).unlink()
+    (home / umbriel_session).unlink()
+    (backup / sway_session).unlink()
+    (backup / umbriel_session).unlink()
+    warnings = run(sway=1, umbriel=1)
+    assert warnings.returncode == 0, warnings.stderr
+    assert "Sway has missing tracked session files" in warnings.stdout
+    assert "Umbriel has missing tracked session files" in warnings.stdout
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
+    # Malformed or linked baseline files cannot authorize a repair or warning.
+    sway_baseline.write_text("{bad")
+    umbriel_baseline.unlink()
+    umbriel_baseline.symlink_to(external)
+    warnings = run(sway=1, umbriel=1)
+    assert "Sway has missing tracked" not in warnings.stdout
+    assert "Umbriel has missing tracked" not in warnings.stdout
+    umbriel_baseline.unlink()
+    sway_baseline.unlink()
+    (backup / sway_session).write_bytes(("# stock " + sway_session + "\n").encode())
+    (backup / sway_session).chmod(0o755)
+    (backup / umbriel_session).write_bytes(("# stock " + umbriel_session + "\n").encode())
+    (backup / umbriel_session).chmod(0o755)
+    assert run(sway=1, umbriel=1).returncode == 0
+    assert (home / sway_session).exists() and (home / umbriel_session).exists()
 
     # Existing customized session code and linked files must survive.
     (home / sway_session).write_text("custom session\n")

@@ -1739,7 +1739,9 @@ menu_managed_file_health() {
   fi
   python3 - "$TARGET_HOME" "$STATE_HOME" "$sway_installed" "$umbriel_installed" <<'PY'
 from pathlib import Path
+import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -1871,6 +1873,48 @@ for rel in required:
     finally:
         if name and os.path.lexists(name):
             os.unlink(name)
+
+# Optional compositor baselines record hashes, not verified recovery bytes.
+# Warn only about entries recorded in a safe, owned baseline. Do not recreate
+# a removed compositor, and do not download or synthesize missing files.
+def report_missing_optional(label, installed, baseline_file, critical_paths):
+    if not installed or safe_regular(baseline_file, 2_000_000) is None:
+        return
+    try:
+        recorded = json.loads(baseline_file.read_text(encoding="utf-8"))
+        if label == "Umbriel":
+            recorded = recorded["hashes"]
+        if not isinstance(recorded, dict):
+            return
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError):
+        return
+    missing = [
+        rel for rel in critical_paths
+        if isinstance(recorded.get(rel), str)
+        and re.fullmatch(r"[0-9a-f]{64}", recorded[rel])
+        and not os.path.lexists(home / rel)
+    ]
+    if missing:
+        print("Awtarchy health: " + label + " has missing tracked session files: "
+              + ", ".join(missing))
+        print("Awtarchy health: no verified stock bytes available for automatic recovery; "
+              "review the normal compositor installation/update workflow. Personal files preserved.")
+
+native_state = home / ".local/state/awtarchy"
+report_missing_optional("Sway", sys.argv[3] == "1",
+    native_state / "sway-managed-baseline.json", (
+    ".config/sway/awtarchy-trial/config",
+    ".config/sway/awtarchy-trial/session.sh",
+    ".config/sway/awtarchy-trial/quickshell.sh",
+    ".config/quickshell/awtarchy-sway/shell.qml",
+))
+report_missing_optional("Umbriel", sys.argv[4] == "1",
+    native_state / "umbriel-managed-baseline.json", (
+    ".config/umbriel/awtarchy/config.toml",
+    ".config/umbriel/awtarchy/session.sh",
+    ".config/umbriel/awtarchy/quickshell.sh",
+    ".config/quickshell/awtarchy-umbriel/shell.qml",
+))
 PY
 }
 
