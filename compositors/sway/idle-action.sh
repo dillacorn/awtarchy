@@ -10,7 +10,7 @@ set -euo pipefail
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
 trial="$config/sway/awtarchy-trial"
 lock="${AWTARCHY_SWAY_LOCK_SCRIPT:-$trial/lock.sh}"
-inhibitor="${AWTARCHY_SWAY_INHIBITOR_SCRIPT:-$config/hypr/scripts/idle_inhibitor_global.sh}"
+inhibitor="${AWTARCHY_SWAY_INHIBITOR_SCRIPT:-$config/awtarchy/scripts/idle_inhibitor_global.sh}"
 obs="${AWTARCHY_SWAY_OBS_SCRIPT:-$config/hypr/scripts/hypridle_action.sh}"
 swaymsg="${AWTARCHY_SWAY_SWAYMSG:-swaymsg}"
 systemctl="${AWTARCHY_SWAY_SYSTEMCTL:-systemctl}"
