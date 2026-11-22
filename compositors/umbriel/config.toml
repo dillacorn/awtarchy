@@ -25,7 +25,13 @@
 # ENV
 # ───────────────────────────────────────────────────────────────────────────────
 
-# Wayland, GTK and Qt session environment is set by session.sh.
+# Umbriel's native environment applies before compositor-spawned programs
+# and is also published to the systemd user manager on a managed session.
+# Firefox's portal wake lock may return success without inhibiting wlroots
+# idle. Prefer its supported native Wayland idle-inhibit-v1 protocol instead.
+[environment]
+MOZ_WAKE_LOCK_TYPE = "WaylandIdleInhibit"
+# Other Wayland, GTK and Qt presentation variables remain in session.sh.
 # Hyprland hl.env calls are not valid Umbriel TOML.
 
 # ───────────────────────────────────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 UMB = ROOT / "compositors/umbriel"
@@ -12,6 +13,7 @@ POLICY = (UMB / "swayidle.conf").read_text()
 MANAGER = (UMB / "idle-manager.py").read_text()
 SYNC = (UMB / "sync.py").read_text()
 SESSION = (UMB / "session.sh").read_text()
+assert tomllib.loads((UMB / "config.toml").read_text())["environment"]["MOZ_WAKE_LOCK_TYPE"] == "WaylandIdleInhibit"
 assert "export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit" in SESSION
 assert "MOZ_ENABLE_WAYLAND MOZ_WAKE_LOCK_TYPE)" in SESSION
 INSTALL = (UMB / "manage.sh").read_text()

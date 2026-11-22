@@ -22,11 +22,12 @@ single shared implementation. They preserve existing capture/Quick Settings
 paths while installed source and state live under Awtarchy's shared tree.
 Personalized old entrypoints remain protected by managed update baselines.
 
-Firefox's Umbriel/Sway wake-lock selection is a **session environment** rule,
+Firefox's Umbriel/Sway wake-lock selection is a **native compositor/session environment** rule,
 not a shared polling script. `MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` forces
 Firefox's Wayland idle-inhibit protocol instead of a portal backend that may
-report success without inhibiting idle. Both compositor sessions import it
-into their app and D-Bus/systemd launch environments. Restart the compositor
+report success without inhibiting idle. Umbriel sets it in native TOML's
+`[environment]` section **before its compositor spawns apps**. Both
+compositor sessions import it into their app and D-Bus/systemd environments. Restart the compositor
 session and every Firefox instance to test it. This keeps the native idle
 timer lifecycle: playing video inhibits; paused video releases the inhibitor.
 Hyprland's existing video guard remains unchanged.

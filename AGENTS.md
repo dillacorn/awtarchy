@@ -135,12 +135,15 @@ to the shared helper, unreferenced by known live configurations, and neither
 the file nor its relevant parent directories are symlinks. Personalized,
 linked, referenced, or unrecognized old copies remain untouched.
 
-Firefox video idle parity on Sway and Umbriel uses the session-scoped
+Firefox video idle parity on Sway and Umbriel uses the native/session-scoped
 `MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` environment setting. Keep Firefox's
 native Wayland idle-inhibit protocol responsible for timer re-arming after
 playback ends; do not replace it with a timeout-only one-shot guard that
 could leave a previously deferred lock untriggered until user activity.
-Hyprland's existing media guard is intentionally separate.
+For Umbriel, declare the variable in native `compositors/umbriel/config.toml`
+`[environment]` as well as importing it through the session helper so direct
+Umbriel `spawn` launchers inherit it. Sway sets it in the Ly/TTY wrapper
+before starting its compositor. Hyprland's existing media guard is separate.
 
 Keep native IPC/session adapters in their compositor directories. Do not
 silently overwrite customized shared helpers or create another Quickshell
