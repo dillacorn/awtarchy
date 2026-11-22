@@ -489,6 +489,22 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
     assert "onClicked: root.clicked()" not in capture_eye
     assert "opacity: 0.4" in capture_eye
 
+    # Capture exclusion is unsupported on layer-shell windows. A saved false
+    # preference must not make the otherwise unchanged launcher/flyout dirty.
+    for flyout_name, role in (
+        ("Launcher.qml", "launcher"),
+        ("ClipboardMenu.qml", "clipboard"),
+        ("Notifications.qml", "notifications"),
+        ("NetworkMenu.qml", "network"),
+        ("QuickSettings.qml", "quick_settings"),
+        ("BluetoothMenu.qml", "bluetooth"),
+        ("BatteryMenu.qml", "battery"),
+    ):
+        flyout = (shell / flyout_name).read_text()
+        assert "savedView.captureAllowed !== captureAllowed" not in flyout, flyout_name
+        assert 'readonly property bool captureAllowed: true' in flyout, flyout_name
+        assert f'BarState.captureAllowedFor("{role}") ? "true" : "false"' in flyout, flyout_name
+
     for path in shell.glob("*.qml"):
         data = path.read_text(encoding="utf-8")
         assert "import Quickshell.Hyprland" not in data, path.name
