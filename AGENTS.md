@@ -127,6 +127,9 @@ Genuinely compositor-neutral user helpers are progressively staged under
 `~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. Shared helpers include `default_applications.py`, which owns shared app preferences
 at `~/.config/awtarchy/default-applications.json`, and `screenshot_sound.sh`,
 which owns the compositor-neutral screenshot/login sound settings and playback.
+The compositor-neutral `foot_theme_live.py` provides live Foot recoloring for
+all sessions under the same shared directory, while the historical Hyprland
+path remains a Python-compatible adapter for existing callers.
 Hyprland, Sway and Umbriel call the same installed implementations through
 native entrypoints where required. The historical Hyprland
 source copy is retired. A successful, accepted managed update removes the
