@@ -42,6 +42,17 @@ Umbriel has native window animations, multi-GPU support, VRR/tearing options and
 
 When launched through **Super+Ctrl+M**, `wdisplays` now saves successfully applied output changes on normal close into `awtarchy/config/display-settings.toml`, without rewriting workspace rules or other compositor settings. The native config loads this user-owned file after the initial display profile. Changes made using an independently launched `wdisplays` process are temporary unless explicitly saved with `python3 ~/.config/umbriel/awtarchy/scripts/display-settings.py save`. If you customized the native Umbriel config, include the optional display file yourself; Awtarchy will not overwrite that config. Disconnected monitors, custom saved files, and configuration validation failures are protected. Quickshell layer-shell flyouts are anchored to the bar and are not ordinary movable windows. GPU performance, sched-ext activation and sound playback can vary by host.
 
+## WireGuard and privacy
+
+Sway and Umbriel stage the shared WireGuard backend at
+`~/.config/awtarchy/scripts/quickshell_wireguard.sh` for the existing
+`~/vpn/*.conf` / `wg-quick` profile workflow. Umbriel's normal Quickshell
+network flyout remains capture-visible because it is a layer-shell surface;
+its private VPN section therefore stays closed with a visible explanation.
+The separate `awtarchy-vpn-editor` Foot window is excluded from capture
+by an Umbriel native application-window rule. This does not grant capture
+protection to Quickshell or make the flyout VPN panel available.
+
 ## Lock, power and idle
 
 The **Super+P** Power Menu uses six keyboard actions: **L** locks, **H** hibernates, **R** reboots, **S** shuts down, **O** logs out, and **Z** suspends. The Lock, Hibernate and Suspend actions use the private Umbriel `lock.sh` and `lock-manager.sh` scripts, which require confirmed Quickshell `WlSessionLock.secure` before sleep; there is no insecure fallback. Reboot and Shutdown retain systemd commands, while Logout calls Umbriel's native `session-quit skip-confirmation` IPC rather than depending on `XDG_SESSION_ID`. A failure to acquire a secure lock must refuse sleeping.
