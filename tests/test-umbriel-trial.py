@@ -36,6 +36,15 @@ valid_vpn = {"app_id": "awtarchy-umbriel-quickshell",
              "output": "DP-1", "floating": True, "visible": True}
 assert position_module.find_vpn_window([valid_vpn], "DP-1") == "vpn-13"
 assert position_module.find_vpn_window([valid_vpn], "HDMI-A-1") is None
+assert position_module.anchors_for("launcher", "top", -1, 1920) == ("top_left", 0, 0)
+assert position_module.anchors_for("quick-settings", "bottom", -1, 1920) == ("bottom", 0, 0)
+assert position_module.anchors_for("network", "top", -1, 1920) == ("top_right", 8, 0)
+assert position_module.anchors_for("notifications", "top", 1850, 1920) == ("top_right", 70, 0)
+valid_pending = {**valid_vpn, "title": "Awtarchy Flyout vpn Pending"}
+assert position_module.find_window([valid_pending], "DP-1",
+                                   "Awtarchy Flyout vpn Pending") == "vpn-13"
+assert position_module.find_window([valid_vpn], "DP-1",
+                                   "Awtarchy Flyout vpn Pending") is None
 assert position_module.find_vpn_window([
     {**valid_vpn, "title": "Another application"}], "DP-1") is None
 assert position_module.find_vpn_window([
@@ -164,8 +173,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     assert gate().returncode != 0, "Missing QS app id must fail closed"
     shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
     native.write_text(original_config.replace(
-        'block_capture = true\n\n# The existing WireGuard',
-        'block_capture = false\n\n# The existing WireGuard', 1))
+        'shadow = false\nblock_capture = true\n',
+        'shadow = false\nblock_capture = false\n', 1))
     assert gate().returncode != 0, "Unprotected XDG VPN must fail closed"
     native.write_text(original_config)
     network_file.write_text("readonly property bool vpnLayerCaptureSupported: true\n")
@@ -214,6 +223,17 @@ assert protected_shell is not None
 assert protected_shell["block_capture"] is True
 assert protected_shell["default_floating"] is True
 assert protected_shell["title_bar"] == "off"
+public_rules = [r for r in config["window_rule"]
+                if r.get("match", {}).get("app_id") ==
+                    "^awtarchy-umbriel-quickshell$"
+                and r.get("block_capture") is False]
+assert len(public_rules) == 1
+assert public_rules[0]["match"]["title"] == (
+    "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|"
+    "network|bluetooth|battery|vpn) Public$")
+pending_rules = [r for r in config["window_rule"]
+                 if r.get("match", {}).get("title", "").endswith(" Pending$")]
+assert len(pending_rules) == 1 and pending_rules[0]["opacity"] == 0.0
 assert config["general"]["focus_on_activate"] is False
 window_rules = config["window_rule"]
 obs_dialog = next((r for r in window_rules
@@ -527,18 +547,43 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'readonly property bool vpnLayerCaptureSupported: false' in network
     assert 'root.showVpnAfterPrivacyLock();' in network
     capture_eye = (rendered / "CaptureEyeButton.qml").read_text()
-    assert 'opacity: 0.4' in capture_eye, "Unsupported eye icon must appear disabled"
-    assert 'onClicked: {}' in capture_eye
-    assert 'onClicked: root.clicked()' not in capture_eye
-    assert 'ToolTip.visible: captureMouse.containsMouse' in capture_eye
-    assert "Capture exclusion is unavailable for Quickshell flyouts" in capture_eye
-    for surface in ("Launcher.qml", "ClipboardMenu.qml", "Notifications.qml",
-                    "NetworkMenu.qml", "QuickSettings.qml",
-                    "BluetoothMenu.qml", "BatteryMenu.qml"):
+    assert 'opacity: root.locked ? 0.5 : 1' in capture_eye
+    assert 'onClicked: root.clicked()' in capture_eye
+    assert 'enabled: !root.locked' in capture_eye
+    assert 'onClicked: {}' not in capture_eye
+    flyout_roles = {
+        "Launcher.qml": "launcher",
+        "ClipboardMenu.qml": "clipboard",
+        "Notifications.qml": "notifications",
+        "NetworkMenu.qml": "network",
+        "QuickSettings.qml": "quick-settings",
+        "BluetoothMenu.qml": "bluetooth",
+        "BatteryMenu.qml": "battery",
+    }
+    for surface, role in flyout_roles.items():
         qml = (rendered / surface).read_text()
-        assert 'readonly property bool captureAllowed: true' in qml, surface
-        assert 'savedView.captureAllowed !== captureAllowed' not in qml, surface
+        assert 'readonly property bool captureAllowed: true' not in qml, surface
+        assert 'savedView.captureAllowed !== captureAllowed' in qml, surface
         assert 'CaptureEyeButton {' in qml, surface
+        assert 'FloatingWindow {' in qml, surface
+        assert f'title: "Awtarchy Flyout {role} "' in qml, surface
+        assert 'capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")' in qml, surface
+        assert 'onClicked: root.toggleCaptureAllowed()' in qml, surface
+        assert 'capturePlacementProcess.exec([' in qml, surface
+        assert 'onResizeCommitted:' not in qml, surface
+    assert 'title: "Awtarchy Flyout vpn "' in network
+    assert 'vpnPositionReady' in network
+    assert 'property bool vpnCaptureAllowed: false' in network
+    assert 'onClicked: root.vpnCaptureAllowed = !root.vpnCaptureAllowed' in network
+    assert 'root.activeMonitorName, root.placement, "vpn", "-1"' in network
+    assert "vpnCaptureAllowed = false;" in network
+    panel_settings = (rendered / "FlyoutSettings.qml").read_text()
+    assert 'readonly property bool effectiveCaptureAllowed: captureAllowed' in panel_settings
+    assert 'captureToggleRequested();' in panel_settings
+    for name in ("NetworkMenu.qml", "BluetoothMenu.qml"):
+        qml = (rendered / name).read_text()
+        assert 'onCaptureToggleRequested: root.toggleCaptureAllowed()' in qml
+        assert 'captureAllowed: root.captureAllowed' in qml
     assert (rendered / "UmbrielFlyoutWindow.qml").is_file()
     live_flyout = (rendered / "UmbrielFlyoutWindow.qml").read_text()
     assert "popup.resizeCommitted(popup.resizePreviewWidth," in live_flyout
