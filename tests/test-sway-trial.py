@@ -390,6 +390,10 @@ for marker in (
     block = MANAGER.split(marker, 1)[1].split('; do', 1)[0]
     packages = block.replace("\\\n", " ").split()
     assert "quickshell" in packages and "foot" in packages, packages
+    if "install-sway" in marker:
+        for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
+                    "kvantum-theme-materia", "qt5-wayland", "qt6-wayland"):
+            assert pkg in packages, (pkg, packages)
     assert "fuzzel" not in packages, packages
 
 for phrase in ("pacman -R --print", "pacman -R --noconfirm",
