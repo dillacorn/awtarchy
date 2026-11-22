@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Umbriel Quickshell VPN privacy gate.
-# Umbriel block_capture protects application views, not layer-shell surfaces.
-# This gate MUST NOT report success for a layer-shell VPN panel until the
-# compositor provides a verified capture-exclusion mechanism for that surface.
+# Umbriel VPN privacy preflight: only a dedicated, pre-protected XDG toplevel.
+# Quickshell layer-shell surfaces cannot be excluded from capture on Umbriel.
 set -euo pipefail
 
 if [[ $# -ne 2 || "$1" != network || ( "$2" != lock && "$2" != unlock ) ]]; then
@@ -17,10 +15,84 @@ if [[ "${desktop,,}" != umbriel || -z "${WAYLAND_DISPLAY:-}" ]]; then
 fi
 
 if [[ "$2" == unlock ]]; then
-    # No privacy lock was ever granted by this backend. Do not issue an
-    # unsupported or cross-compositor unprotect request on close/startup.
+    # The compositor rule is permanent. Do not remove it when closing VPN.
     exit 0
 fi
 
-printf 'Umbriel cannot currently exclude Quickshell layer-shell VPN panels from screenshots or screen shares. VPN panel stays closed.\n' >&2
-exit 1
+# VPN data stays unmapped until this preflight succeeds. An installed config
+# or shell which was edited, redirected, or replaced must not gain authority
+# to expose private information. Never print their contents.
+command -v python3 >/dev/null 2>&1 && command -v umbriel >/dev/null 2>&1 || {
+    printf 'Umbriel VPN: privacy preflight prerequisites missing.\n' >&2
+    exit 1
+}
+
+python3 - <<'PY'
+import os
+from pathlib import Path
+import sys
+import tomllib
+import re
+
+home = Path(os.environ["HOME"])
+config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+managed = config / "umbriel/awtarchy/config/config.toml"
+shell = config / "quickshell/awtarchy-umbriel/shell.qml"
+network = config / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
+appid = "^awtarchy-umbriel-quickshell$"
+
+def refuse(reason):
+    raise ValueError("VPN capture exclusion cannot be verified: " + reason)
+
+try:
+    for path in (managed, shell, network):
+        if not path.is_file() or path.is_symlink() or path.stat().st_uid != os.getuid():
+            refuse("missing or unsafe managed file")
+        for parent in (path.parent, path.parent.parent):
+            if parent.is_symlink() or not parent.is_dir():
+                refuse("unsafe managed directory")
+    parsed = tomllib.loads(managed.read_text(encoding="utf-8"))
+    rules = parsed.get("window_rule", [])
+    matching = [r for r in rules if r.get("match", {}).get("app_id") == appid]
+    if len(matching) != 1 or matching[0].get("block_capture") is not True:
+        refuse("native Quickshell app-id block_capture rule missing")
+    if matching[0].get("default_floating") is not True:
+        refuse("protected VPN window floating rule missing")
+    for candidate in rules:
+        if candidate.get("block_capture") is not False:
+            continue
+        match = candidate.get("match", {})
+        pattern = match.get("app_id")
+        patterns = pattern if isinstance(pattern, list) else [pattern]
+        for expression in patterns:
+            if not isinstance(expression, str):
+                refuse("uninspectable capture override")
+            try:
+                if re.search(expression, "awtarchy-umbriel-quickshell"):
+                    refuse("native rule overrides VPN capture exclusion")
+            except re.error:
+                refuse("invalid native capture override")
+    source = shell.read_text(encoding="utf-8")
+    if "//@ pragma AppId awtarchy-umbriel-quickshell\n" not in source:
+        refuse("Quickshell XDG app id is not pinned")
+    network_qml = network.read_text(encoding="utf-8")
+    if ('FloatingWindow {\n        id: protectedVpnWindow' not in network_qml
+            or 'visible: root.vpnOpen && !root.vpnPrivacyOpening' not in network_qml
+            or 'visible: root.vpnOpen && root.vpnLayerCaptureSupported' not in network_qml
+            or 'readonly property bool vpnLayerCaptureSupported: false' not in network_qml):
+        refuse("protected VPN window or layer-shell exclusion changed")
+except (OSError, ValueError, KeyError, TypeError, UnicodeError) as exc:
+    print("Umbriel VPN: " + str(exc), file=sys.stderr)
+    sys.exit(1)
+PY
+
+# Native reload updates the effective capture filter before the XDG toplevel
+# is shown. If the compositor rejects the config, keep private data unmapped.
+response="$(umbriel msg config-reload)" || {
+    printf 'Umbriel VPN: cannot activate native capture rule.\n' >&2
+    exit 1
+}
+python3 -c 'import json,sys; obj=json.load(sys.stdin); sys.exit(0 if isinstance(obj,dict) and "ok" in obj and "err" not in obj else 1)' <<< "$response" || {
+    printf 'Umbriel VPN: compositor did not acknowledge capture protection.\n' >&2
+    exit 1
+}
