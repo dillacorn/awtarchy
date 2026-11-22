@@ -15,6 +15,7 @@ on:
       - 'local/bin/awtarchy'
       - 'tests/test-umbriel-trial.py'
       - 'tests/test-umbriel-display-persistence.py'
+      - 'tests/test-umbriel-display-scale-unified.py'
       - 'tests/test-umbriel-power-menu.py'
       - 'tests/test-umbriel-idle.py'
       - 'tests/test-theme-login-restore.py'
@@ -55,6 +56,7 @@ jobs:
           set -euo pipefail
           python3 tests/test-umbriel-trial.py
           python3 tests/test-umbriel-display-persistence.py
+          python3 tests/test-umbriel-display-scale-unified.py
           python3 tests/test-umbriel-power-menu.py
           python3 tests/test-umbriel-idle.py
           python3 tests/test-umbriel-resize.py
