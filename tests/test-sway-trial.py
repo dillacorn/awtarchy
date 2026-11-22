@@ -392,7 +392,10 @@ assert "mako >/dev/null" not in session
 assert re.search(r'(?m)^\\s*output\\s+[^#\\n]*\\s+(?:bg|background)\\s+', CONFIG) is None, (
     "Sway's output background must not compete with Awtwall")
 assert 'awww-daemon' in session
-assert 'awtwall --restore' in session
+assert 'awtwall_launcher="$trial/awtwall.sh"' in session
+assert 'bash "$awtwall_launcher" --restore' in session
+assert 'awtwall --restore' not in session
+assert '[[ -f "$awtwall_launcher" && ! -L "$awtwall_launcher" &&' in session
 assert "swaybg_command -" in CONFIG
 
 

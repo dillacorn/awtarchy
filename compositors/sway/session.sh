@@ -65,7 +65,11 @@ if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; t
 fi
 if command -v awww-daemon >/dev/null 2>&1 && command -v awww >/dev/null 2>&1; then
     awww-daemon >/dev/null 2>&1 &
-    if command -v awtwall >/dev/null 2>&1 && [[ -s "$HOME/.config/awtwall/backend_state.tsv" ]]; then
-        awtwall --restore >/dev/null 2>&1 &
+    # The same native adapter as the Sway keybindings selects the packaged
+    # Awtwall before a user-local executable. Never bypass it on login.
+    awtwall_launcher="$trial/awtwall.sh"
+    if [[ -f "$awtwall_launcher" && ! -L "$awtwall_launcher" &&
+          -s "$HOME/.config/awtwall/backend_state.tsv" ]]; then
+        bash "$awtwall_launcher" --restore >/dev/null 2>&1 &
     fi
 fi
