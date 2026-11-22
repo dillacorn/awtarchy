@@ -41,7 +41,7 @@ managed = config / "umbriel/awtarchy/config/config.toml"
 shell = config / "quickshell/awtarchy-umbriel/shell.qml"
 network = config / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
 appid = "^awtarchy-umbriel-quickshell$"
-public_title = "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
+public_title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
 
 def refuse(reason):
     raise ValueError("VPN capture exclusion cannot be verified: " + reason)
@@ -164,7 +164,7 @@ try:
     if not isinstance(rules, list):
         raise ValueError("missing active rules")
     app_id = "awtarchy-umbriel-quickshell"
-    public_title = "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
+    public_title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
     protected = []
     for rule in rules:
         if not isinstance(rule, dict):
