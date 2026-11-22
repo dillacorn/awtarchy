@@ -134,6 +134,12 @@ compositor-aware `quickshell_theme_restore.sh` is also shared; Sway/Umbriel
 session startup, the Hyprland Quickshell manager, and the post-update theme
 restore use the single shared implementation. The old Hyprland path is kept
 as a Bash-compatible adapter.
+The `quickshell_application_state.sh` implementation is also installed in
+the shared Awtarchy directory. Sway and Umbriel use tiny native
+`application-state.sh` adapters to supply their own Quickshell manager path;
+the original Hyprland state script remains unchanged for compatibility.
+Do not make optional compositor application-state saves depend on installed
+Hyprland scripts.
 Hyprland, Sway and Umbriel call the same installed implementations through
 native entrypoints where required. The historical Hyprland
 source copy is retired. A successful, accepted managed update removes the
