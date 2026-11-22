@@ -127,8 +127,12 @@ Genuinely compositor-neutral user helpers are progressively staged under
 `~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. The first
 shared helper is `default_applications.py`, which owns shared app preferences
 at `~/.config/awtarchy/default-applications.json`. Hyprland, Sway and
-Umbriel call the same installed helper. The historical Hyprland copy remains
-for backward compatibility with personalized existing shortcuts.
+Umbriel call the same installed helper. The historical Hyprland
+source copy is retired. A successful, accepted managed update removes the
+installed legacy duplicate only when it is target-user-owned, byte-identical
+to the shared helper, unreferenced by known live configurations, and neither
+the file nor its relevant parent directories are symlinks. Personalized,
+linked, referenced, or unrecognized old copies remain untouched.
 
 Keep native IPC/session adapters in their compositor directories. Do not
 silently overwrite customized shared helpers or create another Quickshell
