@@ -378,9 +378,7 @@ WlSessionLockSurface {
         width: scene.passwordWidth
         height: scene.passwordHeight
         z: 1100
-        opacity: (root.showPasswordFeedback
-            ? (root.unlocking ? 0 : root.entered ? 1 : 0)
-            : 0) * scene.elementOpacity("password")
+        opacity: (root.unlocking ? 0 : root.entered ? 1 : 0) * scene.elementOpacity("password") * (root.showPasswordFeedback ? 1 : 0)
         rotation: scene.elementRotation("password")
         transformOrigin: Item.Center
         transform: Scale {
