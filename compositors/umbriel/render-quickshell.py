@@ -216,6 +216,20 @@ def render(repo: Path, destination: Path):
                     if source.name in sway.SWAY_LAYER_FLYOUTS:
                         text = capture.render_floating(
                             text, original, source.name, sway)
+                        # Umbriel's translated prepareScript invokes
+                        # position.sh prepare, an explicit no-op. Launching Bash
+                        # here blocks every click on an asynchronous process.
+                        # Preserve the owner's normal cache/state commit but
+                        # complete this no-op preparation in the QML turn.
+                        before = "        prepareProcess.exec(preparation.args);"
+                        callback = ("finishPreparedCenterOpen" if source.name
+                                    == "Notifications.qml"
+                                    else "finishPreparedOpen")
+                        if text.count(before) != 1:
+                            raise ValueError(
+                                "Umbriel flyout preparation drift: " + source.name)
+                        text = text.replace(
+                            before, f"        {callback}(0, false);", 1)
                     if source.name == "shell.qml":
                         # Quickshell sets this app id on its XDG toplevels, not
                         # on layer-shell panels. Umbriel can block capture of
