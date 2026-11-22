@@ -18,7 +18,7 @@ for name in ("idle-action.sh", "session.sh", "lock.sh", "lock-manager.sh"):
 assert all(x in POLICY for x in ("timeout 180", "timeout 240", "timeout 540", "before-sleep", "umbriel/awtarchy/idle-action.sh"))
 assert '"-w", "-C", str(CONFIG)' in MANAGER and 'WAYLAND_DISPLAY=' in MANAGER
 assert 'idle_manager="$trial/idle-manager.py"' in SESSION and 'python3 "$idle_manager" start' in SESSION and "swayidle" in INSTALL
-for name in ("idle-action.sh", "idle-manager.py", "swayidle.conf"):
+for name in ("idle-action.sh", "idle-manager.py", "video-activity.py", "swayidle.conf"):
     assert '"' + name + '"' in SYNC
 
 with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
@@ -30,6 +30,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
         "lock.sh": '#!/usr/bin/env bash\nprintf "lock:%s\n" "$*" >>"$IDLE_TEST_LOG"\n[[ "$IDLE_TEST_LOCK_FAIL" != 1 ]]\n',
         "inhibitor.sh": '#!/usr/bin/env bash\n[[ "$IDLE_TEST_MANUAL" == 1 ]]\n',
         "obs.sh": '#!/usr/bin/env bash\n[[ "$IDLE_TEST_OBS" == 1 ]]\n',
+        "video.py": '#!/usr/bin/env python3\nimport os,sys\nsys.exit(0 if os.environ.get("IDLE_TEST_VIDEO") == "1" else 1)\n',
         "umbriel": '#!/usr/bin/env bash\nprintf "umbriel:%s\n" "$*" >>"$IDLE_TEST_LOG"\n',
         "systemctl": '#!/usr/bin/env bash\nprintf "systemctl:%s\n" "$*" >>"$IDLE_TEST_LOG"\n',
         "systemd-inhibit": '#!/usr/bin/env bash\nif [[ "$IDLE_TEST_TEAMS" == 1 ]]; then printf "Microsoft Teams\n"; fi\n',
@@ -43,10 +44,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
         HOME=str(home), PATH=str(mock) + os.pathsep + env.get("PATH", ""),
         IDLE_TEST_LOG=str(log), XDG_CURRENT_DESKTOP="Umbriel",
         WAYLAND_DISPLAY="wayland-test", IDLE_TEST_LOCK_FAIL="0",
-        IDLE_TEST_MANUAL="0", IDLE_TEST_OBS="0", IDLE_TEST_TEAMS="0",
+        IDLE_TEST_MANUAL="0", IDLE_TEST_OBS="0", IDLE_TEST_VIDEO="0", IDLE_TEST_TEAMS="0",
         AWTARCHY_UMBRIEL_LOCK_SCRIPT=str(mock / "lock.sh"),
         AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT=str(mock / "inhibitor.sh"),
         AWTARCHY_UMBRIEL_OBS_SCRIPT=str(mock / "obs.sh"),
+        AWTARCHY_UMBRIEL_VIDEO_SCRIPT=str(mock / "video.py"),
         AWTARCHY_UMBRIEL_BIN=str(mock / "umbriel"),
         AWTARCHY_UMBRIEL_SYSTEMCTL=str(mock / "systemctl")
     )
@@ -68,6 +70,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
         assert log.read_text().splitlines() == lines, action
     for reason in ({"IDLE_TEST_MANUAL": "1"},
                    {"IDLE_TEST_OBS": "1"},
+                   {"IDLE_TEST_VIDEO": "1"},
                    {"IDLE_TEST_TEAMS": "1"}):
         for action in ("suspend", "dpms-off", "lock"):
             result = run(action, reason)
