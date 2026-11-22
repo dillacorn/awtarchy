@@ -1,6 +1,6 @@
 # Umbriel in Awtarchy
 
-[Umbriel](https://github.com/noctalia-dev/umbriel) is one of Awtarchy's three maintained compositors: **Umbriel, Sway, and Hyprland**. The project has no preferred default compositor.
+[Umbriel](https://github.com/noctalia-dev/umbriel) is one of Awtarchy's three maintained compositors: **Umbriel, Sway, and Hyprland**.
 
 ## Install and start
 
