@@ -122,16 +122,16 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     # A deliberately customized helper remains personal and must not be
     # replaced even when the old baseline still identifies its path.
     personalized = home / recovery[0]
-    personalized.write_bytes(b"#!/usr/bin/env bash\\necho personal\\n")
+    personalized.write_bytes(b"#!/usr/bin/env bash\necho personal\n")
     assert "PRESERVE modified file" in run("apply")
-    assert personalized.read_bytes() == b"#!/usr/bin/env bash\\necho personal\\n"
+    assert personalized.read_bytes() == b"#!/usr/bin/env bash\necho personal\n"
     # With no prior ownership baseline, a missing helper remains untouched.
     untracked_key = recovery[1]
     untracked = home / untracked_key
     untracked.unlink()
     untracked_baseline = json.loads(manifest.read_text())
     untracked_baseline.pop(untracked_key)
-    manifest.write_text(json.dumps(untracked_baseline, indent=2) + "\\n")
+    manifest.write_text(json.dumps(untracked_baseline, indent=2) + "\n")
     review = run("review")
     assert "MISSING (manual re-stage required): " + untracked_key in review
     assert not untracked.exists()
@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     untracked.write_bytes(desired[untracked])
     baseline_restored = json.loads(manifest.read_text())
     baseline_restored[untracked_key] = digest(desired[untracked])
-    manifest.write_text(json.dumps(baseline_restored, indent=2) + "\\n")
+    manifest.write_text(json.dumps(baseline_restored, indent=2) + "\n")
     # Native Sway entrypoint customizations are always preserved.
     native.write_text("# personal Sway config\\nset $mod Mod4\\n")
     assert "PRESERVE modified file: .config/sway/config" in run("review")
