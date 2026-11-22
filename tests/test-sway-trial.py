@@ -30,6 +30,27 @@ for path in sorted(TRIAL.glob("*.sh")) + [
 ]:
     command("bash", "-n", str(path))
 
+# Startup cleanup on Sway must be a no-op, while a privacy lock is never
+# granted for a Quickshell layer-shell surface. Refuse requests off-session.
+vpn_gate = TRIAL / "sensitive-capture.sh"
+with tempfile.TemporaryDirectory(prefix="awtarchy-sway-vpn-gate-") as temp:
+    def check_vpn_gate(action, desktop="sway", display="wayland-test", args=("network",)):
+        return subprocess.run(
+            ["bash", str(vpn_gate), *args, action],
+            env={"HOME": temp, "XDG_CURRENT_DESKTOP": desktop,
+                 "WAYLAND_DISPLAY": display, "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, timeout=8
+        )
+    assert check_vpn_gate("unlock").returncode == 0
+    denied = check_vpn_gate("lock")
+    assert denied.returncode != 0
+    assert "cannot currently exclude Quickshell layer-shell VPN panels" in denied.stderr
+    assert check_vpn_gate("unlock", desktop="Umbriel").returncode != 0
+    assert check_vpn_gate("unlock", display="").returncode != 0
+    assert check_vpn_gate("unexpected").returncode != 0
+    assert check_vpn_gate("unlock", args=("wrong",)).returncode != 0
+    assert not (Path(temp) / ".config").exists(), "VPN gate unexpectedly wrote user state"
+
 assert "SwayWM_Migration_Trial_Investigation" in INSTALLER
 for phrase in ('options+=("Install Sway")',
                'options+=("Remove Hyprland" "Remove Sway")', "compositor_menu()"):
