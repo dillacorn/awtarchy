@@ -218,31 +218,78 @@ def hypr_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
 
 
 def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
-    paths = [home / ".config/sway/awtarchy-trial/outputs",
-             home / ".config/sway/awtarchy-trial/config"]
+    """Import the latest safe Sway display state, never stale trial overrides.
+
+    The active Sway config includes ~/.config/sway/outputs, which nwg-displays
+    saves independently of the Awtarchy trial profile. Use that last. If it
+    contains an unsupported/ambiguous rule for a connector, leave that output
+    to native Umbriel defaults rather than importing an older trial value.
+    """
+    paths = [
+        home / ".config/sway/awtarchy-trial/config",
+        home / ".config/sway/awtarchy-trial/outputs",
+        home / ".config/sway/outputs",
+    ]
+    mode_line = re.compile(
+        r"\s*output\s+([A-Za-z0-9_.-]+)\s+mode\s+"
+        r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz\s+"
+        r"position\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*"
+    )
+    sync_line = re.compile(
+        r"\s*output\s+([A-Za-z0-9_.-]+)\s+adaptive_sync\s+(on|off)\s*"
+    )
+    output_line = re.compile(r"\s*output\s+([A-Za-z0-9_.-]+)(?:\s|$)")
     values: dict[str, dict] = {}
-    for path in paths:
+    for index, path in enumerate(paths):
         text = safe_read(path)
         if text is None:
+            # A linked, unowned or unreadable saved output file is not a
+            # trustworthy reason to fall back to an older display profile.
+            if index == len(paths) - 1 and (path.exists() or path.is_symlink()):
+                return {}
             continue
+        parsed: dict[str, dict] = {}
+        adaptive: dict[str, bool] = {}
+        seen: set[str] = set()
+        invalid: set[str] = set()
         for line in text.splitlines():
-            if line.lstrip().startswith("#"):
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            m = re.fullmatch(
-                r"\s*output\s+([A-Za-z0-9_.-]+)\s+mode\s+"
-                r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz\s+"
-                r"position\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*",
-                line)
-            if m and m.group(1) in connected:
-                value = output(m.group(1), m.group(2),
+            target = output_line.match(line)
+            if not target or target.group(1) not in connected:
+                continue
+            name = target.group(1)
+            seen.add(name)
+            m = mode_line.fullmatch(line)
+            if m:
+                value = output(name, m.group(2),
                                m.group(3) + "x" + m.group(4), m.group(5))
-                if value:
-                    values[m.group(1)] = value
-            v = re.fullmatch(r"\s*output\s+([A-Za-z0-9_.-]+)\s+adaptive_sync\s+on\s*", line)
-            if v and v.group(1) in values:
-                values[v.group(1)]["vrr"] = "always"
+                if value is None or (name in parsed and parsed[name] != value):
+                    invalid.add(name)
+                elif name not in invalid:
+                    parsed[name] = value
+                continue
+            v = sync_line.fullmatch(line)
+            if v:
+                adaptive[name] = v.group(2) == "on"
+                continue
+            # Unknown current output directives cannot be silently replaced
+            # with a possibly stale value from another file.
+            invalid.add(name)
+        for name in seen:
+            if name in invalid:
+                values.pop(name, None)
+                continue
+            if name in parsed:
+                # Replacing the whole output avoids carrying old VRR policy
+                # forward when nwg-displays changed the mode but omitted it.
+                values[name] = parsed[name]
+            if name in adaptive and name in values:
+                if adaptive[name]:
+                    values[name]["vrr"] = "always"
+                else:
+                    values[name].pop("vrr", None)
     return values
-
 
 def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
     if choice not in ("auto", "hyprland", "sway"):
