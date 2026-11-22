@@ -67,6 +67,17 @@ for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
             "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
             "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt"):
     assert pkg in qt_deps, (pkg, qt_deps)
+# The Awtarchy WireGuard editor is a separate Foot XDG toplevel, not a
+# Quickshell layer surface. Keep its actual app-id protected by Umbriel.
+wireguard = (ROOT / "config/hypr/scripts/quickshell_wireguard.sh").read_text()
+assert 'EDITOR_CLASS="awtarchy-vpn-editor"' in wireguard
+assert 'foot --app-id "$EDITOR_CLASS"' in wireguard
+vpn_editor = next((r for r in config["window_rule"]
+                   if r.get("match", {}).get("app_id") ==
+                       "^awtarchy-vpn-editor$"), None)
+assert vpn_editor is not None and vpn_editor["block_capture"] is True
+assert vpn_editor["default_floating"] is True
+
 # Share picker/dialog floating must never change the ordinary OBS
 # Studio workspace-10 tile. Awtarchy explicitly keeps the native portal
 # window floating even if its app_id is not the OBS app_id.
