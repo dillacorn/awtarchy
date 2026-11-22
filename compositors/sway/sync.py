@@ -24,10 +24,11 @@ LEGACY_MANUAL_INSTALL_HASHES = {
 # Exact Git blob IDs of prior stock trial compositor managers; do NOT upgrade
 # any user-modified manager. This once-only adoption lets the menu refresh its
 # own future source-check and activation behavior without a separate installer.
-# A recorded Sway-managed helper may have been lost during an interrupted
-# install or accidental deletion. Restore only these required missing files
-# when the prior managed baseline proves Awtarchy originally staged them.
-# Never adopt/rewrite a changed, untracked or user-owned file.
+# These four Awtarchy-private helpers are required by Sway bindings and
+# Quick Settings. Older baselines may predate their introduction, so safely
+# stage an absent file from verified setup sources even when that key was
+# never tracked. The managed Sway profile baseline itself must already exist.
+# Never replace or adopt an existing personalized file.
 MISSING_STOCK_RECOVERY_KEYS = frozenset({
     ".config/sway/awtarchy-trial/awtwall.sh",
     ".config/sway/awtarchy-trial/scheduler.sh",
@@ -531,21 +532,20 @@ def main():
                 ".config/xdg-desktop-portal-wlr/sway",
                 ".local/share/awtarchy/awtarchy-compositor-manager.sh",
             )
-            # An existing baseline is evidence this helper belonged to the
-            # managed Sway profile; an absent baseline is NOT permission to
-            # re-stage unknown user files or optional components.
-            recorded_missing_helper = (key in original
-                and key in MISSING_STOCK_RECOVERY_KEYS)
-            if not (generated_qml or new_helper or recorded_missing_helper):
+            # The managed Sway profile has a verified manifest above. These
+            # exact required helper paths belong to the private Awtarchy
+            # tree even if an older baseline never tracked their additions.
+            required_missing_helper = key in MISSING_STOCK_RECOVERY_KEYS
+            if not (generated_qml or new_helper or required_missing_helper):
                 counts["missing"] += 1
                 print("MISSING (manual re-stage required): " + key)
                 continue
             counts["update"] += 1
-            label = ("recorded missing Sway helper" if recorded_missing_helper
+            label = ("missing required Sway helper" if required_missing_helper
                      else "new rendered Sway QML" if generated_qml
                      else "new Sway-only helper")
-            print(("RESTAGE: " if args.mode == "apply" and recorded_missing_helper
-                   else "WOULD RESTAGE: " if recorded_missing_helper
+            print(("RESTAGE: " if args.mode == "apply" and required_missing_helper
+                   else "WOULD RESTAGE: " if required_missing_helper
                    else "INSTALL: " if args.mode == "apply" else "WOULD INSTALL: ")
                   + key + " (" + label + ")")
             if args.mode == "apply":
