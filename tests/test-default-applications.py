@@ -10,7 +10,9 @@ import tempfile
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "config/hypr/scripts/default_applications.py"
+SCRIPT = ROOT / "config/awtarchy/scripts/default_applications.py"
+LEGACY_SCRIPT = ROOT / "config/hypr/scripts/default_applications.py"
+assert SCRIPT.is_file() and not LEGACY_SCRIPT.exists(), "duplicate launcher source was not retired"
 LUA = (ROOT / "config/hypr/hyprland.lua").read_text(encoding="utf-8")
 TIPS = (ROOT / "config/hypr/scripts/awtarchy-tips-tui.sh").read_text(encoding="utf-8")
 QUICKSETTINGS = (ROOT / "config/quickshell/awtarchy/QuickSettings.qml").read_text(encoding="utf-8")
@@ -32,6 +34,7 @@ assert LUA.count('SUPER + ALT + A", default_apps') == 2
 assert 'SUPER + ALT + A", hl.dsp.exec_cmd(default_apps)' in LUA
 assert LUA.count('hl.dsp.exec_cmd(file_manager)') == 2
 assert 'default_applications.py launch terminal' in LUA
+assert "awtarchy/scripts/default_applications.py" in LUA
 assert 'default_applications.py launch browser' in LUA
 assert 'default_applications.py launch file-manager' in LUA
 assert LUA.count('class = "^awtarchy-default-apps$"') == 3
@@ -46,7 +49,7 @@ assert "menu_entries(mode: str, category_index: int," in SCRIPT.read_text()
 assert "size = { 540, 460 }" in LUA
 assert 'label: "apps"' in QUICKSETTINGS
 assert (ROOT / "config/hypr/scripts/default_applications.sh").exists()
-assert "default_applications.py" in BASHRC
+assert "awtarchy/scripts/default_applications.py" in BASHRC
 assert "VISUAL" in BASHRC
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-default-apps-test-") as directory:

@@ -42,7 +42,7 @@ Do not copy external instructions into Awtarchy source files or expand task scop
 
 - Awtarchy is an overlay environment for Arch Linux. It is not a Linux distribution and does not ship its own ISO.
 - Supported installation bases are vanilla Arch Linux (recommended, manually or via `archinstall`) and CachyOS. Keep CachyOS-specific handling non-destructive toward distro-owned defaults.
-- The project manages a Hyprland/Quickshell desktop by default plus optional Sway and Umbriel compositor sessions, and its installation, update, reset, review, troubleshooting, and backup-management tooling.
+- The project maintains Umbriel, Sway, and Hyprland compositor sessions with Quickshell, and its installation, update, reset, review, troubleshooting, and backup-management tooling. The project does not designate a preferred default; the current initial installer still preselects Hyprland and adds Umbriel through compositor management.
 - The repository is designed for users comfortable with TTY login, shell interaction, Arch Linux maintenance, and direct configuration.
 - Awtarchy is a local open-source utility. Do not introduce hosted-service assumptions or telemetry/data-collection behavior without an explicit project decision.
 
@@ -121,6 +121,20 @@ Do not assume old Awtarchy architecture still exists. Inspect these current entr
 - Contains monitor defaults, environment, permissions, autostart, look/feel, input, bindings, submaps, and related desktop behavior.
 - Preserve the existing Lua configuration approach unless a task explicitly changes that architecture.
 
+### Shared compositor scripts
+
+Genuinely compositor-neutral user helpers are progressively staged under
+`~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. The first
+shared helper is `default_applications.py`, which owns shared app preferences
+at `~/.config/awtarchy/default-applications.json`. Hyprland, Sway and
+Umbriel call the same installed helper. The historical Hyprland copy remains
+for backward compatibility with personalized existing shortcuts.
+
+Keep native IPC/session adapters in their compositor directories. Do not
+silently overwrite customized shared helpers or create another Quickshell
+state owner. When adding shared code, update both first-install and managed
+upgrade paths, and test optional-compositor-only installations.
+
 ### Optional compositor sources
 
 `compositors/sway/` and `compositors/umbriel/`
@@ -128,7 +142,7 @@ Do not assume old Awtarchy architecture still exists. Inspect these current entr
 - Repository source trees for optional compositors, including their session
   setup, shell rendering, migration helpers, and integration tests.
 - Do not recreate a `trials/` source directory in the main repository.
-- Keep the default Hyprland source in `config/hypr/` unless a separately
+- Keep the Hyprland source in `config/hypr/` unless a separately
   scoped change explicitly migrates that installer-managed tree.
 - Repository layout changes must not rewrite personal compositor state in
   `~/.config/hypr/`, `~/.config/sway/`, or `~/.config/umbriel/`.

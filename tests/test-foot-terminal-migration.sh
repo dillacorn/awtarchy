@@ -18,10 +18,10 @@ require() {
 
 [[ -f "$CONFIG" ]] || { printf 'FAIL: Foot profile is missing\n' >&2; exit 1; }
 require "$RUNTIME" 'Terminal Apps:foot '
-require "$RUNTIME" 'config_dirs=(hypr quickshell foot '
+require "$RUNTIME" 'config_dirs=(awtarchy hypr quickshell foot '
 require "$RUNTIME" '.config/foot/*'
 require "$RUNTIME" '"alacritty", "foot",'
-require "$HYPR" 'local terminal = "python3 ~/.config/hypr/scripts/default_applications.py launch terminal"'
+require "$HYPR" 'local terminal = "python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"'
 grep -Fxq -- "local yazi = \"foot -f 'JetBrainsMono Nerd Font Mono:size=12' yazi\"" "$HYPR" || {
     printf '%s\n' 'FAIL: the Foot Yazi command is malformed' >&2
     exit 1
@@ -134,7 +134,7 @@ assert len(module.LEGACY_COMMANDS) == 9, "missing historical Alacritty launch pa
 current = target.read_text(encoding="utf-8")
 target_lines = current.splitlines()
 assert module.managed_line(target_lines, "terminal") == (
-    'local terminal = "python3 ~/.config/hypr/scripts/default_applications.py launch terminal"'
+    'local terminal = "python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"'
 )
 assert all("foot" in module.managed_line(target_lines, key)
            for key, _ in module.LEGACY_COMMANDS if key != "terminal")
@@ -142,7 +142,7 @@ assert all("foot" in module.managed_line(target_lines, key)
 live = temp / "preserved-hyprland.lua"
 out = temp / "migrated-hyprland.lua"
 custom = '-- personalized layout should be retained intact\n'
-browser_line = 'local web_browser = "python3 ~/.config/hypr/scripts/default_applications.py launch browser"'
+browser_line = 'local web_browser = "python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"'
 assert current.count(browser_line) == 1, "expected current default browser launcher"
 original = custom + current.replace(browser_line, 'local web_browser = "custom-browser"')
 legacy = original

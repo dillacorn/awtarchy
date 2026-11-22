@@ -39,6 +39,10 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
         ROOT / "config/hypr/scripts/screenshot_sound.sh"
     ).read_bytes()
 
+    shared_path = home / ".config/awtarchy/scripts/default_applications.py"
+    assert shared_path in desired
+    assert desired[shared_path] == (
+        ROOT / "config/awtarchy/scripts/default_applications.py").read_bytes()
     assert home / ".config/sway/awtarchy-trial/outputs" in desired
     assert home / ".config/sway/workspaces" in desired
     tty = home / ".local/bin/sway"

@@ -275,8 +275,8 @@ bindsym Mod4+Shift+w exec bash $trial/awtwall.sh --random-current
 bindsym Mod4+Control+w exec bash $trial/awtwall.sh --random-all
 bindsym Mod4+Mod1+w exec bash $trial/awtwall.sh --random-all-different
 bindsym Mod4+t exec bash $trial/ipc.sh themes toggle
-bindsym Mod4+b exec python3 $HOME/.config/hypr/scripts/default_applications.py launch browser
-bindsym Mod4+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/hypr/scripts/default_applications.py launch file-manager
+bindsym Mod4+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
+bindsym Mod4+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
 bindsym Mod4+Shift+e exec foot yazi
 bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
 # Hyprland SUPER+SPACE dismisses the first popup; no launcher substitution.
@@ -505,8 +505,8 @@ mode "noalt" {
     bindsym Mod4+Control+w exec bash $trial/awtwall.sh --random-all
     bindsym Mod4+Mod1+w exec bash $trial/awtwall.sh --random-all-different
     bindsym Mod4+t exec bash $trial/ipc.sh themes toggle
-    bindsym Mod4+b exec python3 $HOME/.config/hypr/scripts/default_applications.py launch browser
-    bindsym Mod4+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/hypr/scripts/default_applications.py launch file-manager
+    bindsym Mod4+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
+    bindsym Mod4+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
     bindsym Mod4+Shift+e exec foot yazi
     bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
     bindsym Mod4+space exec bash $trial/ipc.sh notifications hideFirstPopup
@@ -742,14 +742,17 @@ for_window [app_id="^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_cl
 for_window [class="(?i)^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|.*[.]exe)$"] fullscreen enable, inhibit_idle fullscreen
 assign [app_id="^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"] workspace number 2
 assign [class="(?i)^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"] workspace number 2
-assign [app_id="^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
-assign [class="(?i)^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
+assign [app_id="^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|brave-app[.]revolt[.]chat__-.*|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
+assign [class="(?i)^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|brave-app[.]revolt[.]chat__-.*|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"] workspace number 3
 assign [app_id="^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"] workspace number 4
 assign [class="(?i)^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"] workspace number 4
-assign [app_id="^(Spotify|com[.]spotify[.]Client)$"] workspace number 5
-assign [class="(?i)^(Spotify|com[.]spotify[.]Client)$"] workspace number 5
-assign [app_id="^(org[.]telegram[.]desktop|Telegram|Messages)$"] workspace number 6
-assign [class="(?i)^(org[.]telegram[.]desktop|Telegram|Messages)$"] workspace number 6
+assign [app_id="^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"] workspace number 5
+assign [class="(?i)^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"] workspace number 5
+# Match the YouTube Music desktop title too, as in Hyprland.
+assign [title="^.*YouTube Music.*$"] workspace number 5
+assign [app_id="^(org[.]telegram[.]desktop|brave-web[.]telegram[.]org__a_-.*|brave-messages[.]google[.]com__-.*|Telegram|Messages)$"] workspace number 6
+assign [class="(?i)^(org[.]telegram[.]desktop|brave-web[.]telegram[.]org__a_-.*|brave-messages[.]google[.]com__-.*|Telegram|Messages)$"] workspace number 6
+assign [title="^Telegram Web$"] workspace number 6
 assign [app_id="^(Vncviewer|rustdesk)$"] workspace number 7
 assign [class="(?i)^(Vncviewer|rustdesk)$"] workspace number 7
 assign [app_id="^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"] workspace number 8

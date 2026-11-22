@@ -11,7 +11,8 @@ on:
       - tests/test-current-package-catalog.sh
       - tests/test-qalc-replacement.py
       - tests/test-default-applications.py
-      - config/hypr/scripts/default_applications.py
+      - config/awtarchy/scripts/default_applications.py
+      - tests/test-shared-script-retirement.py
       - config/hypr/scripts/default_applications.sh
       - config/quickshell/awtarchy/QuickSettings.qml
       - bashrc
@@ -54,9 +55,10 @@ jobs:
           python3 tests/test-qalc-bottom.py
       - name: Default applications selector regression
         run: |
-          python3 -m py_compile config/hypr/scripts/default_applications.py tests/test-default-applications.py
+          python3 -m py_compile config/awtarchy/scripts/default_applications.py tests/test-default-applications.py tests/test-shared-script-retirement.py
           bash -n config/hypr/scripts/default_applications.sh
           python3 tests/test-default-applications.py
+          python3 tests/test-shared-script-retirement.py
       - name: Cheese replacement regression
         run: bash tests/test-cheese-snapshot-migration.sh
       - name: Update package preflight regression

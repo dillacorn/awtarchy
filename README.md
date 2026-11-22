@@ -6,7 +6,7 @@
 
 pronounced: **aw-tar-chee**
 
-**awtarchy** is not a Linux distribution. It is an overlay environment for **Arch Linux and CachyOS**, with Hyprland by default and optional Sway and Umbriel support.
+**awtarchy** is not a Linux distribution. It is an overlay environment for **Arch Linux and CachyOS**, maintaining three Wayland compositors: **Umbriel, Sway, and Hyprland**. Awtarchy does not designate a preferred default compositor.
 
 ## Install model
 
@@ -48,7 +48,7 @@ Awtarchy-authored code and configuration is licensed under MIT unless otherwise 
 | **Repositories**   | core, extra, multilib, [AUR](https://aur.archlinux.org/), [Flathub](https://flathub.org/)                                                                                                              |
 | **Terminal**       | [Foot](https://codeberg.org/dnkl/foot)                                                                                                                                                    |
 | **Bootloader**     | [systemd-boot](https://man.archlinux.org/man/systemd-boot.7) and/or [Limine](https://github.com/limine-bootloader/limine)                                                                              |
-| **Window Manager** | [Hyprland](https://github.com/hyprwm/Hyprland) (default); optional [Sway](https://github.com/swaywm/sway) and [Umbriel](https://github.com/noctalia-dev/umbriel) |
+| **Wayland Compositors** | [Umbriel](https://github.com/noctalia-dev/umbriel) · [Sway](https://github.com/swaywm/sway) · [Hyprland](https://github.com/hyprwm/Hyprland) (no project-preferred default) |
 | **Shell**          | [Quickshell](https://github.com/quickshell-mirror/quickshell) ([Awtarchy config](https://github.com/dillacorn/awtarchy/tree/main/config/quickshell/awtarchy))                                          |
 | **Kernel**         | [Arch Linux](https://archlinux.org/packages/core/x86_64/linux/) · [Arch Linux LTS](https://archlinux.org/packages/core/x86_64/linux-lts/) · [CachyOS kernel](https://github.com/CachyOS/linux-cachyos) |
 

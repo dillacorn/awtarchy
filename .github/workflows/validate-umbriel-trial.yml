@@ -14,8 +14,10 @@ on:
       - 'config/quickshell/**'
       - 'local/bin/awtarchy'
       - 'tests/test-umbriel-trial.py'
-      - 'tests/test-umbriel-launcher-activation.py'
+      - 'tests/test-compositor-workspace-routing-parity.py'
       - 'tests/test-umbriel-display-persistence.py'
+      - 'tests/test-umbriel-display-scale-unified.py'
+      - 'tests/test-umbriel-launcher-activation.py'
       - 'tests/test-umbriel-power-menu.py'
       - 'tests/test-umbriel-idle.py'
       - 'tests/test-theme-login-restore.py'
@@ -55,8 +57,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/test-umbriel-trial.py
-          python3 tests/test-umbriel-launcher-activation.py
+          python3 tests/test-compositor-workspace-routing-parity.py
           python3 tests/test-umbriel-display-persistence.py
+          python3 tests/test-umbriel-display-scale-unified.py
+          python3 tests/test-umbriel-launcher-activation.py
           python3 tests/test-umbriel-power-menu.py
           python3 tests/test-umbriel-idle.py
           python3 tests/test-umbriel-resize.py

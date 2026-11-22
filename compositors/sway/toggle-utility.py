@@ -21,7 +21,7 @@ UTILITIES = {
     "default-apps": (
         ("awtarchy-default-apps",),
         ("foot", "--app-id", "awtarchy-default-apps", "--title",
-         "awtarchy-default-apps", "python3", str(HYPR_SCRIPTS / "default_applications.py"), "tui"),
+         "awtarchy-default-apps", "python3", str(CONFIG / "awtarchy/scripts/default_applications.py"), "tui"),
         True),
     "displays": (
         ("nwg-displays",),

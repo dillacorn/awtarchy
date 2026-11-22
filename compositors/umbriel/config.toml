@@ -284,9 +284,9 @@ numlock_toggle = true
 "Super+T" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh themes toggle"
 "Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py displays"
 "Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
-"Super+E" = "spawn python3 ~/.config/hypr/scripts/default_applications.py launch file-manager"
+"Super+E" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 "Super+Shift+E" = "spawn foot yazi"
-"Super+B" = "spawn python3 ~/.config/hypr/scripts/default_applications.py launch browser"
+"Super+B" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
 "Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py default-apps"
 "Super+W" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wallpicker"
 "Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-current"
@@ -509,9 +509,9 @@ numlock_toggle = true
 "submap[noalt],Super+T" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh themes toggle"
 "submap[noalt],Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py displays"
 "submap[noalt],Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
-"submap[noalt],Super+E" = "spawn python3 ~/.config/hypr/scripts/default_applications.py launch file-manager"
+"submap[noalt],Super+E" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 "submap[noalt],Super+Shift+E" = "spawn foot yazi"
-"submap[noalt],Super+B" = "spawn python3 ~/.config/hypr/scripts/default_applications.py launch browser"
+"submap[noalt],Super+B" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
 "submap[noalt],Super+W" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wallpicker"
 "submap[noalt],Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-current"
 "submap[noalt],Super+Ctrl+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-all"
@@ -755,7 +755,7 @@ match.app_id = "^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]g
 default_workspace = "2"
 
 [[window_rule]]
-match.app_id = "^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"
+match.app_id = "^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|brave-app[.]revolt[.]chat__-.*|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"
 default_workspace = "3"
 
 [[window_rule]]
@@ -763,11 +763,21 @@ match.app_id = "^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lut
 default_workspace = "4"
 
 [[window_rule]]
-match.app_id = "^(Spotify|com[.]spotify[.]Client)$"
+# Include the XWayland YouTube Music desktop app and browser music webapps.
+match.app_id = "^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"
+default_workspace = "5"
+
+# Hyprland also routes this client by title (including unknown app IDs).
+[[window_rule]]
+match.title = "^.*YouTube Music.*$"
 default_workspace = "5"
 
 [[window_rule]]
-match.app_id = "^(org[.]telegram[.]desktop|Telegram|Messages)$"
+match.app_id = "^(org[.]telegram[.]desktop|brave-web[.]telegram[.]org__a_-.*|brave-messages[.]google[.]com__-.*|Telegram|Messages)$"
+default_workspace = "6"
+
+[[window_rule]]
+match.title = "^Telegram Web$"
 default_workspace = "6"
 
 [[window_rule]]
