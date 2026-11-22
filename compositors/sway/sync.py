@@ -424,7 +424,7 @@ def atomic_replace(target, body):
             os.unlink(name)
 
 def ensure_organized_sway_directories(home: Path):
-    """Only create the named Sway tree under owned, non-linked parents."""
+    """Only create the named Sway tree under real-user-owned, non-linked parents."""
     for relative in (".config", ".config/sway", ".config/sway/awtarchy",
                      ".config/sway/awtarchy/config",
                      ".config/sway/awtarchy/scripts",
@@ -432,7 +432,7 @@ def ensure_organized_sway_directories(home: Path):
         directory = home / relative
         if (directory.is_symlink() or directory.exists() and (
                 not directory.is_dir() or
-                directory.stat().st_uid != os.geteuid())):
+                directory.stat().st_uid != os.getuid())):
             raise ValueError("Unsafe Sway organized directory: " + str(directory))
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
 
@@ -459,10 +459,10 @@ def legacy_sway_migration(home: Path, target: Path, proposed: bytes, baseline: d
     previous_dir = legacy.parent
     if previous_dir.is_symlink() or (previous_dir.exists() and (
             not previous_dir.is_dir() or
-            previous_dir.stat().st_uid != os.geteuid())):
+            previous_dir.stat().st_uid != os.getuid())):
         raise ValueError("Unsafe previous Sway managed directory")
     if legacy.is_symlink() or (legacy.exists() and (
-            not legacy.is_file() or legacy.stat().st_uid != os.geteuid()
+            not legacy.is_file() or legacy.stat().st_uid != os.getuid()
             or legacy.stat().st_nlink != 1)):
         raise ValueError("Unsafe previous Sway managed file: " + str(legacy))
     if not legacy.is_file():
@@ -699,7 +699,7 @@ def main():
                         if (directory.is_symlink() or
                                 directory.exists() and (
                                     not directory.is_dir() or
-                                    directory.stat().st_uid != os.geteuid())):
+                                    directory.stat().st_uid != os.getuid())):
                             raise ValueError("Unsafe Sway asset directory")
                         directory.mkdir(mode=0o700, exist_ok=True)
                 if key == ".config/xdg-desktop-portal-wlr/sway":
