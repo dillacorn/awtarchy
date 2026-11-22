@@ -6078,7 +6078,7 @@ reapply_active_compositor_theme_after_update() {
   esac
   [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 0
 
-  helper="${HOME_DIR}/.config/hypr/scripts/quickshell_theme_restore.sh"
+  helper="${HOME_DIR}/.config/awtarchy/scripts/quickshell_theme_restore.sh"
   if [[ ! -f "$helper" || -L "$helper" ]]; then
     warn "Could not restore the current ${desktop} theme: theme helper is unavailable."
     return 0
