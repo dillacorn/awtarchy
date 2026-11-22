@@ -151,7 +151,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     umbriel_audio = ".config/umbriel/awtarchy/assets/awtarchy-login.mp3"
     sway_marker = ".config/sway/awtarchy-trial/config"
     sway_session = ".config/sway/awtarchy-trial/session.sh"
-    umbriel_marker = ".config/umbriel/awtarchy/config.toml"
+    umbriel_marker = ".config/umbriel/awtarchy/config/config.toml"
     umbriel_session = ".config/umbriel/awtarchy/session.sh"
     optional = (hypr_marker, hypr_shell, sway_marker, sway_session,
                 sway_audio, umbriel_marker, umbriel_session, umbriel_audio)
