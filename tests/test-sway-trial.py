@@ -213,8 +213,11 @@ assert "/hypr/scripts/default_applications.py" not in CONFIG
 qalc_command = "exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
 assert CONFIG.count(qalc_command) == 5
 assert "/hypr/scripts/qalc-terminal.sh" not in CONFIG
-for chord in ("Mod1+Shift+c", "Mod4+Shift+c", "Mod4+Mod1+c"):
+for chord in ("Mod1+Shift+c", "Mod4+Shift+c"):
     assert any(qalc_command == action for action in bindings[chord]), chord
+# VM mode bind is nested/indented and deliberately excluded from the
+# top-level bindsym parser above.
+assert "    bindsym Mod4+Mod1+c " + qalc_command in CONFIG
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "sync.py").read_text()
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "setup.sh").read_text()
 # Sway's Quick Settings and launcher settings must work without Hyprland
