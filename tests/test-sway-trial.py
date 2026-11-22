@@ -207,6 +207,13 @@ assert "nwg-displays" in sway_manager_install.split()
 assert 'include outputs' in CONFIG and 'include ../workspaces' in CONFIG
 assert "/awtarchy/scripts/default_applications.py" in CONFIG
 assert "/hypr/scripts/default_applications.py" not in CONFIG
+# Sway-only installs have no ~/.config/hypr/scripts/Qalc wrapper. Every
+# normal, no-alt and VM-mode binding must run Qalc directly inside Foot.
+qalc_command = "exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
+assert CONFIG.count(qalc_command) == 5
+assert "/hypr/scripts/qalc-terminal.sh" not in CONFIG
+for chord in ("Mod1+Shift+c", "Mod4+Shift+c", "Mod4+Mod1+c"):
+    assert any(qalc_command == action for action in bindings[chord]), chord
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "sync.py").read_text()
 assert "awtarchy/scripts/default_applications.py" in (TRIAL / "setup.sh").read_text()
 assert "toggle-utility.py hyprmoncfg" not in CONFIG
