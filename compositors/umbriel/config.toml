@@ -761,6 +761,55 @@ title_bar = "off"
 shadow = false
 block_capture = true
 
+# VPN opens in its final usable-area position. The initial XDG title
+# includes the bar edge, so Umbriel places it BEFORE its first visible frame;
+# do not issue a post-map window-move-to command for this surface.
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn center (Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn top (Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn bottom (Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn left (Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn right (Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn top-center (Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn bottom-center (Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn left-center (Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn right-center (Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
 # Every Umbriel Quickshell flyout starts capture-protected. Public is an
 # explicit opt-in selected by its eye; changing the title refreshes this
 # dynamic rule immediately without remapping or changing global config.
@@ -772,7 +821,7 @@ opacity = 0.0
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Public$"
+match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
 block_capture = false
 
 # The existing WireGuard profile editor launches Foot with this exact app-id.
