@@ -474,6 +474,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         gate_target = home / ".config/umbriel/awtarchy/scripts/sensitive-capture.sh"
         assert gate_target.read_bytes() == vpn_gate.read_bytes()
         assert os.access(gate_target, os.X_OK), "Umbriel VPN privacy gate is not executable"
+        vpn_shared = home / ".config/awtarchy/scripts/quickshell_wireguard.sh"
+        assert vpn_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/quickshell_wireguard.sh").read_bytes()
+        assert os.access(vpn_shared, os.X_OK)
+        # No dependency on a Hyprland-only installation for WireGuard.
+        assert "hypr/scripts" not in (home / ".config/quickshell/awtarchy-umbriel/NetworkVpnSection.qml").read_text()
         restore_shared = home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"
         assert restore_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh").read_bytes()
         foot_shared = home / ".config/awtarchy/scripts/foot_theme_live.py"
