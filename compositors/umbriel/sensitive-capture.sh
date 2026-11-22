@@ -36,6 +36,7 @@ import re
 
 home = Path(os.environ["HOME"])
 config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+entry = config / "umbriel/config.toml"
 managed = config / "umbriel/awtarchy/config/config.toml"
 shell = config / "quickshell/awtarchy-umbriel/shell.qml"
 network = config / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
@@ -45,12 +46,16 @@ def refuse(reason):
     raise ValueError("VPN capture exclusion cannot be verified: " + reason)
 
 try:
-    for path in (managed, shell, network):
+    for path in (entry, managed, shell, network):
         if not path.is_file() or path.is_symlink() or path.stat().st_uid != os.getuid():
             refuse("missing or unsafe managed file")
         for parent in (path.parent, path.parent.parent):
             if parent.is_symlink() or not parent.is_dir():
                 refuse("unsafe managed directory")
+    root = tomllib.loads(entry.read_text(encoding="utf-8"))
+    include_files = root.get("include", {}).get("files", [])
+    if not isinstance(include_files, list) or "awtarchy/config/config.toml" not in include_files:
+        refuse("active Umbriel entry does not include Awtarchy rules")
     parsed = tomllib.loads(managed.read_text(encoding="utf-8"))
     rules = parsed.get("window_rule", [])
     matching = [r for r in rules if r.get("match", {}).get("app_id") == appid]
