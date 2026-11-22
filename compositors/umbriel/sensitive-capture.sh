@@ -41,7 +41,7 @@ managed = config / "umbriel/awtarchy/config/config.toml"
 shell = config / "quickshell/awtarchy-umbriel/shell.qml"
 network = config / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
 appid = "^awtarchy-umbriel-quickshell$"
-public_title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Public$"
+public_title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
 
 def refuse(reason):
     raise ValueError("VPN capture exclusion cannot be verified: " + reason)
@@ -90,7 +90,8 @@ try:
     if matching[0].get("default_floating") is not True:
         refuse("protected VPN window floating rule missing")
     # The only permitted downgrade is a deliberate eye-click title ending in
-    # Public; the VPN initially maps as Pending and opens as Protected.
+    # Public; the VPN initially maps Protected with its target position in
+    # the title. No post-map movement/reveal phase is needed.
     exceptions = [r for r in rules if r.get("block_capture") is False]
     if len([r for r in exceptions if r.get("match", {}) ==
             {"app_id": appid, "title": public_title}]) != 1:
@@ -163,7 +164,7 @@ try:
     if not isinstance(rules, list):
         raise ValueError("missing active rules")
     app_id = "awtarchy-umbriel-quickshell"
-    public_title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn) Public$"
+    public_title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
     protected = []
     for rule in rules:
         if not isinstance(rule, dict):
