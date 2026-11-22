@@ -1700,3 +1700,6 @@ d2ff458e4873fe6b4a482872a07d4060671259f5f60eacf4fe30134ccb883887	.config/hypr/sc
 
 # Correctly reject inactive focused monitors in the pre-lock IPC hint.
 6a2e4e58859b6611fddbf942dff9cf7e2814225f1bd06e3c9d2445923c248849	.config/hypr/scripts/quickshell_lock_focus_monitor.sh
+
+# 2026-11-22 shared compositor theme restoration and Sway/Umbriel integration.
+56457104f3154b358d5ed7666c23a4251b1dc5ce0cf60b81ae58c89b404b117a	.config/hypr/scripts/quickshell.sh
