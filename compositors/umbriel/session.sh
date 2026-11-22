@@ -36,7 +36,7 @@ if [[ -f "$trial/mode-control.py" && ! -L "$trial/mode-control.py" ]]; then
     python3 "$trial/mode-control.py" sync || \
         printf 'Umbriel input mode state unavailable\n' >&2
 fi
-theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/quickshell_theme_restore.sh"
+theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
 if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
     bash "$theme_restore" ||
         printf 'Umbriel: selected theme could not be restored; keeping existing application colors.\n' >&2
