@@ -29,7 +29,11 @@ wake_lock_change = (
     "export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit\n"
 )
 assert session.count(wake_lock_change) == 1
-previous_stock = session.replace(wake_lock_change, "")
+# Historical stock launched the flat profile. Preserve its exact IDs
+# while the current wrapper points to the organized native config/ tree.
+historical_session = session.replace(
+    "/sway/awtarchy/config/config", "/sway/awtarchy-trial/config")
+previous_stock = historical_session.replace(wake_lock_change, "")
 previous_hash = subprocess.run(["git", "hash-object", "--stdin"], input=previous_stock,
                                text=True, capture_output=True, check=True).stdout.strip()
 assert previous_hash == "d551c02191456082c1b4e1b78d9a01f29de33d91", previous_hash
@@ -130,6 +134,14 @@ with tempfile.TemporaryDirectory(prefix="sway-nvidia-contract-") as temporary:
     assert target.read_text() == session
     assert any(p.read_text() == previous_stock for p in target.parent.glob(
         "awtarchy-sway-session.backup-*")), "Previous stock wrapper not backed up"
+    # Also support the immediately preceding full stock wrapper that
+    # already had the wake-lock override but targeted the legacy profile.
+    target.write_text(historical_session)
+    result = update("plan")
+    assert result.returncode == 0 and "WOULD UPDATE" in result.stdout
+    result = update("apply")
+    assert result.returncode == 0 and target.read_text() == session
+
     target.write_text("# personal customized launcher\n")
     result = update("apply")
     assert result.returncode == 0 and "PRESERVE" in result.stdout, result
