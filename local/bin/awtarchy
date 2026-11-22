@@ -1856,6 +1856,19 @@ try:
 except (OSError, UnicodeError):
     raise SystemExit(0)
 
+# The Hyprland desktop session descriptor is package-owned. A tracked
+# Hyprland profile proves this is Awtarchy's installation, but never gives
+# the menu permission to reconstruct /usr/share/wayland-sessions.
+if (sys.argv[3] == "1" and ".config/hypr/hyprland.lua" in known
+        and safe_regular(home / ".config/hypr/hyprland.lua", 2_000_000)
+            is not None):
+    hypr_session = Path("/usr/share/wayland-sessions/hyprland.desktop")
+    if hypr_session.is_symlink() or not hypr_session.is_file():
+        print("Awtarchy health: Hyprland package login session entry missing or unsafe: "
+              + str(hypr_session))
+        print("Awtarchy health: review the package-owned desktop entry; "
+              "TTY startup may still work. No system files changed.")
+
 required = [
     ".config/awtarchy/scripts/default_applications.py",
     ".config/awtarchy/scripts/screenshot_sound.sh",

@@ -167,6 +167,22 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (home / sway_marker).write_bytes((backup / sway_marker).read_bytes())
     (home / umbriel_marker).write_bytes((backup / umbriel_marker).read_bytes())
     (baseline / "manifest.paths").write_text("\n".join(optional) + "\n")
+    # Mock the root-owned native session descriptor read-only. TTY
+    # installations do not require Ly or session-file modification.
+    hypr_desktop = home / "fake-hyprland.desktop"
+    hypr_probe = health.replace(
+        'Path("/usr/share/wayland-sessions/hyprland.desktop")',
+        "Path(" + repr(str(hypr_desktop)) + ")")
+    assert hypr_probe != health
+    absent_hypr = run(hyprland=1, code=hypr_probe)
+    assert absent_hypr.returncode == 0, absent_hypr.stderr
+    assert "Hyprland package login session entry missing or unsafe" in absent_hypr.stdout
+    hypr_desktop.write_text("[Desktop Entry]\\nName=Hyprland\\n")
+    healthy_hypr = run(hyprland=1, code=hypr_probe)
+    assert "Hyprland package login session entry missing" not in healthy_hypr.stdout
+    hypr_desktop.unlink()
+    uninstalled_hypr = run(code=hypr_probe)
+    assert "Hyprland package login session entry missing" not in uninstalled_hypr.stdout
     assert run().returncode == 0
     assert not (home / hypr_shell).exists()
     assert run(hyprland=1).returncode == 0
