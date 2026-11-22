@@ -89,4 +89,14 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-shared-retire-") as td:
     assert "linked configuration root" in run(home).stdout
     assert old.is_file()
 
+    # A symlinked scripts parent must not allow deletion outside its normal
+    # installed directory, even when the duplicate's contents are stock.
+    home, old, new = fixture(root / "linked-scripts-parent")
+    scripts = old.parent
+    moved = home / ".config/hypr/personal-scripts"
+    scripts.rename(moved)
+    scripts.symlink_to(moved, target_is_directory=True)
+    assert "linked parent directory" in run(home).stdout
+    assert old.is_file() and new.is_file()
+
 print("PASS: stock duplicate retired, custom/linked/referenced helpers preserved.")
