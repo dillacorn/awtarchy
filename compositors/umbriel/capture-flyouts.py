@@ -104,6 +104,13 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         + "\n"
         "        property bool capturePositionReady: false\n"
         "        property bool capturePositionQueued: false\n"
+        "        property bool captureMappedOnce: false\n"
+        "\n"
+        "        function reanchorOnChange() {\n"
+        "            if (!visible || !captureMappedOnce) return;\n"
+        "            capturePositionReady = false;\n"
+        "            capturePlacementDelay.restart();\n"
+        "        }\n"
         "\n"
         "        function placeBeforeReveal() {\n"
         "            if (!visible) return;\n"
@@ -122,10 +129,10 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "                String(Math.round(edgeAnchor)), String(Math.round(extent))\n"
         "            ]);\n"
         "        }\n"
-        "        onPlacementChanged: { if (visible) capturePlacementDelay.restart(); }\n"
-        "        onEdgeAnchorChanged: { if (visible) capturePlacementDelay.restart(); }\n"
-        "        onImplicitWidthChanged: { if (visible) capturePlacementDelay.restart(); }\n"
-        "        onImplicitHeightChanged: { if (visible) capturePlacementDelay.restart(); }\n"
+        "        onPlacementChanged: reanchorOnChange()\n"
+        "        onEdgeAnchorChanged: reanchorOnChange()\n"
+        "        onImplicitWidthChanged: reanchorOnChange()\n"
+        "        onImplicitHeightChanged: reanchorOnChange()\n"
         "        Timer {\n"
         "            id: capturePlacementDelay\n"
         "            interval: 10\n"
@@ -160,30 +167,19 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "        }\n"
     )
     if filename == "QuickSettings.qml":
-        # FloatingWindow implicit size alone does not resize an already mapped
-        # XDG toplevel. Bind actual geometry to the saved and compact sizes;
-        # toggling the gear must never overwrite the saved dimensions.
-        marker = "        property bool capturePositionQueued: false\n"
+        # Resizing a mapped XDG toplevel requires actual width and height
+        # bindings. The compositor must re-anchor the resulting geometry,
+        # not merely accept an old implicit-height notification.
+        marker = "        property bool captureMappedOnce: false\\n"
         if replacement.count(marker) != 1:
             raise ValueError("Umbriel Quick Settings geometry hook drift")
         replacement = replacement.replace(
             marker,
-            marker + "        width: root.configuredPanelWidth\n"
-                   "        height: root.settingsOpen ? root.settingsModePanelHeight : root.configuredPanelHeight\n",
+            marker + "        width: root.configuredPanelWidth\\n"
+                   "        height: root.settingsOpen ? root.settingsModePanelHeight : root.configuredPanelHeight\\n"
+                   "        onWidthChanged: reanchorOnChange()\\n"
+                   "        onHeightChanged: reanchorOnChange()\\n",
             1)
-        # Hide synchronously when compact geometry changes, before re-anchoring;
-        # no intermediate window movement should appear during the transition.
-        marker = "        onImplicitHeightChanged: { if (visible) capturePlacementDelay.restart(); }\n"
-        if replacement.count(marker) != 1:
-            raise ValueError("Umbriel Quick Settings placement hook drift")
-        replacement = replacement.replace(
-            marker,
-            "        onImplicitHeightChanged: {\n"
-            "            if (visible) {\n"
-            "                capturePositionReady = false;\n"
-            "                capturePlacementDelay.restart();\n"
-            "            }\n"
-            "        }\n", 1)
 
     text = text.replace(opening, replacement, 1)
 
@@ -193,31 +189,49 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
     match = re.search(r'(?m)^        title: "[^"]+"$', original[source_window:])
     if match is None or text.count(match.group()) != 1:
         raise ValueError("Umbriel flyout identity drift: " + filename)
+    # All bar-triggered flyouts except the bell use native opening anchors,
+    # selected from their first title before the XDG window is mapped. The
+    # bell still needs a pixel-exact along-edge relocation.
+    native_open = filename != "Notifications.qml"
     title = (
         f'        title: "Awtarchy Flyout {role} " + '
-        '(capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")'
-        ' : "Pending")'
+        + ('placement + " " + ' if native_open else '')
+        + '(capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")'
+        + ' : "Pending")'
     )
     text = text.replace(match.group(), title, 1)
 
-    hook = "        onVisibleChanged: {\n"
-    start = text.index(f"    FloatingWindow {{\n        id: {window}\n")
+    hook = "        onVisibleChanged: {\\n"
+    start = text.index(f"    FloatingWindow {{\\n        id: {window}\\n")
     index = text.index(hook, start)
+    if native_open:
+        on_open = (
+            "            if (visible) {\\n"
+            "                // Native window rule places this role at first map.\\n"
+            "                // Defer content fade by one event turn, not 190 ms.\\n"
+            "                Qt.callLater(() => {\\n"
+            "                    if (!visible || captureMappedOnce) return;\\n"
+            "                    captureMappedOnce = true;\\n"
+            "                    capturePositionReady = true;\\n"
+            "                });\\n"
+            "            }\\n"
+        )
+    else:
+        on_open = "            if (visible) capturePlacementDelay.restart();\\n"
     text = (
-        text[:index] + hook
-        + "            if (visible) capturePlacementDelay.restart();\n"
-        + "            else {\n"
-        + "                capturePositionReady = false;\n"
-        + "                capturePlacementDelay.stop();\n"
-        + "                captureRevealDelay.stop();\n"
-        + "            }\n"
+        text[:index] + hook + on_open
+        + "            else {\\n"
+        + "                captureMappedOnce = false;\\n"
+        + "                capturePositionReady = false;\\n"
+        + "                capturePlacementDelay.stop();\\n"
+        + "                captureRevealDelay.stop();\\n"
+        + "            }\\n"
         + text[index + len(hook):]
     )
 
-    # Preserve the existing per-flyout opacity Behavior (140 ms). Only
-    # begin its fade after capturePositionReady, never while Umbriel animates
-    # the move from the initial XDG placement. The window stays transparent
-    # and compositor-capture-protected while Pending.
+    # Preserve the 140 ms content fade. Native initial positioning removes
+    # the click-path Python/IPC/move/reveal wait for bar-triggered flyouts.
+    # Later dynamic resize/re-anchor operations still stay hidden until settled.
     panel_opacity = ("root.launcherPositioned" if filename == "Launcher.qml"
                      else "root.panelPresented")
     old_opacity = f"            opacity: {panel_opacity} ? 1 : 0"
