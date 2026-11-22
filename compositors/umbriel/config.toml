@@ -52,6 +52,8 @@ QT6CT_PLATFORM_PLUGIN = "qt6ct"
 [general]
 autostart = ["bash ~/.config/umbriel/awtarchy/scripts/session.sh"]
 show_cheatsheet = false
+# Ignore XDG activation requests from apps on other workspaces.
+focus_on_activate = false
 # Umbriel has a single native modifier for mouse-move and mouse-resize.
 # Use Alt for both drags; bind desktop keyboard actions explicitly to Super.
 mod_key = "Alt"
@@ -745,6 +747,21 @@ default_floating = true
 default_floating_size = { width = 0.45, height = 0.50 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
+# OBS's normal studio window remains tiled on workspace 10. Its dialog
+# windows and Umbriel's native portal share picker should float instead.
+[[window_rule]]
+match.app_id = "^(obs|com[.]obsproject[.]Studio)$"
+match.is_dialog = true
+default_floating = true
+default_floating_size = { width = 0.62, height = 0.70 }
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^dev[.]noctalia[.]UmbrielSharePicker$"
+default_floating = true
+default_floating_size = { width = 0.56, height = 0.64 }
+default_position = { x = 0, y = 0, anchor = "center" }
+
 # A fullscreen game can request asynchronous presentation only on an output
 # explicitly configured for tearing in the machine-specific migrated include.
 [[window_rule]]
@@ -759,49 +776,73 @@ tearing = true
 [[window_rule]]
 match.app_id = "^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"
 default_workspace = "1"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"
 default_workspace = "2"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|brave-app[.]revolt[.]chat__-.*|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"
 default_workspace = "3"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"
 default_workspace = "4"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 # Include the XWayland YouTube Music desktop app and browser music webapps.
 match.app_id = "^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"
 default_workspace = "5"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 # Hyprland also routes this client by title (including unknown app IDs).
 [[window_rule]]
 match.title = "^.*YouTube Music.*$"
 default_workspace = "5"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(org[.]telegram[.]desktop|brave-web[.]telegram[.]org__a_-.*|brave-messages[.]google[.]com__-.*|Telegram|Messages)$"
 default_workspace = "6"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.title = "^Telegram Web$"
 default_workspace = "6"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(Vncviewer|rustdesk)$"
 default_workspace = "7"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"
 default_workspace = "8"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(kdenlive|org[.]kde[.]kdenlive|org[.]shotcut[.]Shotcut|krita|org[.]kde[.]krita)$"
 default_workspace = "9"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
 
 [[window_rule]]
 match.app_id = "^(obs|com[.]obsproject[.]Studio|gpu-screen-recorder|gpu-screen-recorder-gtk|gpu-screen-recorder-ui|gsr-ui|com[.]dec05eba[.]gpu_screen_recorder)$"
 default_workspace = "10"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
