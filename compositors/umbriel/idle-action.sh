@@ -9,7 +9,7 @@ set -euo pipefail
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
 trial="$config/umbriel/awtarchy"
 lock="${AWTARCHY_UMBRIEL_LOCK_SCRIPT:-$trial/lock.sh}"
-inhibitor="${AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT:-$config/hypr/scripts/idle_inhibitor_global.sh}"
+inhibitor="${AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT:-$config/awtarchy/scripts/idle_inhibitor_global.sh}"
 obs="${AWTARCHY_UMBRIEL_OBS_SCRIPT:-$config/hypr/scripts/hypridle_action.sh}"
 umbriel="${AWTARCHY_UMBRIEL_BIN:-umbriel}"
 systemctl="${AWTARCHY_UMBRIEL_SYSTEMCTL:-systemctl}"
