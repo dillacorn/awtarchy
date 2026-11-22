@@ -228,6 +228,40 @@ backend = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
 assert backend.is_file() and not backend.is_symlink()
 assert "quickshell-state.json" in backend.read_text()
 assert 'HYPR_QUICKSHELL_SCRIPT' in backend.read_text()
+# Execute the real wrappers with a private fake shared backend. No Hyprland
+# config is present, and manager selection/argument forwarding must be exact.
+with tempfile.TemporaryDirectory(prefix="awtarchy-appstate-parity-") as tmp:
+    cfg = Path(tmp) / ".config"
+    backend_file = cfg / "awtarchy/scripts/quickshell_application_state.sh"
+    backend_file.parent.mkdir(parents=True)
+    backend_file.write_text(
+        '#!/usr/bin/env bash\n'
+        'printf "%s|%s|%s\n" "$HYPR_QUICKSHELL_SCRIPT" "$1" "$2"\n')
+    for wm, path_to_manager, wrapper in (
+        ("sway", "sway/awtarchy-trial/quickshell.sh",
+         TRIAL / "application-state.sh"),
+        ("umbriel", "umbriel/awtarchy/quickshell.sh",
+         ROOT / "compositors/umbriel/application-state.sh"),
+    ):
+        manager = cfg / path_to_manager
+        manager.parent.mkdir(parents=True)
+        manager.write_text("#!/bin/sh\n")
+        result = subprocess.run(
+            ["bash", str(wrapper), "set", "theme"],
+            env={**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(cfg)},
+            capture_output=True, text=True, timeout=8)
+        assert result.returncode == 0, (wm, result.stderr)
+        assert result.stdout.strip() == f"{manager}|set|theme", (wm, result.stdout)
+        backend_file.unlink()
+        refused = subprocess.run(
+            ["bash", str(wrapper), "status"],
+            env={**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(cfg)},
+            capture_output=True, text=True, timeout=8)
+        assert refused.returncode != 0, wm
+        assert "shared state backend missing" in refused.stderr
+        backend_file.write_text(
+            '#!/usr/bin/env bash\n'
+            'printf "%s|%s|%s\n" "$HYPR_QUICKSHELL_SCRIPT" "$1" "$2"\n')
 assert "toggle-utility.py hyprmoncfg" not in CONFIG
 assert 'for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center' in CONFIG
 # Historical, explicitly owned swaylock remains eligible for removal,
