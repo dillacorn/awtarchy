@@ -500,6 +500,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         source_state = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
         assert shared_state.read_bytes() == source_state.read_bytes()
         assert "quickshell-state.json" in shared_state.read_text()
+        shared_idle = home / ".config/awtarchy/scripts/idle_inhibitor_global.sh"
+        assert shared_idle.read_bytes() == (
+            ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes()
+        assert os.access(shared_idle, os.X_OK)
         settings = home / ".config/umbriel/awtarchy/quicksettings.py"
         assert "mode-control.py" in settings.read_text()
         assert "toggle-utility.py" in settings.read_text()
