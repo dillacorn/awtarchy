@@ -140,6 +140,11 @@ the shared Awtarchy directory. Sway and Umbriel use tiny native
 the original Hyprland state script remains unchanged for compatibility.
 Do not make optional compositor application-state saves depend on installed
 Hyprland scripts.
+The compositor-neutral `idle_inhibitor_global.sh` is likewise staged under
+`~/.config/awtarchy/scripts/`; `SystemState.qml` and both Sway/Umbriel idle
+actions must use that shared backend. Keep the legacy Hyprland copy for
+existing entrypoints. Never claim manual idle inhibition works from a stock
+config that assumes an optional compositor has Hyprland scripts installed.
 Hyprland, Sway and Umbriel call the same installed implementations through
 native entrypoints where required. The historical Hyprland
 source copy is retired. A successful, accepted managed update removes the
