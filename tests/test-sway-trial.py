@@ -289,12 +289,12 @@ for path, fragments in (
         assert fragment in data, (str(path), fragment)
 # Fuzzel was retired in favor of Quickshell. Neither compositor
 # install action may pull it back in, regardless of legacy ownership lists.
-install_package_blocks = re.findall(
-    r'(?ms)^  for pkg in (.+?)\n    add_pkg "\$pkg"',
-    MANAGER,
-)
-assert len(install_package_blocks) == 2, install_package_blocks
-for block in install_package_blocks:
+for marker in (
+    'if [[ "$operation" == install-sway ]]; then\n  for pkg in ',
+    '  for pkg in hyprland hyprland-qt-support ',
+):
+    assert MANAGER.count(marker) == 1, marker
+    block = MANAGER.split(marker, 1)[1].split('; do', 1)[0]
     packages = block.replace("\\\n", " ").split()
     assert "quickshell" in packages and "foot" in packages, packages
     assert "fuzzel" not in packages, packages
