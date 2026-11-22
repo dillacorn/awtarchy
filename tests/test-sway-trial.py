@@ -132,6 +132,15 @@ assert sync_source.count('".config/awtarchy/scripts/awtwall.sh"') == 3
 shared_awtwall = ROOT / "config/awtarchy/scripts/awtwall.sh"
 assert shared_awtwall.is_file() and not shared_awtwall.is_symlink()
 assert '/usr/bin/awtwall' in shared_awtwall.read_text()
+# All three compositors now use the same packaged-first executable resolver.
+hyprland = (ROOT / "config/hypr/hyprland.lua").read_text()
+hypr_init = (ROOT / "config/hypr/scripts/awtwall-awtarchy-init.sh").read_text()
+for action in ("--random-current", "--random-all", "--random-all-different"):
+    assert hyprland.count("bash ~/.config/awtarchy/scripts/awtwall.sh " + action) == 2
+assert 'wallpicker awtwall --resume' not in hyprland
+assert 'foot --app-id wallpicker bash ~/.config/awtarchy/scripts/awtwall.sh --resume' in hyprland
+assert 'exec bash "$helper" --restore' in hypr_init
+assert 'exec awtwall --restore' not in hypr_init
 for native in (TRIAL / "awtwall.sh", ROOT / "compositors/umbriel/awtwall.sh"):
     assert 'awtarchy/scripts/awtwall.sh' in native.read_text()
     with tempfile.TemporaryDirectory(prefix="awtarchy-awtwall-adapter-") as temp:
