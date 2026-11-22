@@ -8439,6 +8439,7 @@ cleanup_retired_shared_default_apps() {
   # copy, or a copy still mentioned by a known desktop configuration.
   local legacy="$HOME_DIR/.config/hypr/scripts/default_applications.py"
   local shared="$HOME_DIR/.config/awtarchy/scripts/default_applications.py"
+  local stock="$1/config/awtarchy/scripts/default_applications.py"
   local needle='hypr/scripts/default_applications.py' root result
 
   [[ -e "$legacy" || -L "$legacy" ]] || return 0
@@ -8464,6 +8465,13 @@ cleanup_retired_shared_default_apps() {
         "$(stat -c %u -- "$shared" 2>/dev/null)" != "$(id -u "$TARGET_USER")" ]] \
       || ! cmp -s -- "$legacy" "$shared"; then
     warn "Preserved customized legacy default-app helper: $legacy"
+    return 0
+  fi
+  # Identical user-local copies are not necessarily stock: users may have
+  # customized both. Require the verified update checkout as authority.
+  if [[ ! -f "$stock" || -L "$stock" ]] ||
+     ! cmp -s -- "$legacy" "$stock"; then
+    warn "Preserved customized or unrecognized legacy default-app helper: $legacy"
     return 0
   fi
 
@@ -10902,7 +10910,7 @@ main() {
 
   log "Saving Awtarchy update state..."
   commit_baseline "$target_home" "$source_label" "$active_theme"
-  cleanup_retired_shared_default_apps
+  cleanup_retired_shared_default_apps "$repo_dir"
   write_hardware_state
   [[ -n "$active_theme" ]] && printf '%s\n' "$active_theme" >"$ACTIVE_THEME_FILE"
   if [[ -n "$source_revision" ]]; then
