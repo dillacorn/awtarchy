@@ -382,9 +382,9 @@ with tempfile.TemporaryDirectory(prefix="sway-old-profile-review-") as tmp:
         b"set $trial $HOME/.config/sway/awtarchy/scripts",
         b"set $trial $HOME/.config/sway/awtarchy-trial"
     ).replace(
-        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\\n",
-        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\\n"
-        b"output DP-3 mode 1920x1080@144Hz pos 0 0 scale 1\\n"
+        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\n",
+        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\n"
+        b"output DP-3 mode 1920x1080@144Hz pos 0 0 scale 1\n"
     )
     assert old_data.count(b"output DP-3 mode") == 1
     old_path.write_bytes(old_data)
@@ -400,14 +400,14 @@ with tempfile.TemporaryDirectory(prefix="sway-old-profile-review-") as tmp:
         path.write_bytes(data)
         baseline[str(path.relative_to(home))] = digest(data)
     baseline[str(old_path.relative_to(home))] = digest(old_data)
-    manifest.write_text(json.dumps(baseline) + "\\n")
+    manifest.write_text(json.dumps(baseline) + "\n")
 
     def review_old_profile(mode):
         output = io.StringIO()
-        with patch.dict(os.environ, {"HOME": str(home)}), \\
-             patch.object(sway_sync.os, "geteuid", return_value=1000), \\
-             patch.object(sys, "argv", [str(SYNC), mode, "--repo", str(ROOT)]), \\
-             redirect_stdout(output):
+        with (patch.dict(os.environ, {"HOME": str(home)}),
+              patch.object(sway_sync.os, "geteuid", return_value=1000),
+              patch.object(sys, "argv", [str(SYNC), mode, "--repo", str(ROOT)]),
+              redirect_stdout(output)):
             sway_sync.main()
         return output.getvalue()
 
