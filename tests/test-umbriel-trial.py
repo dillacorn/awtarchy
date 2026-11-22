@@ -67,6 +67,24 @@ for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
             "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
             "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt"):
     assert pkg in qt_deps, (pkg, qt_deps)
+# Share picker/dialog floating must never change the ordinary OBS
+# Studio workspace-10 tile. Awtarchy explicitly keeps the native portal
+# window floating even if its app_id is not the OBS app_id.
+assert config["general"]["focus_on_activate"] is False
+window_rules = config["window_rule"]
+obs_dialog = next((r for r in window_rules
+                   if r.get("match", {}).get("app_id") ==
+                       "^(obs|com[.]obsproject[.]Studio)$"
+                   and r.get("match", {}).get("is_dialog") is True), None)
+assert obs_dialog is not None and obs_dialog["default_floating"] is True
+native_picker = next((r for r in window_rules
+                      if r.get("match", {}).get("app_id") ==
+                          "^dev[.]noctalia[.]UmbrielSharePicker$"), None)
+assert native_picker is not None and native_picker["default_floating"] is True
+assert all(r.get("default_floating") is not True
+           for r in window_rules
+           if r.get("default_workspace") == "10")
+
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key. Bind it to
 # Alt while retaining Awtarchy's Super keyboard navigation explicitly.
