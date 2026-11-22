@@ -6,7 +6,7 @@
 
 pronounced: **aw-tar-chee**
 
-**awtarchy** is not a Linux distribution. It is an overlay environment for **Arch Linux and CachyOS** with three maintained Wayland compositors: **Umbriel, Sway, and Hyprland**.
+**awtarchy** is not a Linux distribution. It is an overlay environment for **Arch Linux and CachyOS** with three maintained Wayland compositors: **Umbriel, Sway, and Hyprland**. There is no project-preferred default compositor.
 
 ## Install model
 
