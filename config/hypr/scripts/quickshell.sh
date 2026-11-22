@@ -257,7 +257,7 @@ notify_pending_reports() {
 
 start_shell() {
     local report_stage="${1:-start}"
-    local stable_pings=0
+    local stable_pings=0 theme_restore=""
 
     # Multiple login/startup paths can legitimately ask for Quickshell at the
     # same time. Serialize the readiness check and launch so they cannot create
