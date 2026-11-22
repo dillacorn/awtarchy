@@ -416,6 +416,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        # The managed native include carries theme environment into genuine
+        # compositor-spawned Qt applications, not merely session.sh children.
+        installed_config = home / ".config/umbriel/awtarchy/config.toml"
+        installed_env = tomllib.loads(installed_config.read_text())["environment"]
+        assert installed_env["QT_QPA_PLATFORMTHEME"] == "qt5ct:qt6ct"
+        assert installed_env["QT6CT_PLATFORM_PLUGIN"] == "qt6ct"
         gate_target = home / ".config/umbriel/awtarchy/sensitive-capture.sh"
         assert gate_target.read_bytes() == vpn_gate.read_bytes()
         assert os.access(gate_target, os.X_OK), "Umbriel VPN privacy gate is not executable"
