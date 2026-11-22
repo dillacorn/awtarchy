@@ -232,6 +232,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
                  "mode-control.py", "resize.py", "animations.sh",
                  "default-apps.sh", "steam-layout.sh", "workspace-nav.py",
                  "screenshare-guard.sh", "screenshare-guard.py",
+                 "sensitive-capture.sh",
                  "floating-windows.sh", "floating-windows.py", "position.sh", "runtime-rules.sh", "theme-apply.sh", "theme-colors.py"):
         sources[target / name] = src / name
     # Quickshell's save/copy/reset operations target the isolated compositor
