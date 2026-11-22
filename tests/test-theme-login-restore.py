@@ -36,11 +36,14 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     state = home / ".local/state/awtarchy"
     (cfg / "hypr/scripts").mkdir(parents=True)
     (cfg / "hypr/themes").mkdir(parents=True)
+    (cfg / "awtarchy/scripts").mkdir(parents=True)
     (cfg / "foot/themes").mkdir(parents=True)
     (cfg / "micro").mkdir(parents=True)
     state.mkdir(parents=True)
     (cfg / "quickshell").mkdir()
     shutil.copy2(RESTORE, cfg / "hypr/scripts/quickshell_theme_restore.sh")
+    shutil.copy2(ROOT / "config/awtarchy/scripts/foot_theme_live.py",
+                 cfg / "awtarchy/scripts/foot_theme_live.py")
     for src, relative, _ in SCRIPTS.values():
         dest = cfg / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
