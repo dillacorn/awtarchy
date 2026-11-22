@@ -435,7 +435,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'visible: root.vpnOpen && !root.vpnPrivacyOpening' in network
     assert 'vpnOpen = true;' in network
     assert 'networkWindow.visible = false;' in network
-    assert 'protectedVpnWindow.visible || root.openPreparing' in network
+    assert 'networkWindow.visible || protectedVpnWindow.visible' in network
     assert '//@ pragma AppId awtarchy-umbriel-quickshell' in (rendered / "shell.qml").read_text()
     assert 'visible: root.vpnOpen && root.vpnLayerCaptureSupported' in network
     assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/scripts/sensitive-capture.sh"' in network
