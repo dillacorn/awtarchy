@@ -671,6 +671,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'captureRevealDelay.restart();' in qml, surface
         assert 'captureRevealDelay.stop();' in qml, surface
         assert 'capturePositionReady = true;' in qml, surface
+        assert 'captureMappedOnce = true;' in qml, surface
         prefix = ('root.launcherPositioned' if surface == "Launcher.qml"
                   else 'root.panelPresented')
         assert (f'opacity: {prefix} && ' in qml
