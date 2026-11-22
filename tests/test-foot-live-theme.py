@@ -4,6 +4,7 @@ import importlib.util
 import os
 from pathlib import Path
 import pty
+import re
 import shutil
 import subprocess
 import tempfile
@@ -131,5 +132,40 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-foot-compat-") as temp:
                              capture_output=True, text=True, timeout=10)
     assert missing.returncode != 0
     assert "Missing or unsafe shared Foot theme helper" in missing.stderr
+
+# Exercise preserve-mode updater classification with isolated stub functions.
+# Customized prior/new theme-helper files are never replaced automatically.
+function = re.search(r"(?ms)^apply_plan\\(\\) \\{\\n.*?^\\}", runtime)
+assert function, "Missing Awtarchy updater apply-plan implementation"
+with tempfile.TemporaryDirectory(prefix="awtarchy-foot-preserve-") as temp:
+    plan = Path(temp) / "plan.tsv"
+    harness = (
+        "set -euo pipefail\n"
+        "UPDATE_MODE=preserve; PRESERVED=(); FAILED=()\n"
+        "validate_plan_row() { return 0; }\n"
+        'install_live_file() { printf "installed:%s\\n" "$1"; }\n'
+        'rollback_changes() { :; }\n'
+        'warn() { :; }\n'
+        + function.group() + "\n"
+        'apply_plan "$1"\n'
+        'printf "preserved:%s\\n" "${PRESERVED[@]}"\n'
+    )
+    for rel in (".config/hypr/scripts/foot_theme_live.py",
+                ".config/awtarchy/scripts/foot_theme_live.py",
+                ".config/hypr/scripts/quickshell_theme_restore.sh",
+                ".config/awtarchy/scripts/quickshell_theme_restore.sh"):
+        for classification in ("USER", "LEGACY", "BOTH", "OUTDATED"):
+            plan.write_text(
+                "\t".join([classification, rel, "/mock/live", "/mock/target", "/mock/baseline"])
+                + "\n"
+            )
+            output = subprocess.run(["bash", "-c", harness, "foot-test", str(plan)],
+                                    capture_output=True, text=True, timeout=10)
+            assert output.returncode == 0, (rel, classification, output.stderr)
+            if classification == "OUTDATED":
+                assert f"installed:{rel}" in output.stdout, (rel, output.stdout)
+            else:
+                assert f"preserved:{rel}" in output.stdout, (rel, output.stdout)
+                assert "installed:" not in output.stdout, (rel, output.stdout)
 
 print("PASS: Foot live OSC colors, PTY targeting, session and PolicyKit isolation")
