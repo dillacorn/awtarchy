@@ -84,8 +84,8 @@ buttons = ["minimize", "maximize", "close"]
 enabled = false
 
 # Umbriel supports different timing primitives from Hyprland. These are a
-# conservative translation of Awtarchy's fast pop-in, fade and window motion
-# profile; no heavy animation effects or forced workspace slide.
+# conservative translation of Awtarchy's fast fades and window motion
+# profile; no scaling on window open/close or forced workspace slide.
 
 [animation]
 enabled = true
@@ -94,14 +94,12 @@ curve = "0.23,1.0,0.32,1.0"
 
 [animation.windows_in]
 enabled = true
-style = "popin"
-scale = 0.87
+style = "fade"
 duration_ms = 125
 
 [animation.windows_out]
 enabled = true
-style = "popin"
-scale = 0.87
+style = "fade"
 duration_ms = 95
 curve = "linear"
 
@@ -814,7 +812,8 @@ default_position = { x = 0, y = 0, anchor = "right" }
 # Umbriel applies default_position before the first visible XDG buffer.
 # The title contains the user's current bar edge, so opening does not need
 # a Python window-ID lookup or a 165 ms animated compositor relocation.
-# The Notifications bell retains exact dynamic pixel positioning separately.
+# Notifications also use first-frame native placement; a bell movement
+# while the panel is open still updates its pixel-exact position separately.
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
@@ -950,6 +949,55 @@ default_position = { x = 0, y = 8, anchor = "bottom_left" }
 match.app_id = "^awtarchy-umbriel-quickshell$"
 match.title = "^Awtarchy Flyout (network|bluetooth|battery) right (Pending|Protected|Public)$"
 default_position = { x = 0, y = 8, anchor = "bottom_right" }
+# Notification windows use a native initial anchor rather than waiting
+# for Python window discovery, a compositor move, and a reveal timer.
+# This places the first frame at the bar edge. Subsequent live
+# bell repositioning still uses the exact along-edge coordinate.
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications top (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications bottom (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
 # Every Umbriel Quickshell flyout starts capture-protected. Public is an
 # explicit opt-in selected by its eye; changing the title refreshes this
 # dynamic rule immediately without remapping or changing global config.
@@ -957,12 +1005,12 @@ default_position = { x = 0, y = 8, anchor = "bottom_right" }
 # Quickshell fades in only the panel contents at their final positions.
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
 opacity = 0.0
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout ((launcher|clipboard|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|notifications|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
 block_capture = false
 
 # The existing WireGuard profile editor launches Foot with this exact app-id.
