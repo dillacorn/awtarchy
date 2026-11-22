@@ -190,35 +190,32 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
     match = re.search(r'(?m)^        title: "[^"]+"$', original[source_window:])
     if match is None or text.count(match.group()) != 1:
         raise ValueError("Umbriel flyout identity drift: " + filename)
-    # All bar-triggered flyouts except the bell use native opening anchors,
-    # selected from their first title before the XDG window is mapped. The
-    # bell still needs a pixel-exact along-edge relocation.
-    native_open = filename != "Notifications.qml"
+    # All bar-triggered flyouts use native opening anchors selected by the
+    # title before the first XDG buffer. Notifications follow the same fast
+    # path; their along-edge coordinate remains available for repositioning
+    # when the bell is moved while the window is already open.
+    native_open = True
     title = (
-        f'        title: "Awtarchy Flyout {role} " + '
-        + ('placement + " " + ' if native_open else '')
-        + '(capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")'
-        + ' : "Pending")'
+        f'        title: "Awtarchy Flyout {role} " + placement + " " + '
+        '(capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")'
+        ' : "Pending")'
     )
     text = text.replace(match.group(), title, 1)
 
     hook = "        onVisibleChanged: {\n"
     start = text.index(f"    FloatingWindow {{\n        id: {window}\n")
     index = text.index(hook, start)
-    if native_open:
-        on_open = (
-            "            if (visible) {\n"
-            "                // Native window rule places this role at first map.\n"
-            "                // Defer content fade by one event turn, not 190 ms.\n"
-            "                Qt.callLater(() => {\n"
-            "                    if (!visible || captureMappedOnce) return;\n"
-            "                    captureMappedOnce = true;\n"
-            "                    capturePositionReady = true;\n"
-            "                });\n"
-            "            }\n"
-        )
-    else:
-        on_open = "            if (visible) capturePlacementDelay.restart();\n"
+    on_open = (
+        "            if (visible) {\n"
+        "                // Native window rule places this role at first map.\n"
+        "                // Defer content fade by one event turn, not 190 ms.\n"
+        "                Qt.callLater(() => {\n"
+        "                    if (!visible || captureMappedOnce) return;\n"
+        "                    captureMappedOnce = true;\n"
+        "                    capturePositionReady = true;\n"
+        "                });\n"
+        "            }\n"
+    )
     text = (
         text[:index] + hook + on_open
         + "            else {\n"
