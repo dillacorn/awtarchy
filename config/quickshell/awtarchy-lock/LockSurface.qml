@@ -70,14 +70,6 @@ WlSessionLockSurface {
             passwordFailureEdgeAnimation.restart();
     }
 
-    // Do not retain a password fragment on the old display after a deliberate
-    // pointer-based feedback handoff. The actual password stays inside this
-    // secure TextInput, never in a cross-screen shared QML property.
-    onFeedbackMonitorChanged: {
-        if (root.routeFeedback && !root.showPasswordFeedback)
-            password.text = "";
-    }
-
     property var localTimezoneValues: ({})
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")
