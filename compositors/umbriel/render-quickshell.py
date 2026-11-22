@@ -244,8 +244,18 @@ def render(repo: Path, destination: Path):
         title: "Awtarchy WireGuard VPN"
         color: "transparent"
         surfaceFormat.opaque: false
-        implicitWidth: Math.max(590, root.configuredPanelWidth)
-        implicitHeight: Math.max(700, root.configuredPanelHeight)
+        // Match the normal Network flyout's saved dimensions on this monitor.
+        implicitWidth: root.configuredPanelWidth
+        implicitHeight: root.configuredPanelHeight
+        screen: root.activeScreen
+        onVisibleChanged: {
+            if (visible) {
+                vpnPositionProcess.exec([
+                    "python3", root.configHome + "/umbriel/awtarchy/scripts/vpn-position.py",
+                    root.activeMonitorName, root.placement
+                ]);
+            }
+        }
         onClosed: root.closeVpnView()
 
         Rectangle {
