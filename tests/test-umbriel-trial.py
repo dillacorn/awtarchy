@@ -688,9 +688,25 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
                 and 'capturePositionReady ? 1 : 0' in qml), surface
         assert 'onResizeCommitted:' not in qml, surface
         if surface == "QuickSettings.qml":
-            assert 'width: root.configuredPanelWidth' in qml
-            assert ('height: root.settingsOpen ? root.settingsModePanelHeight'
+            # Quickshell expects desired dimensions in implicitHeight/Width,
+            # not deprecated bindings to compositor-reported actual geometry.
+            window_root = qml.split("    FloatingWindow {", 1)[1].split(
+                "        Rectangle {", 1)[0]
+            assert '        width: root.configuredPanelWidth' not in window_root
+            assert '        height: root.settingsOpen' not in window_root
+            assert 'implicitWidth: root.configuredPanelWidth' in qml
+            assert ('implicitHeight: root.settingsOpen ? root.settingsModePanelHeight'
                     ' : root.configuredPanelHeight') in qml
+            assert ('minimumSize: root.settingsOpen\\n'
+                    '            ? Qt.size(root.configuredPanelWidth, root.settingsModePanelHeight)\\n'
+                    '            : Qt.size(root.minimumPanelWidth, root.minimumPanelHeight)') .replace(
+                        '\\n', '\n') in qml
+            assert ('maximumSize: root.settingsOpen\\n'
+                    '            ? Qt.size(root.configuredPanelWidth, root.settingsModePanelHeight)\\n'
+                    '            : Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)').replace(
+                        '\\n', '\n') in qml
+            assert qml.count('        minimumSize:') == 1
+            assert qml.count('        maximumSize:') == 1
             assert 'onImplicitHeightChanged: reanchorOnChange()' in qml
             assert 'onWidthChanged: reanchorOnChange()' in qml
             assert 'onHeightChanged: reanchorOnChange()' in qml
