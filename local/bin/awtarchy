@@ -1872,7 +1872,6 @@ if (sys.argv[3] == "1" and ".config/hypr/hyprland.lua" in known
 required = [
     ".config/awtarchy/scripts/default_applications.py",
     ".config/awtarchy/scripts/screenshot_sound.sh",
-    ".config/awtarchy/scripts/login_sound.sh",
     ".config/awtarchy/scripts/foot_theme_live.py",
     ".config/awtarchy/scripts/quickshell_theme_restore.sh",
     ".config/awtarchy/scripts/quickshell_application_state.sh",
@@ -1895,9 +1894,11 @@ def verified_profile_marker(*markers):
     return any(rel in known and safe_regular(home / rel, 2_000_000) is not None
                for rel in markers)
 
+has_optional_profile = False
 if sys.argv[4] == "1" and verified_profile_marker(
         ".config/sway/awtarchy-trial/config",
         ".config/sway/awtarchy-trial/session.sh"):
+    has_optional_profile = True
     required += [
         ".config/sway/config",
         ".config/sway/awtarchy-trial/config",
@@ -1910,6 +1911,7 @@ if sys.argv[4] == "1" and verified_profile_marker(
 if sys.argv[5] == "1" and verified_profile_marker(
         ".config/umbriel/awtarchy/config.toml",
         ".config/umbriel/awtarchy/session.sh"):
+    has_optional_profile = True
     required += [
         ".config/umbriel/config.toml",
         ".config/umbriel/awtarchy/config.toml",
@@ -1919,6 +1921,9 @@ if sys.argv[5] == "1" and verified_profile_marker(
         ".config/quickshell/awtarchy-umbriel/shell.qml",
         ".local/bin/umbriel",
     ]
+if has_optional_profile:
+    # No login MP3 backend is required by a Hyprland-only or untracked WM.
+    required.append(".config/awtarchy/scripts/login_sound.sh")
 
 for rel in required:
     target = home / rel

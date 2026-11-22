@@ -81,8 +81,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert result.returncode == 0, result.stderr
     assert target.read_bytes() == original
     assert awtwall_target.read_bytes() == awtwall_original
-    assert login_target.read_bytes() == login_original
-    assert stat.S_IMODE(login_target.stat().st_mode) == 0o755
+    assert not login_target.exists(), "Hyprland-only startup must not require a Sway/Umbriel login backend"
     assert stat.S_IMODE(awtwall_target.stat().st_mode) == 0o755
     assert stat.S_IMODE(target.stat().st_mode) == 0o755
     assert "restored missing managed file" in result.stdout
@@ -166,7 +165,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (home / hypr_marker).write_bytes((backup / hypr_marker).read_bytes())
     (home / sway_marker).write_bytes((backup / sway_marker).read_bytes())
     (home / umbriel_marker).write_bytes((backup / umbriel_marker).read_bytes())
-    (baseline / "manifest.paths").write_text("\n".join(optional) + "\n")
+    (baseline / "manifest.paths").write_text(
+        "\n".join(optional + (login_rel,)) + "\n")
     # Mock the root-owned native session descriptor read-only. TTY
     # installations do not require Ly or session-file modification.
     hypr_desktop = home / "fake-hyprland.desktop"
@@ -196,6 +196,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert not (home / umbriel_session).exists()
     assert run(sway=1).returncode == 0
     assert (home / sway_session).read_bytes() == (backup / sway_session).read_bytes()
+    assert login_target.read_bytes() == login_original
+    assert stat.S_IMODE(login_target.stat().st_mode) == 0o755
     assert (home / sway_audio).read_bytes() == (backup / sway_audio).read_bytes()
     assert stat.S_IMODE((home / sway_session).stat().st_mode) == 0o755
     assert not (home / umbriel_session).exists()
