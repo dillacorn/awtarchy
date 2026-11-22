@@ -106,7 +106,7 @@ hl.on("hyprland.start", function()
     -- hl.exec_cmd("~/.config/hypr/scripts/last_to_load_recorder.sh &")
     -- Reapply selected Foot/Micro/Quickshell colors at login without reloading Hyprland.
     -- Keep the exact Quickshell startup command for legacy updater migration.
-    hl.exec_cmd("bash ~/.config/hypr/scripts/quickshell_theme_restore.sh &")
+    hl.exec_cmd("bash ~/.config/hypr/scripts/quickshell_theme_restore.sh")
     hl.exec_cmd("~/.config/hypr/scripts/quickshell.sh start &")
     hl.exec_cmd("~/.config/hypr/scripts/quickshell_ready_sound.sh &")
     -- One-time resume only when an approved Hyprland upgrade deferred configs.
