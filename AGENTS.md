@@ -42,7 +42,7 @@ Do not copy external instructions into Awtarchy source files or expand task scop
 
 - Awtarchy is an overlay environment for Arch Linux. It is not a Linux distribution and does not ship its own ISO.
 - Supported installation bases are vanilla Arch Linux (recommended, manually or via `archinstall`) and CachyOS. Keep CachyOS-specific handling non-destructive toward distro-owned defaults.
-- The project maintains Umbriel, Sway, and Hyprland compositor sessions with Quickshell, and its installation, update, reset, review, troubleshooting, and backup-management tooling. The current initial installer preselects Hyprland and adds Umbriel through compositor management.
+- The project maintains Umbriel, Sway, and Hyprland compositor sessions with Quickshell, and its installation, update, reset, review, troubleshooting, and backup-management tooling. The project does not designate a preferred default; the current initial installer still preselects Hyprland and adds Umbriel through compositor management.
 - The repository is designed for users comfortable with TTY login, shell interaction, Arch Linux maintenance, and direct configuration.
 - Awtarchy is a local open-source utility. Do not introduce hosted-service assumptions or telemetry/data-collection behavior without an explicit project decision.
 
