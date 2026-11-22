@@ -3,6 +3,7 @@
 from __future__ import annotations
 import importlib.util
 import json
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -562,6 +563,16 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     }
     for surface, role in flyout_roles.items():
         qml = (rendered / surface).read_text()
+        # Quickshell rejects duplicate declarations even when the source QML
+        # passes text-based checks. Verify root-level property names for every
+        # generated surface, not only the capture state string.
+        root_qml = qml.split("    FloatingWindow {", 1)[0]
+        properties = re.findall(
+            r"(?m)^    (?:readonly )?property\s+\S+\s+(\w+)\s*:",
+            root_qml,
+        )
+        assert len(properties) == len(set(properties)), (
+            surface, [name for name in properties if properties.count(name) > 1])
         assert 'readonly property bool captureAllowed: true' not in qml, surface
         assert 'savedView.captureAllowed !== captureAllowed' in qml, surface
         assert 'CaptureEyeButton {' in qml, surface
@@ -571,6 +582,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'root.toggleCaptureAllowed();' in qml or 'onClicked: root.toggleCaptureAllowed()' in qml, surface
         assert 'capturePlacementProcess.exec([' in qml, surface
         assert 'onResizeCommitted:' not in qml, surface
+    assert network.count('readonly property string activeMonitorName:') == 1
+    clipboard = (rendered / "ClipboardMenu.qml").read_text()
+    assert clipboard.count('readonly property string activeMonitorName:') == 1
+    notification = (rendered / "Notifications.qml").read_text()
+    assert notification.count('readonly property int effectivePopupLimit:') == 1
     assert 'title: "Awtarchy Flyout vpn "' in network
     assert 'vpnPositionReady' in network
     assert 'property bool vpnCaptureAllowed: false' in network
