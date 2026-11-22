@@ -109,6 +109,77 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def display_only_from_legacy(data: bytes) -> bytes:
+    """Extract only output settings from a pre-change generated profile.
+
+    Preserve the historical file on disk. Discard its translated shortcuts
+    instead of loading them into Umbriel's active native configuration.
+    """
+    legacy = tomllib.loads(data.decode("utf-8"))
+    outputs = legacy.get("output", {})
+    if not isinstance(outputs, dict):
+        raise ValueError("Invalid historical Umbriel display settings")
+    allowed = {"enabled", "mode", "position", "scale", "vrr", "transform",
+               "workspaces", "tearing", "direct_scanout"}
+    lines = ["# Preserved Umbriel display settings from an older installation.",
+             "# Keybindings and other source-compositor settings are not loaded.", ""]
+    for name, settings in sorted(outputs.items()):
+        if (not isinstance(name, str)
+                or re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", name) is None
+                or not isinstance(settings, dict)):
+            raise ValueError("Unsafe historical Umbriel output entry")
+        lines.append("[output." + json.dumps(name) + "]")
+        for key, value in settings.items():
+            if key not in allowed:
+                continue
+            try:
+                encoded = json.dumps(value, ensure_ascii=True, allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Invalid historical Umbriel output value") from exc
+            lines.append(key + " = " + encoded)
+        lines.append("")
+    result = ("\n".join(lines) + "\n").encode("utf-8")
+    tomllib.loads(result.decode("utf-8"))
+    return result
+
+
+def display_profile(repo: Path, home: Path, target: Path) -> tuple[bytes, str]:
+    """Import displays once; existing Umbriel state always wins.
+
+    Current display.toml is preserved byte-for-byte. For an upgrade that
+    predates it, extract output settings from migrated.toml without loading
+    legacy shortcut mappings. An interrupted install never mines another WM.
+    """
+    display = target / "display.toml"
+    old = target / "migrated.toml"
+    for path in (display, old):
+        if path.is_symlink() or (path.exists() and (
+                not path.is_file() or path.stat().st_uid != os.geteuid()
+                or path.stat().st_size > 1024 * 1024)):
+            raise ValueError("Unsafe Umbriel display state: " + str(path))
+    if display.is_file():
+        data = display.read_bytes()
+        tomllib.loads(data.decode("utf-8"))
+        return data, "existing Umbriel display state"
+    if old.is_file():
+        return display_only_from_legacy(old.read_bytes()), "historical Umbriel display state"
+    native = home / ".config/umbriel/config.toml"
+    state = home / ".local/state/awtarchy"
+    if (native.exists() or target.exists()
+            or (state / "umbriel-managed-baseline.json").exists()
+            or (state / "umbriel-trial-baseline.json").exists()):
+        return b"# No saved Umbriel output rules; native defaults apply.\n", "existing Umbriel install"
+    src = repo / "compositors/umbriel"
+    spec = importlib.util.spec_from_file_location("awtarchy_umbriel_display", src / "migrate.py")
+    migrator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migrator)
+    override = os.environ.get("AWTARCHY_MIGRATE_FROM", "auto")
+    data, info = migrator.migrate(home, override)
+    print("DISPLAY IMPORT: " + info["source"] + ", verified outputs=" +
+          str(info["outputs"]) + "; shortcuts=0")
+    return data, "first installation"
+
+
 def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     src = repo / "compositors/umbriel"
     config = home / ".config"
@@ -117,25 +188,11 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         config / "umbriel/config.toml": src / "native-config.toml",
         target / "config.toml": src / "config.toml",
     }
-    # Keep the generated migration in Umbriel's private include. It is
-    # regenerated from the selected source, never executed as Lua/Sway shell.
-    spec = importlib.util.spec_from_file_location("awtarchy_umbriel_migrate", src / "migrate.py")
-    migrator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migrator)
-    override = os.environ.get("AWTARCHY_MIGRATE_FROM", "auto")
-    migrated, info = migrator.migrate(home, override)
-    print("MIGRATION: " + info["source"] + " (" + info["selection"] +
-          "), displays=" + str(info["outputs"]) +
-          ", shortcuts=" + str(info["keybinds"]))
-    if info["outputs"] == 0:
-        print("MIGRATION: no verified explicit display rules; defaults retained")
-    result = {target / "migrated.toml": migrated}
-    if info["workspace_home"]:
-        # Retain the chosen global workspace home across compositor restarts,
-        # focus changes, and future incremental Awtarchy updates.
-        result[target / "workspace-home"] = (info["workspace_home"] + "\n").encode()
-        print("MIGRATION: global workspaces 1-10 initially on " +
-              info["workspace_home"] + " (native named workspaces)")
+    # A separate, display-only include avoids inherited keybind conflicts.
+    # Existing Umbriel state takes priority on every subsequent update.
+    display, source = display_profile(repo, home, target)
+    print("DISPLAY PROFILE: " + source)
+    result = {target / "display.toml": display}
     guard_spec = importlib.util.spec_from_file_location(
         "awtarchy_umbriel_capture_guard", src / "screenshare-guard.py")
     guard_module = importlib.util.module_from_spec(guard_spec)
@@ -238,7 +295,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         for name, data in (
             ("config.toml", result[config / "umbriel/config.toml"]),
             ("awtarchy/config.toml", result[target / "config.toml"]),
-            ("awtarchy/migrated.toml", result[target / "migrated.toml"]),
+            ("awtarchy/display.toml", result[target / "display.toml"]),
             ("awtarchy/theme.toml", result[target / "theme.toml"]),
             ("awtarchy/capture-rules.toml",
              result[target / "capture-rules.toml"]),
@@ -253,7 +310,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         check = subprocess.run(["umbriel", "config", "validate"], env=env,
                                capture_output=True, text=True, timeout=12)
         if check.returncode:
-            raise ValueError("Umbriel rejected migrated config: " +
+            raise ValueError("Umbriel rejected display-only config: " +
                              (check.stderr or check.stdout).strip()[:2500])
 
     rendered = stage / "awtarchy-umbriel"
@@ -395,7 +452,7 @@ def reconcile(repo: Path, home: Path, mode: str):
                                                     b"umbriel/awtarchy")
     updated = dict(baseline)
     new_files = changes = preserved = 0
-    # Install migration data before publishing an include that references it.
+    # Install display state before publishing the native include that references it.
     # On an already running Umbriel session this avoids an incomplete reload.
     native = home / ".config/umbriel/config.toml"
     ordered = sorted(desired, key=lambda path: (
@@ -407,7 +464,9 @@ def reconcile(repo: Path, home: Path, mode: str):
         expected = digest(content)
         existing = target.read_bytes() if target.exists() else None
         if existing == content:
-            if mode == "apply" and not is_personal_migration:
+            if (mode == "apply" and not is_personal_migration
+                    and (target != home / ".config/umbriel/awtarchy/display.toml"
+                         or baseline.get(key) == expected)):
                 updated[key] = expected
             continue
         if existing is None:
