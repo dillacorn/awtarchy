@@ -1,0 +1,136 @@
+name: Publish Awtarchy v4.3.8 one-use bridge
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: >-
+      github.event.pull_request.head.ref == 'release/v4.3.8-one-shot' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'dillacorn' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.title == 'Publish Awtarchy v4.3.8 (one-use bridge)'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: awtarchy-v4.3.8-one-use-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify exact main, CI and prior release, then publish once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_MAIN_SHA: 34b0a542578a960fad330e88f0669ba32a628983
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          [[ "$repo" == 'dillacorn/awtarchy' ]] || { echo 'Unexpected repository' >&2; false; }
+          local_sha="$(git rev-parse HEAD)"
+          remote_sha="$(gh api "/repos/$repo/git/ref/heads/main" --jq '.object.sha')"
+          [[ "$local_sha" == "$EXPECTED_MAIN_SHA" && "$remote_sha" == "$EXPECTED_MAIN_SHA" ]] || {
+            echo 'main changed: refusing to publish a different commit' >&2
+            false
+          }
+          latest="$(gh release view --repo "$repo" --json tagName --jq '.tagName')"
+          [[ "$latest" == 'v4.3.7' ]] || {
+            printf 'Unexpected latest stable release: %s\n' "$latest" >&2
+            false
+          }
+          if gh release view v4.3.8 --repo "$repo" >/dev/null 2>&1; then
+            echo 'v4.3.8 already exists: refusing publication' >&2
+            false
+          fi
+          if gh api "/repos/$repo/git/ref/tags/v4.3.8" >/dev/null 2>&1; then
+            echo 'v4.3.8 tag already exists: refusing publication' >&2
+            false
+          fi
+          checks_ok=0
+          for attempt in {1..48}; do
+            runs="$(gh api "/repos/$repo/actions/runs?head_sha=$EXPECTED_MAIN_SHA&event=push&per_page=100")"
+            ready=1
+            for workflow in 'Validate Awtarchy' 'Validate Sway' 'Validate Umbriel' 'Validate Quickshell Lockscreen Foundation'; do
+              jq -e --arg workflow "$workflow" '
+                .workflow_runs | any(.[];
+                  .name == $workflow and .status == "completed" and .conclusion == "success")
+              ' <<<"$runs" >/dev/null || ready=0
+            done
+            jq -e '.workflow_runs | length >= 4 and all(.[]; .status == "completed" and .conclusion == "success")' \
+              <<<"$runs" >/dev/null || ready=0
+            if (( ready == 1 )); then
+              checks_ok=1
+              break
+            fi
+            if jq -e '.workflow_runs | any(.[]; .status == "completed" and .conclusion == "failure")' \
+                <<<"$runs" >/dev/null; then
+              echo 'Post-merge main CI failed: refusing to publish' >&2
+              jq -r '.workflow_runs[] | select(.conclusion == "failure") | .name' <<<"$runs" >&2
+              false
+            fi
+            sleep 10
+          done
+          [[ "$checks_ok" == 1 ]] || { echo 'Post-merge CI did not finish successfully' >&2; false; }
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          gh release view v4.3.7 --repo "$repo" --json body --jq '.body' >"$work/previous.md"
+          cat >"$work/notes.md" <<'RELEASE_NOTES'
+          # Awtarchy v4.3.8
+
+          This patch restores selected themes across compositor logins and improves secure Quickshell lockscreen feedback on multi-monitor Sway and Umbriel sessions.
+
+          ## Install and update
+
+          - New installations: [INSTALL.md](https://github.com/dillacorn/awtarchy/blob/main/INSTALL.md).
+          - Existing installations: [UPDATING.md](https://github.com/dillacorn/awtarchy/blob/main/UPDATING.md). Run awtarchy update and relog to apply the new startup and lockscreen integration.
+
+          ## Fixes
+
+          - Restore each compositor's saved theme at login, including complete Foot palettes, Micro, Quickshell, and compositor-specific border colors while preserving personalized configuration.
+          - Accept accented theme names on Sway and safely handle unset session desktop environment variables.
+          - Show masked-password feedback initially on the previously focused Sway or Umbriel monitor, preserving secure WlSessionLock/PAM authentication and safe fallback on disconnected or unavailable outputs.
+
+          ## Validation
+
+          - PR #365 passed 29 GitHub Actions workflows before merging; PR #367 passed 26.
+          - Required post-merge GitHub Actions checks passed for the exact release commit.
+          - CI and offline mocks do not prove physical AMD/NVIDIA multi-monitor focus or lock authentication behavior; runtime verification remains outstanding.
+          RELEASE_NOTES
+          python3 .github/scripts/validate-stable-release-notes.py \
+            --version v4.3.8 --title 'Awtarchy v4.3.8' \
+            --notes "$work/notes.md" --previous "$work/previous.md"
+          remote_sha="$(gh api "/repos/$repo/git/ref/heads/main" --jq '.object.sha')"
+          [[ "$remote_sha" == "$EXPECTED_MAIN_SHA" ]] || { echo 'main moved during release gate' >&2; false; }
+          gh release create v4.3.8 --repo "$repo" --title 'Awtarchy v4.3.8' \
+            --target "$EXPECTED_MAIN_SHA" --notes-file "$work/notes.md"
+          gh release view v4.3.8 --repo "$repo" --json body --jq '.body' >"$work/published.md"
+          python3 - "$work/notes.md" "$work/published.md" <<'VERIFY_BODY'
+          from pathlib import Path
+          import sys
+          expected, actual = (Path(path).read_text(encoding='utf-8').rstrip('\n') for path in sys.argv[1:])
+          if expected != actual:
+              raise SystemExit('Published body differs from validated release notes')
+          VERIFY_BODY
+          python3 .github/scripts/validate-stable-release-notes.py \
+            --version v4.3.8 --title 'Awtarchy v4.3.8' \
+            --notes "$work/published.md" --previous "$work/previous.md"
+          gh release view v4.3.8 --repo "$repo" \
+            --json name,tagName,isDraft,isPrerelease,targetCommitish \
+            --jq '.' >"$work/metadata.json"
+          jq -e --arg sha "$EXPECTED_MAIN_SHA" '
+            .name == "Awtarchy v4.3.8" and .tagName == "v4.3.8" and
+            .isDraft == false and .isPrerelease == false and .targetCommitish == $sha
+          ' "$work/metadata.json" >/dev/null
+          tag_sha="$(gh api "/repos/$repo/git/ref/tags/v4.3.8" --jq '.object.sha')"
+          [[ "$tag_sha" == "$EXPECTED_MAIN_SHA" ]] || { echo 'Release tag points to an unexpected commit' >&2; false; }
+          gh release view v4.3.8 --repo "$repo" --json url --jq '.url'
