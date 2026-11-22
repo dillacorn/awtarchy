@@ -494,8 +494,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert os.access(steam_helper, os.X_OK)
         helper = home / ".config/umbriel/awtarchy/application-state.sh"
         assert helper.is_file()
-        assert "quickshell-state.json" in helper.read_text()
+        assert "/awtarchy/scripts/quickshell_application_state.sh" in helper.read_text()
         assert "/umbriel/awtarchy/quickshell.sh" in helper.read_text()
+        shared_state = home / ".config/awtarchy/scripts/quickshell_application_state.sh"
+        source_state = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
+        assert shared_state.read_bytes() == source_state.read_bytes()
+        assert "quickshell-state.json" in shared_state.read_text()
         settings = home / ".config/umbriel/awtarchy/quicksettings.py"
         assert "mode-control.py" in settings.read_text()
         assert "toggle-utility.py" in settings.read_text()
