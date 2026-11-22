@@ -20,6 +20,37 @@ for script in (TRIAL / "session.sh", TRIAL / "awtwall.sh", TRIAL / "ipc.sh",
                TRIAL / "runtime-rules.sh", TRIAL / "diagnose-session.sh",
                ROOT / "local/bin/awtarchy"):
     subprocess.run(["bash", "-n", str(script)], check=True)
+# The protected VPN is a normal XDG toplevel, so the native compositor
+# positions only that exact window, never the focused app or an unknown ID.
+positioner = TRIAL / "vpn-position.py"
+spec = importlib.util.spec_from_file_location("umbriel_vpn_positioner", positioner)
+position_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(position_module)
+assert position_module.POSITIONS["top"] == ("top_right", 8, 0)
+assert position_module.POSITIONS["bottom"] == ("bottom_right", 8, 0)
+assert position_module.POSITIONS["left"] == ("bottom_left", 0, 8)
+assert position_module.POSITIONS["right"] == ("bottom_right", 0, 8)
+assert position_module.POSITIONS["top-center"] == ("top", 0, 0)
+valid_vpn = {"app_id": "awtarchy-umbriel-quickshell",
+             "title": "Awtarchy WireGuard VPN", "id": "vpn-13",
+             "output": "DP-1", "floating": True, "visible": True}
+assert position_module.find_vpn_window([valid_vpn], "DP-1") == "vpn-13"
+assert position_module.find_vpn_window([valid_vpn], "HDMI-A-1") is None
+assert position_module.find_vpn_window([
+    {**valid_vpn, "title": "Another application"}], "DP-1") is None
+assert position_module.find_vpn_window([
+    {**valid_vpn, "floating": False}], "DP-1") is None
+assert position_module.find_vpn_window([
+    {**valid_vpn, "visible": False}], "DP-1") is None
+try:
+    position_module.find_vpn_window([valid_vpn, valid_vpn], "DP-1")
+except ValueError:
+    pass
+else:
+    raise AssertionError("Ambiguous protected VPN windows must not be moved")
+sync_inventory = (TRIAL / "sync.py").read_text()
+assert '"sensitive-capture.sh", "vpn-position.py"' in sync_inventory
+
 # The Umbriel VPN flyout must fail closed until layer-shell capture
 # exclusion is verified. A failed lock must never open a private VPN panel.
 vpn_gate = TRIAL / "sensitive-capture.sh"
@@ -473,6 +504,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'FloatingWindow {\n        id: protectedVpnWindow' in network
     assert 'active: protectedVpnWindow.visible' in network
     assert 'visible: root.vpnOpen && !root.vpnPrivacyOpening' in network
+    assert 'implicitWidth: root.configuredPanelWidth' in network
+    assert 'implicitHeight: root.configuredPanelHeight' in network
+    assert 'screen: root.activeScreen' in network
+    assert 'id: vpnPositionProcess' in network
+    assert 'root.activeMonitorName, root.placement' in network
+    assert '/umbriel/awtarchy/scripts/vpn-position.py' in network
     assert 'vpnOpen = true;' in network
     assert 'networkWindow.visible = false;' in network
     assert 'networkWindow.visible || protectedVpnWindow.visible' in network
