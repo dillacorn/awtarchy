@@ -369,6 +369,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "interval: 700" not in bridge
     guard = (rendered / "ScreenShareGuardCard.qml").read_text()
     assert "/umbriel/awtarchy/screenshare-guard.sh" in guard
+    assert "Quickshell flyouts are not protected in Umbriel." in guard
     floating = (rendered / "FloatingWindowsState.qml").read_text()
     assert "/umbriel/awtarchy/floating-windows.sh" in floating
     assert "awtarchy-umbriel-floating-windows-state" in floating
