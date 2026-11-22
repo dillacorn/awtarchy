@@ -375,6 +375,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'visible: root.vpnPrivacyError.length > 0 && !root.settingsOpen' in network
     assert 'if (exitCode !== 0)' in network
     assert 'root.vpnOpen = false;' in network
+    vpn_section = (rendered / "NetworkVpnSection.qml").read_text()
+    assert 'helper: configHome + "/awtarchy/scripts/quickshell_wireguard.sh"' in vpn_section
+    assert "/hypr/scripts/quickshell_wireguard.sh" not in vpn_section
+    assert 'readonly property bool vpnLayerCaptureSupported: false' in network
     assert 'root.showVpnAfterPrivacyLock();' in network
     capture_eye = (rendered / "CaptureEyeButton.qml").read_text()
     assert 'opacity: 0.4' in capture_eye, "Unsupported eye icon must appear disabled"
