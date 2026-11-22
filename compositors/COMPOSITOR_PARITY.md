@@ -23,7 +23,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Quickshell DDC brightness | Adapted | User verified working |
 | Screen-share guard | No verified application capture exclusions | Native `block_capture` application-window guard, user verified; does not cover Quickshell layer-shell flyouts |
 | Flyout capture eyes (#383) | Disabled with explicit hover explanation; no verified layer-shell capture exclusion | Disabled with explicit hover explanation; native layer-rule capture exclusion is not supported upstream |
-| Network VPN private panel (#384) | Fails closed until layer capture protection exists | Exact managed privacy-gate helper fails closed; clicking shield shows an in-panel explanation, no VPN secrets exposed; live runtime check pending |
+| Network VPN private panel (#384) | Generated UI blocks unsupported layer capture; existing helper also fails closed | Generated UI blocks unsupported layer capture before invoking any helper; staged privacy-gate helper also fails closed, and shield shows an explanation; live runtime check pending |
 | Per-monitor bar/flyout state | Shared Quickshell manager | Shared Quickshell manager |
 | Screenshot sounds and login audio | Private helper and exact managed MP3; runtime verify | Private helper and exact managed MP3; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
