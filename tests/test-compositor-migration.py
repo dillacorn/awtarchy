@@ -48,6 +48,42 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     assert data["output"]["DP-1"]["mode"] == "1920x1080@144"
     assert "keybinds" not in data
     assert b"window-close" not in raw
+    # nwg-displays writes the active native Sway output include, not the
+    # old awtarchy-trial/outputs file. That newer layout takes precedence.
+    current_sway = home / ".config/sway/outputs"
+    current_sway.write_text(
+        "output DP-1 mode 2560x1440@165.002Hz position 1920 0 scale 1.5\n"
+        "output DP-1 adaptive_sync off\n"
+        "output DP-2 mode 3840x2160@60Hz position 0 0 scale 1\n"
+    )
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    current = tomllib.loads(raw.decode())["output"]["DP-1"]
+    assert current["mode"] == "2560x1440@165.002", current
+    assert current["position"] == [1920, 0], current
+    assert current["scale"] == 1.0  # Sway DPI is never inherited as Umbriel DPI.
+    assert "vrr" not in current  # Native Sway explicitly turned VRR off.
+    assert report["outputs"] == 1
+    assert "DP-2" not in tomllib.loads(raw.decode())["output"]
+
+    # Unsupported current Sway syntax is ambiguous: never fall back to an
+    # older trial display layout and incorrectly apply stale monitor modes.
+    current_sway.write_text("output DP-1 mode 2560x1440@165Hz\n")
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["outputs"] == 0
+    assert "mode" not in tomllib.loads(raw.decode())["output"]["DP-1"]
+
+    # A linked native output file is not eligible for display import.
+    current_sway.unlink()
+    external = home / "custom-output-config"
+    external.write_text("output DP-1 mode 2560x1440@180Hz position 0 0 scale 1\n")
+    current_sway.symlink_to(external)
+    with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway"}):
+        raw, report = module.migrate(home, connected=connected)
+    assert report["outputs"] == 0
+    assert external.read_text().startswith("output DP-1")
+    current_sway.unlink()
     # The reported last desktop selects a display source only.
     marker = home / ".local/state/awtarchy/last-compositor"
     marker.parent.mkdir(parents=True)
