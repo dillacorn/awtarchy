@@ -8389,18 +8389,20 @@ apply_plan() {
     [[ -n "$class" ]] || continue
     validate_plan_row "$class" "$rel" "$local_file" "$target_file" "$baseline_file" \
       || { FAILED+=("${rel:-unsafe-plan-row}"); rollback_changes; return 1; }
-    # Moving the Foot recoloring and theme-restore implementations to the shared Awtarchy tree
-    # does not authorize replacing a customized legacy script or its new
-    # shared destination. Known stock copies still update normally.
+    # Sharing compositor-neutral helpers must never overwrite a customized
+    # prior helper or its new destination in preserve mode. Exact managed
+    # stock copies still update normally; unknown files are retained.
     if [[ "$UPDATE_MODE" == "preserve" ]] &&
        { [[ "$rel" == ".config/hypr/scripts/foot_theme_live.py" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/foot_theme_live.py" ]] ||
          [[ "$rel" == ".config/hypr/scripts/quickshell_theme_restore.sh" ]] ||
-         [[ "$rel" == ".config/awtarchy/scripts/quickshell_theme_restore.sh" ]]; }; then
+         [[ "$rel" == ".config/awtarchy/scripts/quickshell_theme_restore.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/quickshell_application_state.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/idle_inhibitor_global.sh" ]]; }; then
       case "$class" in
         USER|LEGACY|BOTH)
           PRESERVED+=("$rel")
-          warn "PRESERVE customized legacy/shared theme helper: $rel (shared helper is now authoritative)"
+          warn "PRESERVE customized legacy/shared helper: $rel (shared helper is now authoritative)"
           continue
           ;;
       esac
