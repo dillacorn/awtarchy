@@ -81,7 +81,6 @@ def get_sway(app_id: str, title: str, *, xwayland: bool) -> int | None:
 # Wayland app_id and XWayland WM_CLASS paths must remain aligned in Sway.
 cases = (
     ("com.github.th_ch.youtube_music", "YouTube Music", 5),
-    ("com.github.th_ch.youtube_music", "Now Playing", 5),
     ("unknown.desktop", "YouTube Music", 5),
     ("brave-music.youtube.com__-Profile1", "YouTube Music", 5),
     ("Spotify", "Spotify", 5),
@@ -112,6 +111,13 @@ for app_id, title, workspace in cases:
         assert get_sway(app_id, title, xwayland=xwayland) == workspace, (
             "Sway routing mismatch", app_id, title, workspace, xwayland
         )
+
+# The actual XWayland class stays on workspace 5 even if its title changes.
+# This is intentionally stronger than Hyprland's title-only fallback.
+assert get_umbriel("com.github.th_ch.youtube_music", "Now Playing") == 5
+for xwayland in (False, True):
+    assert get_sway("com.github.th_ch.youtube_music", "Now Playing",
+                    xwayland=xwayland) == 5
 
 for app_id, title in (
     ("unknown.desktop", "YouTube"),
