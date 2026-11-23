@@ -792,7 +792,16 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
             assert 'captureRestoringGeometry ? configuredPanelHeight :' in qml, surface
             assert '.captureRestoringGeometry = true;' in qml, surface
         if surface == "QuickSettings.qml":
-            assert 'if (settingsOpen && settingsDirty)\n            discardDraft();' in source_flyout
+            assert ('if (settingsOpen && settingsDirty && !resetSizeDraftPending)\n'
+                    '            discardDraft();') in source_flyout
+            assert 'BarState.quickSettingsDefaultSizeFor(activeMonitorName)' in reset
+            assert 'resetSizeDraftPending = true;' in reset
+            assert 'applyWindowSize(defaults.width, defaults.height);' in reset
+            assert 'readonly property bool settingsDirty: resetSizeDraftPending' in qml
+            assert ('const width = resetSizeDraftPending ? configuredPanelWidth'
+                    ' : livePanelWidth;') in save
+            assert ('const height = resetSizeDraftPending ? configuredPanelHeight'
+                    ' : livePanelHeight;') in save
             assert ('implicitHeight: root.settingsOpen ? root.settingsModePanelHeight'
                     ' : root.configuredPanelHeight') in qml
             assert 'readonly property bool captureCompactMode: root.settingsOpen' in qml
