@@ -12,6 +12,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 CONTROLLER = ROOT / "config/hypr/scripts/hypr-ddc-brightness.sh"
 BAR = ROOT / "config/hypr/scripts/ddc_brightness.sh"
+assert '/sway/awtarchy/scripts/quickshell.sh' in BAR.read_text()
+assert '/sway/awtarchy-trial/' not in BAR.read_text()
 QUICKSETTINGS = ROOT / "compositors/sway/quicksettings.py"
 
 with tempfile.TemporaryDirectory(prefix="sway-ddc-") as directory:
