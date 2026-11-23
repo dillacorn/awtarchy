@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - 'compositors/umbriel/**'
+      - 'compositors/COMPOSITOR_PARITY.md'
+      - 'tests/test-compositor-organized-paths.py'
       - 'compositors/sway/render-quickshell.py'
       - 'compositors/sway/SwayFlyoutWindow.qml'
       - 'compositors/sway/render-manager.py'
