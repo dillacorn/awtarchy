@@ -109,15 +109,17 @@ nwg-displays. These are user-adjustable Sway files, and managed updates
 preserve any modified values without rewriting Hyprland monitor settings.
 
 On first installation launched from a live Hyprland session, Awtarchy
-imports the active layout (resolution, refresh rate, scale, position,
-supported transforms and VRR). When hyprmoncfg reports an active saved
-profile with the same enabled monitor set, the importer can also carry
-over disabled outputs and explicit manual workspace-to-output rules.
+imports the active connected-monitor layout (resolution, refresh rate, scale,
+position, supported transforms and VRR). An unambiguous active Hyprmoncfg
+profile with the same enabled monitor set may contribute compatible VRR and
+transform settings for those same outputs. It **never** imports Hyprmoncfg
+workspace-to-output assignments or disabled/disconnected-output policy:
+Sway owns its own workspace routing and display disable rules.
 It refuses nonmatching profiles or custom existing Sway output/workspace
-rules; no saved Hyprmoncfg JSON files are edited. Other named saved
-profiles are not automatically duplicated or synchronized, and
-Hyprland-only HDR/color/mirroring and automatic profile-switching features
-must not be represented as supported Sway equivalents.
+rules; no saved Hyprmoncfg JSON files are edited. Historical Sway workspaces
+and outputs remain untouched through managed updates. Other named saved
+profiles are not duplicated or synchronized, and Hyprland-only HDR/color,
+mirroring and automatic profile-switching do not become Sway policy.
 
 The first trial update after this change may be launched from a checkout
 that still contains the old compositor manager. In that case, refresh the
