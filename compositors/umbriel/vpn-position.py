@@ -106,18 +106,27 @@ def require_session(output: str, placement: str) -> None:
         raise ValueError("invalid flyout placement")
 
 
-def place_title(output: str, title: str, anchor: str, x: int, y: int) -> None:
-    # The XDG toplevel can appear just after Quickshell's visibleChanged.
-    # Never fall back to the focused window or a different output/title.
+def place_title(output: str, title: str | tuple[str, ...],
+                anchor: str, x: int, y: int) -> None:
+    # A mapped flyout changes Pending -> Protected/Public without remapping.
+    # During a live resize, match only these explicit identities, never the
+    # active/focused window, and reject ambiguity across all title states.
+    candidates = (title,) if isinstance(title, str) else title
+    if not candidates or any(not isinstance(value, str) for value in candidates):
+        raise ValueError("invalid protected flyout identity")
     for _ in range(15):
         reply = subprocess.run(
             ["umbriel", "windows", "--json"], capture_output=True,
             text=True, check=True, timeout=2)
-        window_id = find_window(json.loads(reply.stdout), output, title)
-        if window_id is not None:
+        rows = json.loads(reply.stdout)
+        matches = [match for candidate in candidates
+                   if (match := find_window(rows, output, candidate)) is not None]
+        if len(matches) > 1:
+            raise ValueError("ambiguous flyout states on target output")
+        if matches:
             subprocess.run(
                 ["umbriel", "msg", "window-move-to", anchor, str(x), str(y),
-                 "--window", window_id],
+                 "--window", matches[0]],
                 capture_output=True, text=True, check=True, timeout=2)
             return
         time.sleep(0.08)
@@ -139,8 +148,9 @@ def place_flyout(output: str, placement: str, role: str,
     if not (1 <= output_extent <= 100000):
         raise ValueError("invalid output extent")
     anchor, x, y = anchors_for(role, placement, edge_anchor, output_extent)
-    title = "Awtarchy Flyout " + role + " " + placement + " Pending"
-    place_title(output, title, anchor, x, y)
+    title_prefix = "Awtarchy Flyout " + role + " " + placement + " "
+    titles = tuple(title_prefix + state for state in ("Pending", "Protected", "Public"))
+    place_title(output, titles, anchor, x, y)
 
 
 if __name__ == "__main__":
