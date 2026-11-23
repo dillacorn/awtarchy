@@ -345,9 +345,9 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-native-stock-") as directory:
         generic_home = generic / "home"
         stale = generic_home / session
         stale.parent.mkdir(parents=True, exist_ok=True)
-        stale.write_bytes(b"stale generic session\\n")
+        stale.write_bytes(b"stale generic session\n")
         stale.chmod(0o755)
-        (generic / "manifest.paths").write_text(cfg + "\\n" + session + "\\n")
+        (generic / "manifest.paths").write_text(cfg + "\n" + session + "\n")
         cache = native_state / (comp + "-menu-stock")
         saved = cache / (hashes[session] + ".stock")
         assert saved.read_bytes() == stock
