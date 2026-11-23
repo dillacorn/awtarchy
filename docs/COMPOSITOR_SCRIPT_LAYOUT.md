@@ -13,7 +13,7 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared default terminal launcher | `~/.config/awtarchy/scripts/default_terminal.sh` |
 | Shared audio volume and output limit | `~/.config/awtarchy/scripts/quickshell_volume.sh` |
 | Shared Awtwall wallpaper bridge | `~/.config/awtarchy/scripts/awtwall.sh` |
-| Shared WireGuard integration | `~/.config/awtarchy/scripts/quickshell_wireguard.sh` |
+| Shared Sway/Umbriel WireGuard backend (Hyprland keeps its native entrypoint) | `~/.config/awtarchy/scripts/quickshell_wireguard.sh` |
 | Shared live Foot terminal recoloring | `~/.config/awtarchy/scripts/foot_theme_live.py` |
 | Compositor-aware theme restoration | `~/.config/awtarchy/scripts/quickshell_theme_restore.sh` |
 | Shared Quickshell application state implementation | `~/.config/awtarchy/scripts/quickshell_application_state.sh` |
