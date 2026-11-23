@@ -191,8 +191,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-display-import-") as d:
     # connected modes refuse the entire source, including its VRR policy.
     original_hypr = hypr.read_text()
     hypr.write_text(
-        'hl.monitor({ output = "DP-1", mode = "1920x1080@144", position = "0x0", scale = 1 })\\n'.replace("\\n", "\n")
-        + 'hl.monitor({ output = "DP-1", mode = "2560x1440@165", position = "0x0", scale = 1 })\\n'.replace("\\n", "\n")
+        'hl.monitor({ output = "DP-1", mode = "1920x1080@144", position = "0x0", scale = 1 })\n'
+        + 'hl.monitor({ output = "DP-1", mode = "2560x1440@165", position = "0x0", scale = 1 })\n'
     )
     assert module.hypr_outputs(home, connected) == {}, "Duplicate connected output was imported"
     hypr.write_text(original_hypr)
