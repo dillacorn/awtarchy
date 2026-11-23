@@ -81,7 +81,7 @@ prepend_keymap = [
   { on = ["<F2>"],    run = 'lua "AwtarchyYaziRename(false)"', desc = "Rename" },
   { on = ["d", "d"], run = 'lua "AwtarchyYaziRemoveMenu()"', desc = "Trash or permanently delete selection" },
   { on = ["<Delete>"], run = 'lua "AwtarchyYaziRemoveMenu()"', desc = "Trash or permanently delete selection" },
-  { on = ["t", "e"], run = 'shell --orphan -- "$HOME/.config/hypr/scripts/default_terminal.sh" -- bash', desc = "Open terminal here" },
+  { on = ["t", "e"], run = 'shell --orphan -- "$HOME/.config/awtarchy/scripts/default_terminal.sh" -- bash', desc = "Open terminal here" },
   { on = ["t", "n"], run = 'lua "AwtarchyYaziOpenHoveredTab()"', desc = "Open hovered folder in new tab" },
   { on = ["t", "t"], run = 'lua "AwtarchyYaziCreateCurrentTab()"', desc = "Create tab in current directory" },
   { on = ["t", "g"], run = 'lua "AwtarchyYaziGoTabGroups()"', desc = "Toggle saved tab groups / previous directory" },
