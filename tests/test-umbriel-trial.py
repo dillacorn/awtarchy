@@ -725,7 +725,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'captureAllowedOverride = 0;' not in reset, surface
         assert "reset-monitor" not in reset and "reset-flyout" not in reset, surface
         assert '"save-view"' in save if surface == "Launcher.qml" else '"save-flyout"' in save, surface
-        assert 'savedView.captureAllowed !== captureAllowed' in save, surface
+        assert 'savedView.captureAllowed !== captureAllowed' not in save, surface
         assert 'savedView.' in discard, surface
         assert 'defaults previewed; use Save to keep them' in reset, surface
         if surface == "Launcher.qml":
