@@ -496,6 +496,7 @@ Singleton {
     function saveDisplaySettings() {
         if (activeMonitorName.length === 0 || !settingsDirty)
             return;
+        privacyRemapPending = privacyRemapPending || savedView.captureAllowed !== captureAllowed;
         queueStateCommand([
             "save-flyout", "network", activeMonitorName,
             String(livePanelWidth), String(livePanelHeight),
@@ -511,21 +512,11 @@ Singleton {
     function resetDisplaySettings() {
         if (activeMonitorName.length === 0)
             return;
-        const wasCaptureAllowed = captureAllowed;
         textScaleOverride = 100;
         iconScaleOverride = 100;
         captureAllowedOverride = 0;
         applyWindowSize(BarState.defaultNetworkWidth, BarState.defaultNetworkHeight);
-        savedView = ({
-            width: panelWidthOverride,
-            height: panelHeightOverride,
-            textScale: 100,
-            iconScale: 100,
-            captureAllowed: false
-        });
-        privacyRemapPending = wasCaptureAllowed;
-        queueStateCommand(["reset-flyout", "network", activeMonitorName]);
-        settingsMessage = "Network defaults restored for " + activeMonitorName;
+        settingsMessage = "Network defaults previewed; use Save to keep them";
     }
 
     function copyDisplaySettings(targets) {
