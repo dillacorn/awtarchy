@@ -44,20 +44,33 @@ assert gate.classify([issue(229, pr=True), issue(295), issue(355),
     [355, 386], [229, 374])
 assert gate.classify([]) == ([], [])
 
-# The maintainer explicitly deferred this exact v4.4.0 backlog to v4.4.1.
-# No extra issues, open PRs, or subsequent stable versions get an exception.
+# Historical maintainer-approved v4.4.0 exception, and a *proposed*
+# v4.4.1 exception that requires new exact-version approval before merge.
+# Default/no-version and any later release still fail closed.
 deferred = frozenset({347, 348, 349, 352, 354, 355,
                       383, 384, 386, 389, 396, 397})
-assert gate.VERSION_DEFERRED_ISSUES == {"v4.4.0": deferred}
+proposed_v441 = frozenset({383, 386, 397})
+assert gate.VERSION_DEFERRED_ISSUES == {
+    "v4.4.0": deferred, "v4.4.1": proposed_v441}
 assert gate.classify([issue(n) for n in sorted(deferred)],
                      version="v4.4.0") == ([], [])
 assert gate.classify([issue(n) for n in sorted(deferred)],
-                     version="v4.4.1") == (sorted(deferred), [])
+                     version="v4.4.1") == (sorted(deferred - proposed_v441), [])
+assert gate.classify([issue(n) for n in sorted(proposed_v441)],
+                     version="v4.4.1") == ([], [])
+assert gate.classify([issue(n) for n in sorted(deferred)],
+                     version="v4.4.2") == (sorted(deferred), [])
 assert gate.classify([issue(n) for n in sorted(deferred)]) == (sorted(deferred), [])
 assert gate.classify([issue(397), issue(398), issue(392, pr=True),
                       issue(229), issue(295)], version="v4.4.0") == ([398], [392])
 assert gate.classify([issue(397, pr=True)], version="v4.4.0") == ([], [397])
 assert gate.classify([issue(397), issue(400, pr=True)], version="v4.4.0") == ([], [400])
+assert gate.classify([issue(383), issue(386), issue(397),
+                      issue(398), issue(417, pr=True)],
+                     version="v4.4.1") == ([398], [417])
+assert gate.classify([issue(383), issue(386), issue(397),
+                      issue(398), issue(417, pr=True)]) == (
+    [383, 386, 397, 398], [417])
 
 calls = []
 pages = [
