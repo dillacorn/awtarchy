@@ -699,6 +699,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'onImplicitWidthChanged: {' in qml, surface
         assert 'onImplicitHeightChanged: {' in qml, surface
         assert 'captureRestoringGeometry = true;' in qml, surface
+        assert 'Qt.callLater(() => ' in qml and '.settleCapturedGeometry());' in qml, surface
         assert 'if (!captureMappedOnce) captureRevealDelay.restart();' in qml, surface
         assert 'if (!captureMappedOnce) capturePositionReady = false;' in qml, surface
         assert 'capturePositionReady = false;\n            capturePlacementDelay.restart()' not in qml, surface
