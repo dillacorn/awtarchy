@@ -181,8 +181,8 @@ including fullscreen games. This is not identical to Hyprland's custom
 For read-only diagnostics in the Sway session:
 
 ```bash
-python3 "$HOME/.config/sway/awtarchy-trial/idle-manager.py" status
-bash "$HOME/.config/sway/awtarchy-trial/idle-action.sh" check
+python3 "$HOME/.config/sway/awtarchy/scripts/idle-manager.py" status
+bash "$HOME/.config/sway/awtarchy/scripts/idle-action.sh" check
 systemd-inhibit --list --no-pager
 ```
 
