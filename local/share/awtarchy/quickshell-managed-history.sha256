@@ -1753,3 +1753,6 @@ e2e7911870920d04af54ee65ded1cf998979cb78443b9df87bfa00b44ad65292	.config/quicksh
 e634b05670ae06a8166673cad046fa88e17f7efc9c5b88a3c25e3022eadcb239	.config/quickshell/awtarchy/QuickSettings.qml
 60628d76cb1c5da4fa41d28490203c1a9ba94bf470e9d8e3362b3b2382baec5a	.config/quickshell/awtarchy/BluetoothMenu.qml
 1772d109f2b7ff91456e065ac83862face1fec5f9a3200cf2c694e570a97200d	.config/quickshell/awtarchy/BatteryMenu.qml
+
+# 2026-11-22 Quick Settings full-size Reset draft restored through compact cog.
+10186e1ce666d3e57bfb80858d2f8dc14c082ba9ec8f925dee31d893abc7d41e	.config/quickshell/awtarchy/QuickSettings.qml
