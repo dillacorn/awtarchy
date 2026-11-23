@@ -48,6 +48,9 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     shared_sound = home / ".config/awtarchy/scripts/screenshot_sound.sh"
     assert shared_sound in desired
     assert desired[shared_sound] == (ROOT / "config/awtarchy/scripts/screenshot_sound.sh").read_bytes()
+    terminal_helper = home / ".config/awtarchy/scripts/default_terminal.sh"
+    assert terminal_helper in desired
+    assert desired[terminal_helper] == (ROOT / "config/awtarchy/scripts/default_terminal.sh").read_bytes()
     shared_path = home / ".config/awtarchy/scripts/default_applications.py"
     assert shared_path in desired
     assert desired[shared_path] == (
