@@ -17,8 +17,8 @@
 # ───────────────────────────────────────────────────────────────────────────────
 
 # Native Umbriel entrypoint: ~/.config/umbriel/config.toml
-# Monitor settings belong in a later include (currently awtarchy/migrated.toml).
-# Issue #347 moves generated display state to a display-only include.
+# Monitor settings are isolated in awtarchy/config/display.toml, loaded
+# after native shortcuts. User-owned wdisplays overrides load even later.
 # Edits to Umbriel outputs should not affect Hyprland or Sway.
 
 # ───────────────────────────────────────────────────────────────────────────────
