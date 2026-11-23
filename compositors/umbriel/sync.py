@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from menu_stock import snapshot_menu_stock
 
 
 
@@ -574,6 +576,7 @@ def reconcile(repo: Path, home: Path, mode: str):
         state.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(state, (json.dumps({"version": 1, "hashes": updated},
                      indent=2, sort_keys=True) + "\n").encode(), bool(state.exists()))
+        snapshot_menu_stock(home, "umbriel", updated)
     print("Umbriel files: new=%s updated=%s preserved=%s"
           % (new_files, changes, preserved))
     print("Other compositor configurations and installed packages are untouched.")

@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from menu_stock import snapshot_menu_stock
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -562,6 +564,7 @@ def main():
         if manifest.exists():
             raise ValueError("Existing Sway baseline cannot be silently adopted")
         atomic_replace(manifest, json.dumps(baseline, indent=2, sort_keys=True).encode() + b"\n")
+        snapshot_menu_stock(home, "sway", baseline)
         print("PASS: recorded exact initial Sway source baseline")
         return
     if not manifest.is_file():
@@ -819,6 +822,7 @@ def main():
             changed_keys.add(key)
     if args.mode == "apply":
         atomic_replace(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n")
+        snapshot_menu_stock(home, "sway", updated)
     print("Summary: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     print("Personal config and user-modified files were never overwritten.")
     if args.mode == "apply":

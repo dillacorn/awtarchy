@@ -1741,6 +1741,7 @@ menu_managed_file_health() {
   fi
   python3 - "$TARGET_HOME" "$STATE_HOME" "$hyprland_installed" "$sway_installed" "$umbriel_installed" <<'PY'
 from pathlib import Path
+import hashlib
 import json
 import os
 import re
@@ -1784,9 +1785,31 @@ def safe_regular(path, max_size):
     except OSError:
         return None
 
-# Optional compositor baselines record hashes, not verified recovery bytes.
-# Warn only about entries recorded in a safe, owned baseline. Do not recreate
-# a removed compositor, and do not download or synthesize missing files.
+# Native compositor baselines are hashes. Their private stock snapshots
+# are staged only after managed record/apply and do not authorize repair alone.
+def restore_missing_leaf(target, content, mode, rel):
+    if os.path.lexists(target) or not safe_directory(target.parent):
+        return False
+    name = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".awtarchy-health-", dir=target.parent)
+        with os.fdopen(fd, "wb") as output:
+            os.fchmod(output.fileno(), mode)
+            output.write(content)
+            output.flush()
+            os.fsync(output.fileno())
+        os.link(name, target, follow_symlinks=False)
+        print("Awtarchy health: restored missing managed file: " + rel)
+        return True
+    except FileExistsError:
+        return False
+    except OSError as error:
+        print("Awtarchy health: could not recover " + rel + ": " + str(error))
+        return False
+    finally:
+        if name and os.path.lexists(name):
+            os.unlink(name)
+
 def report_missing_optional(label, installed, baseline_file, critical_paths):
     if not installed or safe_regular(baseline_file, 2_000_000) is None:
         return
@@ -1798,20 +1821,49 @@ def report_missing_optional(label, installed, baseline_file, critical_paths):
             return
     except (OSError, UnicodeError, ValueError, KeyError, TypeError):
         return
-    missing = [
-        rel for rel in critical_paths
+    valid = {
+        rel: recorded[rel] for rel in critical_paths
         if isinstance(recorded.get(rel), str)
         and re.fullmatch(r"[0-9a-f]{64}", recorded[rel])
-        and not os.path.lexists(home / rel)
-    ]
+    }
+    # A package and checksum file cannot resurrect an intentionally removed
+    # profile. Require at least one surviving, byte-verified managed leaf.
+    profile_present = False
+    for rel, expected in valid.items():
+        installed_file = home / rel
+        st = safe_regular(installed_file, 2_000_000)
+        if st is not None and st.st_nlink == 1:
+            try:
+                if hashlib.sha256(installed_file.read_bytes()).hexdigest() == expected:
+                    profile_present = True
+                    break
+            except OSError:
+                pass
+    cache = home / ".local/state/awtarchy" / (label.lower() + "-menu-stock")
+    for rel, expected in valid.items():
+        target = home / rel
+        if os.path.lexists(target):
+            continue
+        stock = cache / (expected + ".stock")
+        st = safe_regular(stock, 2_000_000) if profile_present else None
+        if st is None or st.st_nlink != 1 or st.st_mode & 0o077:
+            continue
+        try:
+            content = stock.read_bytes()
+        except OSError:
+            continue
+        if hashlib.sha256(content).hexdigest() != expected:
+            continue
+        restore_missing_leaf(target, content,
+            0o755 if rel.endswith(".sh") else 0o644, rel)
+    missing = [rel for rel in valid if not os.path.lexists(home / rel)]
     if missing:
         print("Awtarchy health: " + label + " has missing tracked session files: "
               + ", ".join(missing))
         print("Awtarchy health: no verified stock bytes available for automatic recovery; "
               "review the normal compositor installation/update workflow. Personal files preserved.")
-    # Session launchers are package-owned and cannot be recreated safely by
-    # a nonprivileged menu health check. Do not require Ly, which may not be
-    # installed at all (a TTY-only desktop is supported).
+    # Native login descriptors belong to pacman. Never repair /usr/share from
+    # the user menu; a TTY-only installation does not require Ly.
     session_entry = {
         "Sway": Path("/usr/share/wayland-sessions/sway.desktop"),
         "Umbriel": Path("/usr/share/wayland-sessions/umbriel.desktop"),
@@ -1925,6 +1977,34 @@ if has_optional_profile:
     # No login MP3 backend is required by a Hyprland-only or untracked WM.
     required.append(".config/awtarchy/scripts/login_sound.sh")
 
+def native_expected_hash(rel):
+    # The generic release snapshot can predate a native display import or
+    # compositor update. Never restore mismatched generic bytes over the
+    # compositor's own saved managed checksum.
+    if (rel.startswith(".config/sway/awtarchy/")
+            or rel.startswith(".config/quickshell/awtarchy-sway/")):
+        label = "sway"
+    elif (rel.startswith(".config/umbriel/awtarchy/")
+            or rel.startswith(".config/quickshell/awtarchy-umbriel/")):
+        label = "umbriel"
+    else:
+        return None
+    location = home / ".local/state/awtarchy" / (label + "-managed-baseline.json")
+    if not os.path.lexists(location):
+        return None  # Prior generic-only installations retain old recovery.
+    if safe_regular(location, 2_000_000) is None:
+        return False
+    try:
+        recorded = json.loads(location.read_text(encoding="utf-8"))
+        if label == "umbriel":
+            recorded = recorded["hashes"]
+        value = recorded.get(rel)
+        if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value):
+            return value
+    except (OSError, UnicodeError, ValueError, KeyError, AttributeError, TypeError):
+        pass
+    return False
+
 for rel in required:
     target = home / rel
     if os.path.lexists(target):
@@ -1937,6 +2017,11 @@ for rel in required:
     source_stat = safe_regular(source, 2_000_000)
     if source_stat is None:
         print("Awtarchy health: cannot verify stock backup: " + rel)
+        continue
+    native_sha = native_expected_hash(rel)
+    if native_sha is False or (native_sha is not None and
+            hashlib.sha256(source.read_bytes()).hexdigest() != native_sha):
+        print("Awtarchy health: shared stock mismatch; preserving native state: " + rel)
         continue
     # Exclusive hard-link publication avoids replacing an existing user file.
     # The temporary is always in the destination directory; no parent or
