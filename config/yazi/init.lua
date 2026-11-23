@@ -1435,7 +1435,7 @@ end
 
 -- The [t e] terminal button launches in the active Yazi directory.
 function AwtarchyYaziTerminalHere()
-    ya.emit("shell", { '"$HOME/.config/hypr/scripts/default_terminal.sh" -- bash', orphan = true })
+    ya.emit("shell", { '"$HOME/.config/awtarchy/scripts/default_terminal.sh" -- bash', orphan = true })
 end
 
 AwtarchyYaziTerminalButton = { _id = "awtarchy-yazi-terminal-button" }
@@ -2176,7 +2176,7 @@ function AwtarchyYaziContextMenu:run(action)
         -- Open Awtarchy's selected terminal in the snapshotted folder.
         ya.emit("shell", {
             run = "cd " .. AwtarchyYaziShellQuote(preview_target) ..
-                ' && "$HOME/.config/hypr/scripts/default_terminal.sh" -- bash',
+                ' && "$HOME/.config/awtarchy/scripts/default_terminal.sh" -- bash',
             orphan = true,
         })
     elseif action == "preview_copy_file" and preview_target then
