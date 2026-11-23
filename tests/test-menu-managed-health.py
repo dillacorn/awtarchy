@@ -407,4 +407,128 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-native-stock-") as directory:
         for rel in (cfg, shell):
             (home / rel).unlink()
 
+
+# A successful native compositor install records the package's user-owned
+# login include and TTY command too. Simulate interrupted launches that lost
+# either file after the managed checksum and stock snapshot were committed.
+# A package alone must never make the menu reconstruct a removed profile.
+with tempfile.TemporaryDirectory(prefix="awtarchy-native-entry-health-") as directory:
+    home = Path(directory) / "home"
+    state = home / ".local/state"
+    records = state / "awtarchy"
+    records.mkdir(parents=True)
+    for comp in ("sway", "umbriel"):
+        if comp == "sway":
+            native = ".config/sway/config"
+            tty = ".local/bin/sway"
+            cfg = ".config/sway/awtarchy/config/config"
+            session = ".config/sway/awtarchy/scripts/session.sh"
+            shell = ".config/quickshell/awtarchy-sway/shell.qml"
+        else:
+            native = ".config/umbriel/config.toml"
+            tty = ".local/bin/umbriel"
+            cfg = ".config/umbriel/awtarchy/config/config.toml"
+            session = ".config/umbriel/awtarchy/scripts/session.sh"
+            shell = ".config/quickshell/awtarchy-umbriel/shell.qml"
+        paths = (native, tty, cfg, session, shell)
+        original = {
+            rel: ("# verified Awtarchy stock " + rel + "\n").encode()
+            for rel in paths
+        }
+        for rel, content in original.items():
+            file = home / rel
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(content)
+            file.chmod(0o755 if rel.endswith(".sh") or rel == tty else 0o644)
+        hashes = {
+            rel: hashlib.sha256(content).hexdigest()
+            for rel, content in original.items()
+        }
+        manifest = records / (comp + "-managed-baseline.json")
+        manifest.write_text(json.dumps(
+            hashes if comp == "sway" else {"version": 1, "hashes": hashes}))
+        stock_module.snapshot_menu_stock(home, comp, hashes)
+        for rel in (native, tty):
+            snapshot = records / (comp + "-menu-stock") / (hashes[rel] + ".stock")
+            assert snapshot.read_bytes() == original[rel], rel
+            assert stat.S_IMODE(snapshot.stat().st_mode) == 0o600
+
+        def native_check(package=True):
+            flags = [0, int(package and comp == "sway"),
+                     int(package and comp == "umbriel")]
+            return subprocess.run(
+                [sys.executable, "-", str(home), str(state), *map(str, flags)],
+                input=health, text=True, capture_output=True, timeout=8,
+            )
+
+        for rel in (native, tty):
+            (home / rel).unlink()
+        assert native_check(False).returncode == 0
+        assert all(not (home / rel).exists() for rel in (native, tty))
+        repaired = native_check()
+        assert repaired.returncode == 0, repaired.stderr
+        assert all((home / rel).read_bytes() == original[rel]
+                   for rel in (native, tty)), repaired.stdout
+        assert stat.S_IMODE((home / tty).stat().st_mode) == 0o755
+        assert stat.S_IMODE((home / native).stat().st_mode) == 0o644
+        mtimes = {rel: (home / rel).stat().st_mtime_ns for rel in paths}
+        healthy = native_check()
+        assert healthy.returncode == 0, healthy.stderr
+        assert all((home / rel).stat().st_mtime_ns == mtimes[rel]
+                   for rel in paths), "Healthy native launch changed managed files"
+        assert "restored missing" not in healthy.stdout
+
+        # Preserved edits and broken/linked files are not touched.
+        (home / native).write_bytes(b"personal session entry\n")
+        target = home / tty
+        target.unlink()
+        external = home / (comp + "-custom-launcher")
+        external.write_bytes(b"personal executable\n")
+        target.symlink_to(external)
+        assert native_check().returncode == 0
+        assert (home / native).read_bytes() == b"personal session entry\n"
+        assert target.is_symlink() and external.read_bytes() == b"personal executable\n"
+        target.unlink()
+
+        # A detached leftover shell is insufficient proof of an active native
+        # profile. Do not resurrect both its config and launcher from cache.
+        for rel in (native, cfg, session):
+            (home / rel).unlink()
+        detached = native_check()
+        assert detached.returncode == 0, detached.stderr
+        assert all(not (home / rel).exists()
+                   for rel in (native, cfg, session, tty))
+        assert "has missing tracked session files" in detached.stdout
+        # All remaining verified snapshots are insufficient until a native
+        # config or session launcher survives as unchanged Awtarchy stock.
+        (home / cfg).write_bytes(original[cfg])
+        restored = native_check()
+        assert restored.returncode == 0, restored.stderr
+        assert (home / native).read_bytes() == original[native]
+        assert (home / tty).read_bytes() == original[tty]
+        assert (home / session).read_bytes() == original[session]
+
+        # Corrupt records fail closed with a specific recovery explanation.
+        (home / native).unlink()
+        manifest.write_text("{corrupt")
+        invalid = native_check()
+        assert invalid.returncode == 0, invalid.stderr
+        assert "unreadable managed baseline" in invalid.stdout
+        assert not (home / native).exists()
+        manifest.unlink()
+        manifest.symlink_to(external)
+        invalid = native_check()
+        assert invalid.returncode == 0, invalid.stderr
+        assert "unsafe managed baseline" in invalid.stdout
+        assert not (home / native).exists()
+        manifest.unlink()
+        for rel in (cfg, session, shell, tty):
+            (home / rel).unlink()
+
+# Installed Hyprland forks must be recognized in the interactive selector
+# rather than wrongly offered as an absent compositor. Do not advertise an
+# unsupported removal operation for a differently named package.
+assert 'elif pacman -Qq hyprland-git >/dev/null 2>&1; then' in source
+assert 'hyprland_state="Installed (hyprland-git)"' in source
+
 print("PASS: menu health only restores verified missing stock files, never custom state")
