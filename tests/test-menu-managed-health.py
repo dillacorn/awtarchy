@@ -339,6 +339,15 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-native-stock-") as directory:
         baseline_file.write_text(json.dumps(
             hashes if comp == "sway" else {"version": 1, "hashes": hashes}))
         stock_module.snapshot_menu_stock(home, comp, hashes)
+        # The generic updater backup can be older than a compositor's native
+        # imported layout / managed baseline. It must never win that conflict.
+        generic = native_state / "baseline"
+        generic_home = generic / "home"
+        stale = generic_home / session
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_bytes(b"stale generic session\\n")
+        stale.chmod(0o755)
+        (generic / "manifest.paths").write_text(cfg + "\\n" + session + "\\n")
         cache = native_state / (comp + "-menu-stock")
         saved = cache / (hashes[session] + ".stock")
         assert saved.read_bytes() == stock
@@ -357,6 +366,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-native-stock-") as directory:
         assert result.returncode == 0, result.stderr
         assert (home / session).read_bytes() == stock
         assert stat.S_IMODE((home / session).stat().st_mode) == 0o755
+        assert "shared stock mismatch; preserving native state: " + session in result.stdout
         assert "restored missing managed file: " + session in result.stdout
         original_mtime = (home / session).stat().st_mtime_ns
         assert check(True).returncode == 0
