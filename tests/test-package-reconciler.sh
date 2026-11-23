@@ -593,34 +593,10 @@ fi
 reset_recovery_case extra mirror-slow
 AWTARCHY_ASSUME_PACMAN_REPAIR=yes run_recovery_pacman -Syu --needed --noconfirm quickshell \
   || fail "stalled mirror was not recovered and retried"
-grep -Fq 
-grep -Fq -- '--print' "$recovery_log" \
-  || fail "404 recovery failed to reconstruct the original target set"
-grep -Fq -- '-Syyu' "$recovery_log" \
-  || fail "explicit target recovery did not synchronize and upgrade"
-
-reset_recovery_case extra mirror-404
-AWTARCHY_ASSUME_PACMAN_REPAIR=yes run_mirror_preflight \
-  || fail "confirmed startup mirror preflight recovery failed"
-grep -Fq -- '-Syyu' "$recovery_log" \
-  || fail "startup mirror preflight did not perform approved system upgrade"
-
-printf 'PASS: package reconciler, sync DB and opt-in HTTP 404 mirror recovery\n'reflector\t--protocol https --age 12 --latest 20 --sort rate --save /etc/pacman.d/mirrorlist' "$recovery_log" \
+grep -Fq $'reflector\t--protocol https --age 12 --latest 20 --sort rate --save /etc/pacman.d/mirrorlist' "$recovery_log" \
   || fail "verified stalled mirror did not refresh Arch mirrors"
 grep -Fq -- '-Syyu' "$recovery_log" || fail "stalled mirror repair did not synchronize and upgrade"
-[[ $(grep -F 
-grep -Fq -- '--print' "$recovery_log" \
-  || fail "404 recovery failed to reconstruct the original target set"
-grep -Fq -- '-Syyu' "$recovery_log" \
-  || fail "explicit target recovery did not synchronize and upgrade"
-
-reset_recovery_case extra mirror-404
-AWTARCHY_ASSUME_PACMAN_REPAIR=yes run_mirror_preflight \
-  || fail "confirmed startup mirror preflight recovery failed"
-grep -Fq -- '-Syyu' "$recovery_log" \
-  || fail "startup mirror preflight did not perform approved system upgrade"
-
-printf 'PASS: package reconciler, sync DB and opt-in HTTP 404 mirror recovery\n'pacman\t-Syu' "$recovery_log" | grep -Fvc -- '--print' || true) -eq 2 ]] \
+[[ $(grep -F $'pacman\t-Syu' "$recovery_log" | grep -Fvc -- '--print' || true) -eq 2 ]] \
   || fail "stalled pacman command was not retried exactly once"
 
 # A recognizable timeout with no matching pending package cannot authorize
