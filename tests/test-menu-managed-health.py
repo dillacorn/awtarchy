@@ -32,6 +32,8 @@ assert 'sudo' not in health and 'subprocess' not in health
 assert 'os.link(name, target, follow_symlinks=False)' in health
 assert '".config/awtarchy/scripts/awtwall.sh"' in health
 assert '".config/awtarchy/scripts/login_sound.sh"' in health
+assert '".config/awtarchy/scripts/default_terminal.sh"' in health
+assert '".config/awtarchy/scripts/quickshell_wireguard.sh"' in health
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     home = Path(d) / "home"
@@ -70,6 +72,19 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     (baseline / "manifest.paths").write_text(
         rel + "\n" + awtwall_rel + "\n" + login_rel + "\n")
     login_target = live / "login_sound.sh"
+    # Shared helper entrypoints are recoverable on single- or multi-compositor
+    # installs, but only if the installed release previously tracked them.
+    helper_stock = {
+        "default_terminal.sh": b"#!/usr/bin/env bash\nprintf 'stock terminal\n'\n",
+        "quickshell_wireguard.sh": b"#!/usr/bin/env bash\nprintf 'stock VPN\n'\n",
+    }
+    for helper_name, stock_body in helper_stock.items():
+        stock_helper = stock / helper_name
+        stock_helper.write_bytes(stock_body)
+        stock_helper.chmod(0o755)
+    (baseline / "manifest.paths").write_text(
+        "\n".join([rel, awtwall_rel, login_rel] +
+                  [".config/awtarchy/scripts/" + name for name in helper_stock]) + "\n")
 
     def run(candidate_home=home, candidate_state=state, hyprland=0, sway=0, umbriel=0, code=health):
         return subprocess.run(
@@ -82,14 +97,23 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert result.returncode == 0, result.stderr
     assert target.read_bytes() == original
     assert awtwall_target.read_bytes() == awtwall_original
+    for helper_name, stock_body in helper_stock.items():
+        helper = live / helper_name
+        assert helper.read_bytes() == stock_body, helper_name
+        assert stat.S_IMODE(helper.stat().st_mode) == 0o755
     assert not login_target.exists(), "Hyprland-only startup must not require a Sway/Umbriel login backend"
     assert stat.S_IMODE(awtwall_target.stat().st_mode) == 0o755
     assert stat.S_IMODE(target.stat().st_mode) == 0o755
     assert "restored missing managed file" in result.stdout
     assert not list(live.glob(".awtarchy-health-*"))
     mtime = target.stat().st_mtime_ns
+    helper_mtimes = {
+        name: (live / name).stat().st_mtime_ns for name in helper_stock
+    }
     assert run().returncode == 0
     assert target.stat().st_mtime_ns == mtime, "healthy menu must never write"
+    for name, original_time in helper_mtimes.items():
+        assert (live / name).stat().st_mtime_ns == original_time, name
 
     # Modified live files, including a symlink, are never replaced.
     custom = b"#!/usr/bin/env bash\nprintf 'custom\\n'\n"
@@ -104,12 +128,49 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert target.is_symlink() and external.read_bytes() == custom
     target.unlink()
 
+    # Personalized or linked shared helpers must never be overwritten.
+    target.write_bytes(custom)
+    for helper_name, stock_body in helper_stock.items():
+        helper = live / helper_name
+        helper.write_bytes(custom)
+        assert run().returncode == 0
+        assert helper.read_bytes() == custom, helper_name
+        helper.unlink()
+        helper.symlink_to(external)
+        assert run().returncode == 0
+        assert helper.is_symlink() and external.read_bytes() == custom
+        helper.unlink()
+        assert run().returncode == 0
+        assert helper.read_bytes() == stock_body, helper_name
+
+    # A linked stock source cannot be used to recreate a missing helper,
+    # even when the release manifest still authorizes that installed path.
+    vpn_stock = stock / "quickshell_wireguard.sh"
+    vpn_live = live / "quickshell_wireguard.sh"
+    vpn_live.unlink()
+    vpn_stock.unlink()
+    vpn_stock.symlink_to(external)
+    untrusted = run()
+    assert untrusted.returncode == 0, untrusted.stderr
+    assert not vpn_live.exists()
+    assert ("cannot verify stock backup: .config/awtarchy/scripts/"
+            "quickshell_wireguard.sh") in untrusted.stdout
+    vpn_stock.unlink()
+    vpn_stock.write_bytes(helper_stock["quickshell_wireguard.sh"])
+    vpn_stock.chmod(0o755)
+    assert run().returncode == 0
+    assert vpn_live.read_bytes() == helper_stock["quickshell_wireguard.sh"]
+    target.unlink()
+
     # If a stock file was not recorded in the installed release manifest,
     # an otherwise plausible baseline file may not be copied into live config.
+    # Missing newly supported helpers must not be adopted from untracked stock.
+    terminal_live = live / "default_terminal.sh"
+    terminal_live.unlink()
     (baseline / "manifest.paths").write_text("")
     result = run()
     assert result.returncode == 0
-    assert not target.exists()
+    assert not target.exists() and not terminal_live.exists()
     assert "missing unverified file" in result.stdout
     (baseline / "manifest.paths").write_text(rel + "\n")
 
