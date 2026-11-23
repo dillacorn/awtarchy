@@ -7,6 +7,8 @@ on:
       - "tests/laptop-runtime-audit.py"
       - "tests/test-laptop-runtime-audit.py"
       - "tests/test-compositor-organized-paths.py"
+      - "tests/test-shared-helper-inventory.py"
+      - "docs/COMPOSITOR_SCRIPT_LAYOUT.md"
       - "compositors/COMPOSITOR_PARITY.md"
       - ".github/workflows/validate-laptop-runtime-audit.yml"
   pull_request:
@@ -14,6 +16,8 @@ on:
       - "tests/laptop-runtime-audit.py"
       - "tests/test-laptop-runtime-audit.py"
       - "tests/test-compositor-organized-paths.py"
+      - "tests/test-shared-helper-inventory.py"
+      - "docs/COMPOSITOR_SCRIPT_LAYOUT.md"
       - "compositors/COMPOSITOR_PARITY.md"
       - ".github/workflows/validate-laptop-runtime-audit.yml"
   workflow_dispatch:
@@ -35,3 +39,5 @@ jobs:
         run: python3 tests/test-laptop-runtime-audit.py
       - name: Validate installed compositor path and parity documentation contract
         run: python3 tests/test-compositor-organized-paths.py
+      - name: Verify shared helper inventory across all three compositors
+        run: python3 tests/test-shared-helper-inventory.py
