@@ -2,6 +2,7 @@
 """Offline regression for conservative bare-menu recovery of missing stock files."""
 from pathlib import Path
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -296,5 +297,100 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
     assert not (home / umbriel_session).exists()
     assert not (home / sway_audio).exists()
     assert not (home / umbriel_audio).exists()
+
+
+# Native compositor baselines normally contain hashes but no stock file bytes.
+# After an initial successful install/update, snapshots fill that recovery gap.
+spec = importlib.util.spec_from_file_location(
+    "awtarchy_menu_stock", ROOT / "compositors/menu_stock.py")
+stock_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stock_module)
+sway_sync = (ROOT / "compositors/sway/sync.py").read_text()
+umbriel_sync = (ROOT / "compositors/umbriel/sync.py").read_text()
+assert sway_sync.count('snapshot_menu_stock(home, "sway",') == 2
+assert umbriel_sync.count('snapshot_menu_stock(home, "umbriel",') == 1
+
+with tempfile.TemporaryDirectory(prefix="awtarchy-native-stock-") as directory:
+    home = Path(directory) / "home"
+    state = home / ".local/state"
+    native_state = state / "awtarchy"
+    native_state.mkdir(parents=True)
+    for label, comp, stem in (
+            ("Sway", "sway", ".config/sway/awtarchy"),
+            ("Umbriel", "umbriel", ".config/umbriel/awtarchy")):
+        if comp == "sway":
+            cfg = stem + "/config/config"
+            shell = ".config/quickshell/awtarchy-sway/shell.qml"
+        else:
+            cfg = stem + "/config/config.toml"
+            shell = ".config/quickshell/awtarchy-umbriel/shell.qml"
+        session = stem + "/scripts/session.sh"
+        stock = b"#!/bin/sh\nprintf 'trusted stock\\n'\n"
+        for rel, content in ((cfg, b"# Awtarchy native config\n"),
+                             (session, stock), (shell, b"// Awtarchy shell\n")):
+            target = home / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        hashes = {
+            rel: hashlib.sha256((home / rel).read_bytes()).hexdigest()
+            for rel in (cfg, session, shell)
+        }
+        baseline_file = native_state / (comp + "-managed-baseline.json")
+        baseline_file.write_text(json.dumps(
+            hashes if comp == "sway" else {"version": 1, "hashes": hashes}))
+        stock_module.snapshot_menu_stock(home, comp, hashes)
+        cache = native_state / (comp + "-menu-stock")
+        saved = cache / (hashes[session] + ".stock")
+        assert saved.read_bytes() == stock
+        assert stat.S_IMODE(saved.stat().st_mode) == 0o600
+        (home / session).unlink()
+
+        def check(package):
+            flags = [0, int(package and comp == "sway"),
+                     int(package and comp == "umbriel")]
+            return subprocess.run(
+                [sys.executable, "-", str(home), str(state), *map(str, flags)],
+                input=health, text=True, capture_output=True, timeout=8)
+
+        assert check(False).returncode == 0 and not (home / session).exists()
+        result = check(True)
+        assert result.returncode == 0, result.stderr
+        assert (home / session).read_bytes() == stock
+        assert stat.S_IMODE((home / session).stat().st_mode) == 0o755
+        assert "restored missing managed file: " + session in result.stdout
+        original_mtime = (home / session).stat().st_mtime_ns
+        assert check(True).returncode == 0
+        assert (home / session).stat().st_mtime_ns == original_mtime
+
+        # Existing user files are never overwritten, even when different.
+        (home / session).write_bytes(b"personal edit\n")
+        assert check(True).returncode == 0
+        assert (home / session).read_bytes() == b"personal edit\n"
+        (home / session).unlink()
+        saved.write_bytes(b"corrupt cache\n")
+        result = check(True)
+        assert "has missing tracked session files" in result.stdout
+        assert not (home / session).exists()
+        saved.unlink()
+        outside = home / "outside-file"
+        outside.write_bytes(stock)
+        saved.symlink_to(outside)
+        assert check(True).returncode == 0
+        assert not (home / session).exists()
+        saved.unlink()
+
+        # The checksum cache is not authority without surviving stock
+        # from the same installed Awtarchy compositor profile.
+        stock_module.snapshot_menu_stock(home, comp, hashes)
+        assert saved.read_bytes() == stock
+        (home / cfg).write_bytes(b"personal config\n")
+        (home / shell).write_bytes(b"personal shell\n")
+        assert check(True).returncode == 0
+        assert not (home / session).exists()
+
+        # Reset only isolated fixtures before the next compositor.
+        baseline_file.unlink()
+        for rel in (cfg, shell):
+            (home / rel).unlink()
 
 print("PASS: menu health only restores verified missing stock files, never custom state")
