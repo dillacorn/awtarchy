@@ -909,6 +909,11 @@ Singleton {
     }
 
     function toggleSettings() {
+        // Leaving the compact editor returns to the last explicitly saved
+        // normal size. Any size/style preview not saved with the header
+        // button must not leak into the ordinary Quick Settings window.
+        if (settingsOpen && settingsDirty)
+            discardDraft();
         settingsOpen = !settingsOpen;
         layoutEditorOpen = false;
         if (settingsOpen) {
