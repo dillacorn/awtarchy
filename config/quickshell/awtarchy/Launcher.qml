@@ -377,7 +377,8 @@ Singleton {
         textScaleOverride = 100;
         iconScaleOverride = 100;
         centeredPlacementOverride = 0;
-        captureAllowedOverride = 0;
+        if (captureAllowed)
+            toggleCaptureAllowed();
         requestedPlacement = barPlacementForScreen(activeScreen);
         setWindowSize(BarState.defaultLauncherWidth, BarState.defaultLauncherHeight);
         settingsMessage = "Launcher defaults previewed; use Save to keep them";
