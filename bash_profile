@@ -18,7 +18,8 @@ if command -v hypr >/dev/null 2>&1; then
   echo -e "\033[1;34mTo start Hyprland, type: \033[1;31mhypr\033[0m"
 fi
 if [[ -x "$HOME/.local/bin/sway" && -x /usr/bin/sway &&
-      -f "$HOME/.config/sway/awtarchy-trial/config" ]]; then
+      ( -f "$HOME/.config/sway/awtarchy/config/config" ||
+        -f "$HOME/.config/sway/awtarchy-trial/config" ) ]]; then
   echo -e "\033[1;34mTo start Sway, type:     \033[1;31msway\033[0m"
 fi
 
