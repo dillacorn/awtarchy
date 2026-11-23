@@ -13,6 +13,10 @@ import tempfile
 
 CRITICAL = {
     "sway": (
+        # The native package login and TTY entrypoints are independent from
+        # the managed Sway include. Preserve custom versions via the baseline.
+        ".config/sway/config",
+        ".local/bin/sway",
         ".config/sway/awtarchy/config/config",
         ".config/sway/awtarchy/scripts/session.sh",
         ".config/sway/awtarchy/scripts/quickshell.sh",
@@ -20,6 +24,8 @@ CRITICAL = {
         ".config/quickshell/awtarchy-sway/shell.qml",
     ),
     "umbriel": (
+        ".config/umbriel/config.toml",
+        ".local/bin/umbriel",
         ".config/umbriel/awtarchy/config/config.toml",
         ".config/umbriel/awtarchy/scripts/session.sh",
         ".config/umbriel/awtarchy/scripts/quickshell.sh",
