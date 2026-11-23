@@ -16,7 +16,7 @@ If this file conflicts with the current implementation, verify the implementatio
 
 Apply the user's authorization to the requested operation and work. The maintainer now requires one explicit **final** approval before each new merge/release delivery, even when earlier conversation granted broad permission to proceed when checks look good.
 
-**Final approval checkpoint (maintainer decision, 2026-11-22):** Finish scoped fixes and validation on a testing branch, verify the live issue/PR release-readiness gate (only #229 and #295 may remain open), and present unresolved runtime risks. Before merging for publication or enabling any release publisher, ask one brief version-specific question, for example: **"v4.4.0 is ready. Approve merge and release?"** Stop until the maintainer explicitly approves. A previous open-ended instruction to release "if everything looks good" is not final approval for a new candidate. Avoid repeatedly asking while work is incomplete; ask only once the candidate is genuinely ready.
+**Final approval checkpoint (maintainer decision, 2026-11-22):** Finish scoped fixes and validation on a testing branch, verify the live issue/PR release-readiness gate (normally only #229 and #295 may remain open; for **v4.4.0 only**, twelve specific issues are explicitly deferred to v4.4.1 by the maintainer), and present unresolved runtime risks. Before merging for publication or enabling any release publisher, ask one brief version-specific question, for example: **"v4.4.0 is ready. Approve merge and release?"** Stop until the maintainer explicitly approves. A previous open-ended instruction to release "if everything looks good" is not final approval for a new candidate. Avoid repeatedly asking while work is incomplete; ask only once the candidate is genuinely ready.
 
 - **Implementation is not publication.** A request to investigate, fix, revise, implement, or test permits that scoped work and appropriate feature branches/pull requests; it does not by itself authorize merging to the default branch, creating a tag, or publishing a release.
 - **Awtarchy release terminology:** When the maintainer asks for a "minor release" without specifying a version, treat that as a small patch release: increment only the last numeric component by 1 (for example, `v4.3.1` to `v4.3.2`). Do **not** interpret "minor" as a SemVer middle-component bump unless the maintainer explicitly specifies that version.
@@ -27,6 +27,27 @@ Apply the user's authorization to the requested operation and work. The maintain
 - **Testing is not a mandatory user checkpoint.** The user may authorize a merge/release without manual runtime testing. Perform available automated checks when practical, distinguish CI/static checks from actual runtime testing, and disclose any important unverified behavior. Do not block solely for missing user testing when the user explicitly chooses to proceed; disclose substantive test failures rather than silently treating them as success.
 - **Publishing workflows are publication actions.** Do not create or trigger a one-use release bridge, automatic publisher, tag, GitHub Release, or other distribution publication without an active authorization for that particular publication. Drafting notes, choosing a candidate version, and preparing a normal feature PR do not by themselves require release approval.
 - **When no delivery approval exists, stop before delivery.** Leave implementation on the requested branch or a normal review branch/PR and report what is awaiting authorization. Preserve existing repository-specific validation, tagging, security, and release-note requirements when proceeding with an authorized operation.
+
+### Version-specific v4.4.0 deferral (maintainer direction, 2026-11-22)
+
+The maintainer elected to publish v4.4.0 after live validation of the final
+Quick Settings reset fix and to plan remaining **unresolved** issues for v4.4.1.
+This is a *single-release exception*, not a general weakening of the strict
+release gate. Only v4.4.0's publisher may call
+`.github/scripts/check-release-readiness.py --version v4.4.0`, which allows
+the exact issue IDs #347, #348, #349, #352, #354, #355, #383, #384, #386,
+#389, #396 and #397 to remain open as the v4.4.1 backlog. The script must
+still fail for every other open issue and **every** open PR, including drafts.
+Calls without the version flag, and any later release such as v4.4.1, retain
+the original #229/#295-only exceptions.
+
+These deferred issues are **not fixed** by being permitted through the gate.
+Record and disclose their unresolved state in v4.4.0 release notes. Do not
+close/reopen them temporarily to game the gate, and do not present their
+acceptance tests as runtime verified without evidence. Any change to the
+deferral list, publisher, or proposed release target is a new candidate that
+requires renewed final approval under the checkpoint above. Retire the
+version-specific publishing workflow after successful publication.
 
 ## Supplemental LLM working guidance
 
