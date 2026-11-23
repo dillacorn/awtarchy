@@ -2146,7 +2146,7 @@ pacman_mirror_known_repo() {
 # than guessing the repository from a shared mirror's hostname.
 pacman_mirror_repo_from_archive() {
   local filename="${1%.sig}" package_name="" name="" repo="" file="" location=""
-  local output="" verified=""
+  local archive_listing="" verified=""
   [[ $filename != */* ]] || return 1
   # Arch archive: name-version-release-architecture.pkg.tar.extension.
   # Require an explicit numeric version while allowing hyphenated names.
@@ -2154,7 +2154,7 @@ pacman_mirror_repo_from_archive() {
     return 1
   fi
   package_name="${BASH_REMATCH[1]}"
-  output="$("$PACMAN_RECOVERY_PACMAN" -Sp --print-format $'%n\t%r\t%f\t%l' -- "$package_name" 2>/dev/null)" || return 1
+  archive_listing="$("$PACMAN_RECOVERY_PACMAN" -Sp --print-format $'%n\t%r\t%f\t%l' -- "$package_name" 2>/dev/null)" || return 1
   while IFS=$'\t' read -r name repo file location; do
     [[ $name == "$package_name" && $file == "$filename" ]] || continue
     pacman_mirror_known_repo "$repo" || continue
@@ -2162,7 +2162,7 @@ pacman_mirror_repo_from_archive() {
     [[ $verified == http://* || $verified == https://* ]] || continue
     printf '%s\n' "$repo"
     return 0
-  done <<<"$output"
+  done <<<"$archive_listing"
   return 1
 }
 
