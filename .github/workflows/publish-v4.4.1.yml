@@ -157,4 +157,4 @@ jobs:
           }
           # Write publication evidence to the approved PR for the maintainer.
           # This is only after the release, tag, body and URL are verified.
-          gh api "repos/$GITHUB_REPOSITORY/issues/417/comments" -f body="Published and verified [Awtarchy v4.4.1]($published_url) at exact commit `$RELEASE_SHA`. All required main-branch workflows, release notes, exact-version open-issue exception and absence of open PRs were checked before publication. #383, #386 and #397 remain unresolved; no HDR fix is claimed."
+          gh api "repos/$GITHUB_REPOSITORY/issues/417/comments" -f body="Published and verified [Awtarchy v4.4.1]($published_url) at exact commit $RELEASE_SHA. All required main-branch workflows, release notes, exact-version open-issue exception and absence of open PRs were checked before publication. #383, #386 and #397 remain unresolved; no HDR fix is claimed."
