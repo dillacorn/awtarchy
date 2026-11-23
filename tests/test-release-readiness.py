@@ -44,14 +44,17 @@ assert gate.classify([issue(229, pr=True), issue(295), issue(355),
     [355, 386], [229, 374])
 assert gate.classify([]) == ([], [])
 
-# Historical maintainer-approved v4.4.0 exception, and a *proposed*
-# v4.4.1 exception that requires new exact-version approval before merge.
+# Historical approved v4.4.0/v4.4.1 exceptions and a separate *proposed*
+# v4.4.2-only carry-forward set requiring final exact-version approval.
 # Default/no-version and any later release still fail closed.
 deferred = frozenset({347, 348, 349, 352, 354, 355,
                       383, 384, 386, 389, 396, 397})
 proposed_v441 = frozenset({383, 386, 397})
 assert gate.VERSION_DEFERRED_ISSUES == {
-    "v4.4.0": deferred, "v4.4.1": proposed_v441}
+    "v4.4.0": deferred,
+    "v4.4.1": proposed_v441,
+    "v4.4.2": proposed_v441,
+}
 assert gate.classify([issue(n) for n in sorted(deferred)],
                      version="v4.4.0") == ([], [])
 assert gate.classify([issue(n) for n in sorted(deferred)],
@@ -59,7 +62,14 @@ assert gate.classify([issue(n) for n in sorted(deferred)],
 assert gate.classify([issue(n) for n in sorted(proposed_v441)],
                      version="v4.4.1") == ([], [])
 assert gate.classify([issue(n) for n in sorted(deferred)],
-                     version="v4.4.2") == (sorted(deferred), [])
+                     version="v4.4.2") == (sorted(deferred - proposed_v441), [])
+assert gate.classify([issue(n) for n in sorted(proposed_v441)],
+                     version="v4.4.2") == ([], [])
+assert gate.classify([issue(n) for n in sorted(deferred)],
+                     version="v4.4.3") == (sorted(deferred), [])
+assert gate.classify([issue(383), issue(386), issue(397),
+                      issue(400), issue(418, pr=True)],
+                     version="v4.4.2") == ([400], [418])
 assert gate.classify([issue(n) for n in sorted(deferred)]) == (sorted(deferred), [])
 assert gate.classify([issue(397), issue(398), issue(392, pr=True),
                       issue(229), issue(295)], version="v4.4.0") == ([398], [392])
