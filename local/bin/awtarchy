@@ -1823,13 +1823,28 @@ def report_missing_optional(label, installed, baseline_file, critical_paths):
         if os.path.lexists(baseline_file):
             print("Awtarchy health: " + label + " has an unsafe managed baseline; "
                   "automatic repair skipped. Review via awtarchy review/update.")
+        else:
+            # An interrupted first install may have only native fragments
+            # without the final managed hash manifest. Report the gap, but
+            # never create a profile from package presence or stale assets.
+            namespace = {
+                "Sway": (home / ".config/sway/awtarchy",
+                         home / ".config/quickshell/awtarchy-sway"),
+                "Umbriel": (home / ".config/umbriel/awtarchy",
+                            home / ".config/quickshell/awtarchy-umbriel"),
+            }[label]
+            if any(os.path.lexists(path) for path in namespace):
+                print("Awtarchy health: " + label + " has managed-looking files "
+                      "but no trusted baseline; automatic repair skipped. "
+                      "Review the interrupted install before a user-confirmed "
+                      "compositor installation/update.")
         return
     try:
         recorded = json.loads(baseline_file.read_text(encoding="utf-8"))
         if label == "Umbriel":
             recorded = recorded["hashes"]
         if not isinstance(recorded, dict):
-            return
+            raise ValueError("Invalid native managed baseline object")
     except (OSError, UnicodeError, ValueError, KeyError, TypeError):
         print("Awtarchy health: " + label + " has an unreadable managed baseline; "
               "automatic repair skipped. Review via awtarchy review/update.")
