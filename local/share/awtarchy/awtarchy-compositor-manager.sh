@@ -202,7 +202,7 @@ if [[ "$operation" == install-sway ]]; then
     # display state or proceeding with a misleading success message.
     python3 "$repo/compositors/sway/import-hypr-monitors.py" "${import_flags[@]}" --apply
   else
-    printf '%s\\n' 'SKIP: No safe one-time Sway display import; keeping native defaults or saved Sway settings.'
+    printf '%s\n' 'SKIP: No safe one-time Sway display import; keeping native defaults or saved Sway settings.'
   fi
   sudo install -d -m 0755 /usr/local/bin /usr/share/wayland-sessions
   [[ -e /usr/local/bin/awtarchy-sway-session ]] ||
