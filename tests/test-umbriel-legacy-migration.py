@@ -141,4 +141,71 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
         assert (structured / "display.toml").read_bytes() == original_files["display.toml"]
         assert (structured / "capture-rules.toml").read_bytes() == original_files["capture-rules.toml"]
 
+# The earliest trial placed scripts directly in awtarchy-trial/, not in
+# awtarchy-trial/scripts/. An organized-only migration silently drops edits.
+# Recover only baseline-tracked custom scripts and keep flat originals intact.
+with tempfile.TemporaryDirectory(prefix="umbriel-flat-trial-upgrade-") as temp:
+    home = Path(temp) / "home"
+    home.mkdir()
+    with patch.object(sync.os, "geteuid", return_value=1000) if os.geteuid() == 0 else patch.object(sync.os, "geteuid", wraps=os.geteuid):
+        sync.reconcile(ROOT, home, "apply")
+        structured = home / ".config/umbriel/awtarchy"
+        legacy = home / ".config/umbriel/awtarchy-trial"
+        current_state = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
+        legacy_state = home / ".local/state/awtarchy/umbriel-trial-baseline.json"
+        native = home / ".config/umbriel/config.toml"
+        hashes = json.loads(current_state.read_text())["hashes"]
+        structured.rename(legacy)
+        native.write_bytes(native.read_bytes().replace(
+            b"awtarchy/", b"awtarchy-trial/"))
+        recorded = {
+            key.replace(".config/umbriel/awtarchy/",
+                        ".config/umbriel/awtarchy-trial/"): value
+            for key, value in hashes.items()
+        }
+        recorded[str(native.relative_to(home))] = hashlib.sha256(
+            native.read_bytes()).hexdigest()
+        nested = legacy / "scripts/awtwall.sh"
+        flat = legacy / "awtwall.sh"
+        original_script = nested.read_bytes()
+        nested.rename(flat)
+        recorded.pop(str(nested.relative_to(home)))
+        recorded[str(flat.relative_to(home))] = hashlib.sha256(
+            original_script).hexdigest()
+        edited = original_script + b"\n# Personal wallpaper launcher edit\n"
+        flat.write_bytes(edited)
+        legacy_state.write_text(json.dumps({"version": 1, "hashes": recorded}))
+        current_state.unlink()
+
+        # Conflicting flat and organized trial script locations are ambiguous.
+        nested.write_bytes(original_script)
+        try:
+            sync.reconcile(ROOT, home, "preview")
+        except ValueError as error:
+            assert "Ambiguous legacy Umbriel script locations" in str(error)
+        else:
+            raise AssertionError("Ambiguous legacy scripts were silently chosen")
+        nested.unlink()
+
+        sync.reconcile(ROOT, home, "preview")
+        assert not structured.exists() and not current_state.exists()
+        sync.reconcile(ROOT, home, "apply")
+        active = structured / "scripts/awtwall.sh"
+        assert active.read_bytes() == edited
+        assert flat.read_bytes() == edited
+        assert ".config/umbriel/awtarchy/scripts/awtwall.sh" not in (
+            json.loads(current_state.read_text())["hashes"])
+        sync.reconcile(ROOT, home, "apply")
+        assert active.read_bytes() == edited
+
+        # Untracked flat user files remain where they were, rather than
+        # becoming executable session scripts on a new installation.
+        current_state.unlink()
+        active.unlink()
+        recorded.pop(str(flat.relative_to(home)))
+        legacy_state.write_text(json.dumps({"version": 1, "hashes": recorded}))
+        sync.reconcile(ROOT, home, "apply")
+        assert active.read_bytes() != edited
+        assert flat.read_bytes() == edited
+
 print("PASS: Umbriel release migration preserves legacy personal files, native config and TTY permissions")
