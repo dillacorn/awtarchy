@@ -240,8 +240,12 @@ upgrade paths, and test optional-compositor-only installations.
   scoped change explicitly migrates that installer-managed tree.
 - Repository layout changes must not rewrite personal compositor state in
   `~/.config/hypr/`, `~/.config/sway/`, or `~/.config/umbriel/`.
-- Existing installed `awtarchy-trial` state directories remain supported
-  until an explicit preservation-first migration is implemented and verified.
+- Native Sway and Umbriel installed profiles now use dedicated `awtarchy/config/`,
+  `awtarchy/scripts/`, and `awtarchy/assets/` directories. Installed native
+  entrypoints include their own compositor's organized configuration.
+- Earlier `awtarchy-trial` directories stay in place during checksum-aware,
+  preservation-first migrations. Never overwrite or delete personalized legacy
+  state, and keep historical compatibility detection separate from active paths.
 - Native Umbriel TOML fragments now reside in
   `~/.config/umbriel/awtarchy/config/`. Native session adapters are under
   `~/.config/umbriel/awtarchy/scripts/`; old flat scripts stay
