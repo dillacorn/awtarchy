@@ -36,9 +36,9 @@ Singleton {
     readonly property string audioOutputName: buildAudioOutputName()
 
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")
-    readonly property string cpuTempScript: configHome + "/hypr/scripts/cpu_temp.sh"
-    readonly property string systemTempScript: configHome + "/hypr/scripts/system_temperatures.sh"
-    readonly property string memoryTopologyScript: configHome + "/hypr/scripts/memory_topology.sh"
+    readonly property string cpuTempScript: configHome + "/awtarchy/scripts/cpu_temp.sh"
+    readonly property string systemTempScript: configHome + "/awtarchy/scripts/system_temperatures.sh"
+    readonly property string memoryTopologyScript: configHome + "/awtarchy/scripts/memory_topology.sh"
     readonly property string idleScript: configHome + "/awtarchy/scripts/idle_inhibitor_global.sh"
 
     PwObjectTracker {
