@@ -15,11 +15,9 @@ ColumnLayout {
     property var values: ({ enabled: true, login: true, direct: true, satty: true, print: true })
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")
-    readonly property bool isSway: String(Quickshell.env("XDG_CURRENT_DESKTOP") || "")
-        .toLowerCase() === "sway"
+    // One preference owner and executable for all three compositor sessions.
     readonly property string helper: configHome
-        + (isSway ? "/sway/awtarchy-trial/screenshot_sound.sh"
-                  : "/hypr/scripts/screenshot_sound.sh")
+        + "/awtarchy/scripts/screenshot_sound.sh"
 
     Layout.fillWidth: true
     spacing: 3
