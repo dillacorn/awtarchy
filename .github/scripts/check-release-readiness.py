@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Fail closed when Awtarchy has unfinished GitHub issues or pull requests.
 
-All open issues block releases except #229 and #295. For the maintainer-
-authorized v4.4.0 deferral only, explicitly enumerated v4.4.1 backlog issues
-are also allowed by --version v4.4.0. All open PRs, including drafts, block
-every release. Use again immediately before any release write.
+All open issues block releases except #229 and #295. Only named, exact-version
+deferral sets can be used for a maintainer-authorized release. The v4.4.0
+exception is historical; v4.4.1's proposed three-item set requires its own
+explicit final approval before merge/publication. All open PRs, including
+drafts, block every release. Use again before each release write.
 """
 from __future__ import annotations
 
@@ -17,12 +18,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ALLOWED_OPEN_ISSUES = frozenset({229, 295})
-# v4.4.0 maintainer-approved deferral to v4.4.1, not a claim these are fixed.
-# Exact issue IDs; never exempt PRs or an unrelated issue. Any other version
-# still uses the original fail-closed #229/#295 gate.
+# Historical approved v4.4.0 exception plus a separate *proposed*
+# one-release v4.4.1 exception requiring exact maintainer approval of its
+# candidate before merge/publish. Neither exception closes the deferred
+# issues; never exempt a PR or an unrelated issue.
 VERSION_DEFERRED_ISSUES = {
     "v4.4.0": frozenset({347, 348, 349, 352, 354, 355,
                         383, 384, 386, 389, 396, 397}),
+    "v4.4.1": frozenset({383, 386, 397}),
 }
 MAX_PAGES = 100
 MAX_BYTES = 16 * 1024 * 1024
@@ -83,7 +86,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--version", default=None,
-                        help="Exact requested release; only v4.4.0 has named deferrals")
+                        help="Exact requested release; only explicitly named versions have deferrals")
     args = parser.parse_args()
     if args.version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+",
                                                      args.version):
@@ -107,7 +110,7 @@ def main() -> int:
                   ", ".join(f"#{number}" for number in prs), file=sys.stderr)
         return 1
     if args.version in VERSION_DEFERRED_ISSUES:
-        print(f"PASS: {args.version} named deferrals are tracked for v4.4.1, "
+        print(f"PASS: {args.version} exact-version deferrals are tracked; "
               "no other non-exempt open issues or open PRs")
     else:
         print("PASS: no open issues except #229/#295 and no open PRs")

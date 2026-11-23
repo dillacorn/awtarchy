@@ -11,6 +11,7 @@ on:
       - .github/scripts/check-release-readiness.py
       - '.github/workflows/publish-v*.yml'
       - tests/test-release-readiness.py
+      - RELEASE_NOTES/v4.4.1.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -25,6 +26,7 @@ on:
       - .github/scripts/check-release-readiness.py
       - '.github/workflows/publish-v*.yml'
       - tests/test-release-readiness.py
+      - RELEASE_NOTES/v4.4.1.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -43,6 +45,13 @@ jobs:
           bash -n tests/test-install-update-docs.sh
       - name: Stable release notes contract
         run: bash tests/test-stable-release-notes-validator.sh
+      - name: Check exact v4.4.1 candidate title, notes and previous release
+        run: |
+          python3 .github/scripts/validate-stable-release-notes.py \
+            --version v4.4.1 \
+            --title "Awtarchy v4.4.1: Compositor and Maintenance Reliability" \
+            --notes RELEASE_NOTES/v4.4.1.md \
+            --previous RELEASE_NOTES/v4.4.0.md
       - name: Canonical installation and update docs
         run: bash tests/test-install-update-docs.sh
       - name: Release readiness and publication safety contracts

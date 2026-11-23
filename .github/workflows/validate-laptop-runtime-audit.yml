@@ -1,0 +1,43 @@
+name: Validate Laptop Runtime Audit Probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tests/laptop-runtime-audit.py"
+      - "tests/test-laptop-runtime-audit.py"
+      - "tests/test-compositor-organized-paths.py"
+      - "tests/test-shared-helper-inventory.py"
+      - "docs/COMPOSITOR_SCRIPT_LAYOUT.md"
+      - "compositors/COMPOSITOR_PARITY.md"
+      - ".github/workflows/validate-laptop-runtime-audit.yml"
+  pull_request:
+    paths:
+      - "tests/laptop-runtime-audit.py"
+      - "tests/test-laptop-runtime-audit.py"
+      - "tests/test-compositor-organized-paths.py"
+      - "tests/test-shared-helper-inventory.py"
+      - "docs/COMPOSITOR_SCRIPT_LAYOUT.md"
+      - "compositors/COMPOSITOR_PARITY.md"
+      - ".github/workflows/validate-laptop-runtime-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-probe-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Compile read-only laptop audit
+        run: python3 -m py_compile tests/laptop-runtime-audit.py tests/test-laptop-runtime-audit.py
+      - name: Test privacy redaction, no-write behavior and missing session
+        run: python3 tests/test-laptop-runtime-audit.py
+      - name: Validate installed compositor path and parity documentation contract
+        run: python3 tests/test-compositor-organized-paths.py
+      - name: Verify shared helper inventory across all three compositors
+        run: python3 tests/test-shared-helper-inventory.py
