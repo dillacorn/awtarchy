@@ -1977,6 +1977,34 @@ if has_optional_profile:
     # No login MP3 backend is required by a Hyprland-only or untracked WM.
     required.append(".config/awtarchy/scripts/login_sound.sh")
 
+def native_expected_hash(rel):
+    # The generic release snapshot can predate a native display import or
+    # compositor update. Never restore mismatched generic bytes over the
+    # compositor's own saved managed checksum.
+    if (rel.startswith(".config/sway/awtarchy/")
+            or rel.startswith(".config/quickshell/awtarchy-sway/")):
+        label = "sway"
+    elif (rel.startswith(".config/umbriel/awtarchy/")
+            or rel.startswith(".config/quickshell/awtarchy-umbriel/")):
+        label = "umbriel"
+    else:
+        return None
+    location = home / ".local/state/awtarchy" / (label + "-managed-baseline.json")
+    if not os.path.lexists(location):
+        return None  # Prior generic-only installations retain old recovery.
+    if safe_regular(location, 2_000_000) is None:
+        return False
+    try:
+        recorded = json.loads(location.read_text(encoding="utf-8"))
+        if label == "umbriel":
+            recorded = recorded["hashes"]
+        value = recorded.get(rel)
+        if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value):
+            return value
+    except (OSError, UnicodeError, ValueError, KeyError, AttributeError, TypeError):
+        pass
+    return False
+
 for rel in required:
     target = home / rel
     if os.path.lexists(target):
@@ -1989,6 +2017,11 @@ for rel in required:
     source_stat = safe_regular(source, 2_000_000)
     if source_stat is None:
         print("Awtarchy health: cannot verify stock backup: " + rel)
+        continue
+    native_sha = native_expected_hash(rel)
+    if native_sha is False or (native_sha is not None and
+            hashlib.sha256(source.read_bytes()).hexdigest() != native_sha):
+        print("Awtarchy health: shared stock mismatch; preserving native state: " + rel)
         continue
     # Exclusive hard-link publication avoids replacing an existing user file.
     # The temporary is always in the destination directory; no parent or
