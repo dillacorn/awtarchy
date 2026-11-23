@@ -1972,12 +1972,14 @@ if (sys.argv[3] == "1" and ".config/hypr/hyprland.lua" in known
 
 required = [
     ".config/awtarchy/scripts/default_applications.py",
+    ".config/awtarchy/scripts/default_terminal.sh",
     ".config/awtarchy/scripts/screenshot_sound.sh",
     ".config/awtarchy/scripts/foot_theme_live.py",
     ".config/awtarchy/scripts/quickshell_theme_restore.sh",
     ".config/awtarchy/scripts/quickshell_application_state.sh",
     ".config/awtarchy/scripts/idle_inhibitor_global.sh",
     ".config/awtarchy/scripts/obs_output_active.sh",
+    ".config/awtarchy/scripts/quickshell_wireguard.sh",
     ".config/awtarchy/scripts/quickshell_volume.sh",
     ".config/awtarchy/scripts/awtwall.sh",
     ".config/awtarchy/scripts/cpu_temp.sh",
