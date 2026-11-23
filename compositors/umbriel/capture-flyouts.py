@@ -104,24 +104,24 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         + "\n"
         "        property bool capturePositionReady: false\n"
         "        property bool capturePositionQueued: false\n"
-        "        property bool captureMappedOnce: false\\n"
-        "        property bool captureRestoringGeometry: true\\n"
-        "        readonly property int captureTargetWidth: Math.round(implicitWidth)\\n"
-        "        readonly property int captureTargetHeight: Math.round(implicitHeight)\\n"
-        "\\n"
-        "        function settleCapturedGeometry() {\\n"
-        "            if (!visible || !captureRestoringGeometry) return;\\n"
-        + ('            if (root.settingsOpen) return;\\n'
+        "        property bool captureMappedOnce: false\n"
+        "        property bool captureRestoringGeometry: true\n"
+        "        readonly property int captureTargetWidth: Math.round(implicitWidth)\n"
+        "        readonly property int captureTargetHeight: Math.round(implicitHeight)\n"
+        "\n"
+        "        function settleCapturedGeometry() {\n"
+        "            if (!visible || !captureRestoringGeometry) return;\n"
+        + ('            if (root.settingsOpen) return;\n'
            if filename == "QuickSettings.qml" else "")
-        "            if (Math.abs(width - captureTargetWidth) > 1\\n"
-        "                || Math.abs(height - captureTargetHeight) > 1) return;\\n"
-        "            Qt.callLater(() => {\\n"
-        "                if (visible && captureRestoringGeometry\\n"
-        "                    && Math.abs(width - captureTargetWidth) <= 1\\n"
-        "                    && Math.abs(height - captureTargetHeight) <= 1)\\n"
-        "                    captureRestoringGeometry = false;\\n"
-        "            });\\n"
-        "        }\\n"
+        + "            if (Math.abs(width - captureTargetWidth) > 1\n"
+        "                || Math.abs(height - captureTargetHeight) > 1) return;\n"
+        "            Qt.callLater(() => {\n"
+        "                if (visible && captureRestoringGeometry\n"
+        "                    && Math.abs(width - captureTargetWidth) <= 1\n"
+        "                    && Math.abs(height - captureTargetHeight) <= 1)\n"
+        "                    captureRestoringGeometry = false;\n"
+        "            });\n"
+        "        }\n"
         "\n"
         "        function reanchorOnChange() {\n"
         "            if (!visible || !captureMappedOnce) return;\n"
@@ -148,14 +148,14 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "        }\n"
         "        onPlacementChanged: reanchorOnChange()\n"
         "        onEdgeAnchorChanged: reanchorOnChange()\n"
-        "        onImplicitWidthChanged: {\\n"
-        "            captureRestoringGeometry = true;\\n"
-        "            reanchorOnChange();\\n"
-        "        }\\n"
-        "        onImplicitHeightChanged: {\\n"
-        "            captureRestoringGeometry = true;\\n"
-        "            reanchorOnChange();\\n"
-        "        }\\n"
+        "        onImplicitWidthChanged: {\n"
+        "            captureRestoringGeometry = true;\n"
+        "            reanchorOnChange();\n"
+        "        }\n"
+        "        onImplicitHeightChanged: {\n"
+        "            captureRestoringGeometry = true;\n"
+        "            reanchorOnChange();\n"
+        "        }\n"
         "        Timer {\n"
         "            id: capturePlacementDelay\n"
         "            interval: 10\n"
@@ -196,78 +196,78 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
     # Quick Settings remains locked while its compact settings mode is open.
     if filename == "Launcher.qml":
         old_bounds = (
-            "        minimumSize: Qt.size(\\n"
-            "            root.safeMinimumWidth(screen),\\n"
-            "            root.safeMinimumHeight(screen)\\n"
-            "        )\\n"
-            "        maximumSize: Qt.size(\\n"
-            "            root.safeMaximumWidth(screen),\\n"
-            "            root.safeMaximumHeight(screen)\\n"
-            "        )\\n"
+            "        minimumSize: Qt.size(\n"
+            "            root.safeMinimumWidth(screen),\n"
+            "            root.safeMinimumHeight(screen)\n"
+            "        )\n"
+            "        maximumSize: Qt.size(\n"
+            "            root.safeMaximumWidth(screen),\n"
+            "            root.safeMaximumHeight(screen)\n"
+            "        )\n"
         )
         min_dims = "Qt.size(root.safeMinimumWidth(screen), root.safeMinimumHeight(screen))"
         max_dims = "Qt.size(root.safeMaximumWidth(screen), root.safeMaximumHeight(screen))"
     elif filename == "QuickSettings.qml":
         old_bounds = (
-            "        minimumSize: Qt.size(root.minimumPanelWidth,\\n"
-            "            root.settingsOpen ? root.minimumSettingsPanelHeight : root.minimumPanelHeight)\\n"
-            "        maximumSize: Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)\\n"
+            "        minimumSize: Qt.size(root.minimumPanelWidth,\n"
+            "            root.settingsOpen ? root.minimumSettingsPanelHeight : root.minimumPanelHeight)\n"
+            "        maximumSize: Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)\n"
         )
         min_dims = "Qt.size(root.minimumPanelWidth, root.minimumPanelHeight)"
         max_dims = "Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)"
     else:
         old_bounds = (
-            "        minimumSize: Qt.size(root.minimumPanelWidth, root.minimumPanelHeight)\\n"
-            "        maximumSize: Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)\\n"
+            "        minimumSize: Qt.size(root.minimumPanelWidth, root.minimumPanelHeight)\n"
+            "        maximumSize: Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)\n"
         )
         min_dims = "Qt.size(root.minimumPanelWidth, root.minimumPanelHeight)"
         max_dims = "Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)"
     if text.count(old_bounds) != 1:
         raise ValueError("Umbriel sizing bounds drift: " + filename)
     new_bounds = (
-        "        minimumSize: captureRestoringGeometry\\n"
-        "            ? Qt.size(captureTargetWidth, captureTargetHeight)\\n"
-        f"            : {min_dims}\\n"
-        "        maximumSize: captureRestoringGeometry\\n"
-        "            ? Qt.size(captureTargetWidth, captureTargetHeight)\\n"
-        f"            : {max_dims}\\n"
+        "        minimumSize: captureRestoringGeometry\n"
+        "            ? Qt.size(captureTargetWidth, captureTargetHeight)\n"
+        f"            : {min_dims}\n"
+        "        maximumSize: captureRestoringGeometry\n"
+        "            ? Qt.size(captureTargetWidth, captureTargetHeight)\n"
+        f"            : {max_dims}\n"
     )
     text = text.replace(old_bounds, new_bounds, 1)
     if filename == "QuickSettings.qml":
         # Enforce compact geometry without waiting on compositor movement.
         # When Settings closes, implicitHeight re-locks to the normal draft.
         # The QWindow is never concealed or delayed for this resize.
-        marker = "        property bool captureRestoringGeometry: true\\n"
+        marker = "        property bool captureRestoringGeometry: true\n"
         if replacement.count(marker) != 1:
             raise ValueError("Umbriel Quick Settings compact mode drift")
         replacement = replacement.replace(
             marker,
-            marker + "        readonly property bool captureCompactMode: root.settingsOpen\\n"
-                     "        onCaptureCompactModeChanged: {\\n"
-                     "            captureRestoringGeometry = true;\\n"
-                     "            settleCapturedGeometry();\\n"
-                     "        }\\n",
+            marker + "        readonly property bool captureCompactMode: root.settingsOpen\n"
+                     "        onCaptureCompactModeChanged: {\n"
+                     "            captureRestoringGeometry = true;\n"
+                     "            settleCapturedGeometry();\n"
+                     "        }\n",
             1)
     # React to actual Wayland geometry so an asynchronous compositor resize
     # cannot release the restore lock early. Keep the original Launcher's
     # bounds-guard events intact, just add settling ahead of them.
     if filename == "Launcher.qml":
         for dimension in ("Width", "Height"):
-            handler = "        on" + dimension + "Changed: {\\n"
+            handler = "        on" + dimension + "Changed: {\n"
             if text.count(handler) != 1:
                 raise ValueError("Umbriel launcher size handler drift")
             text = text.replace(
                 handler,
-                handler + "            settleCapturedGeometry();\\n"
-                          "            reanchorOnChange();\\n", 1)
+                handler + "            settleCapturedGeometry();\n"
+                          "            reanchorOnChange();\n", 1)
     else:
-        marker = "        property bool captureRestoringGeometry: true\\n"
+        marker = "        property bool captureRestoringGeometry: true\n"
         if replacement.count(marker) != 1:
             raise ValueError("Umbriel mapped size handler drift")
         replacement = replacement.replace(
             marker,
-            marker + "        onWidthChanged: { settleCapturedGeometry(); reanchorOnChange(); }\\n"
-                     "        onHeightChanged: { settleCapturedGeometry(); reanchorOnChange(); }\\n",
+            marker + "        onWidthChanged: { settleCapturedGeometry(); reanchorOnChange(); }\n"
+                     "        onHeightChanged: { settleCapturedGeometry(); reanchorOnChange(); }\n",
             1)
 
     text = text.replace(opening, replacement, 1)
@@ -367,11 +367,11 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
     # saved geometry. Request a one-shot bounds clamp even when the desired
     # dimension is unchanged (for example, Reset after native mouse resizing).
     if filename == "Launcher.qml":
-        setter = "        settingWindowSize = true;\\n"
-        target = setter + "        launcherWindow.captureRestoringGeometry = true;\\n"
+        setter = "        settingWindowSize = true;\n"
+        target = setter + "        launcherWindow.captureRestoringGeometry = true;\n"
     else:
-        setter = "        panelHeightOverride = clampHeight(height);\\n"
-        target = setter + f"        {window}.captureRestoringGeometry = true;\\n"
+        setter = "        panelHeightOverride = clampHeight(height);\n"
+        target = setter + f"        {window}.captureRestoringGeometry = true;\n"
     if text.count(setter) != 1:
         raise ValueError("Umbriel draft resize entrypoint drift: " + filename)
     text = text.replace(setter, target, 1)
