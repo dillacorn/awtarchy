@@ -719,6 +719,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         save = qml_function("saveDisplaySettings")
         discard = qml_function("discardDraft")
         assert "savedView = (" not in reset, surface
+        # Reset must use the existing fail-closed eye action for an immediate
+        # capture-policy update instead of changing the QML flag without IPC.
+        assert 'if (captureAllowed)\n            toggleCaptureAllowed();' in reset, surface
+        assert 'captureAllowedOverride = 0;' not in reset, surface
         assert "reset-monitor" not in reset and "reset-flyout" not in reset, surface
         assert '"save-view"' in save if surface == "Launcher.qml" else '"save-flyout"' in save, surface
         assert 'savedView.captureAllowed !== captureAllowed' in save, surface
