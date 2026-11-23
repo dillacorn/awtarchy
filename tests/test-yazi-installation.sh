@@ -61,8 +61,10 @@ ensure_yazi_application_for_target "$tmp/home" || fail 'unmanaged target should 
 printf '%s\n' 'PASS: fresh install/default catalog and existing Git/stable update Yazi repair.'
 
 # The source custom.lua is a one-time starter, excluded from release baselines.
+# shellcheck disable=SC2016 # literal pattern must not expand in this test
 grep -Fq '[[ "${yazi_source##*/}" == custom.lua ]] && continue' "$RUNTIME" ||
   fail 'fresh install must exclude custom.lua from bulk managed copy'
+# shellcheck disable=SC2016 # literal source-code contract
 grep -Fq 'rm -f -- "${target_home}/.config/yazi/custom.lua"' "$RUNTIME" ||
   fail 'managed release target must exclude custom.lua'
 awk '/^seed_user_yazi_custom_lua\(\) \{/ { show=1 } show { print } show && /^}$/ { show=0 }' \
@@ -74,6 +76,7 @@ bash -n "$tmp/seed-yazi.sh"
   source "$tmp/seed-yazi.sh"
   HOME_DIR="$tmp/starter-home"
   mkdir -p -- "$HOME_DIR/.config/yazi"
+  # shellcheck disable=SC2329 # called indirectly by the extracted helper
   run_as_target() { "$@"; }
   template="$ROOT/config/yazi/custom.lua"
   live="$HOME_DIR/.config/yazi/custom.lua"
