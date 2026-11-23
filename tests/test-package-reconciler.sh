@@ -221,6 +221,9 @@ if [[ ${1:-} == -Sp ]]; then
     example)
       printf 'example\textra\texample-1-1-x86_64.pkg.tar.zst\thttps://mirror.example.invalid/extra/os/x86_64/example-1-1-x86_64.pkg.tar.zst\n'
       ;;
+    python-yaml)
+      printf 'python-yaml\textra\tpython-yaml-6.0.4-1-x86_64.pkg.tar.zst\thttps://mirror.example.invalid/extra/os/x86_64/python-yaml-6.0.4-1-x86_64.pkg.tar.zst\n'
+      ;;
     *)
       exit 1
       ;;
@@ -229,6 +232,9 @@ if [[ ${1:-} == -Sp ]]; then
 fi
 
 if [[ " $* " == *' -Sup '* || " $* " == *' --print '* ]]; then
+  if [[ $(cat "${RECOVERY_STATE}/mode") == mirror-slow-no-print ]]; then
+    exit 1
+  fi
   if [[ $(cat "${RECOVERY_STATE}/mode") == explicit-404 && " $* " == *' -Sup '* ]]; then
     exit 0
   fi
@@ -289,9 +295,10 @@ if [[ " $* " == *' -Syu '* ]]; then
     printf '%s\n' 'error: failed to commit transaction (failed to retrieve some files)' >&2
     exit 44
   fi
-  if [[ $mode == mirror-slow || $mode == mirror-slow-unmatched ]]; then
+  if [[ $mode == mirror-slow || $mode == mirror-slow-unmatched || $mode == mirror-slow-no-print ]]; then
     local_file='example-1-1-x86_64.pkg.tar.zst.sig'
     [[ $mode != mirror-slow-unmatched ]] || local_file='untracked-package-1-x86_64.pkg.tar.zst.sig'
+    [[ $mode != mirror-slow-no-print ]] || local_file='python-yaml-6.0.4-1-x86_64.pkg.tar.zst.sig'
     printf "error: failed retrieving file '%s' from mirror.example.invalid : Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds\n" "$local_file" >&2
     printf '%s\n' 'error: failed to commit transaction (failed to retrieve some files)' >&2
     exit 45
@@ -599,6 +606,23 @@ grep -Fq -- '-Syyu' "$recovery_log" || fail "stalled mirror repair did not synch
 [[ $(grep -F $'pacman\t-Syu' "$recovery_log" | grep -Fvc -- '--print' || true) -eq 2 ]] \
   || fail "stalled pacman command was not retried exactly once"
 
+# The full-upgrade --print list can fail after a partial download.
+# -Sp must resolve the exact failing file without guessing from the hostname.
+reset_recovery_case extra mirror-slow-no-print
+AWTARCHY_ASSUME_PACMAN_REPAIR=yes run_recovery_pacman -Syu --needed --noconfirm quickshell \
+  || fail "read-only per-package fallback did not repair the stalled archive"
+grep -Fq -- '-Sp' "$recovery_log" \
+  || fail "per-package fallback did not query the sync database"
+grep -Fq 'python-yaml' "$recovery_log" \
+  || fail "hyphenated package name was not resolved"
+grep -Fq $'reflector\t--protocol https' "$recovery_log" \
+  || fail "verified package did not trigger approved mirror refresh"
+grep -Fq -- '-Syyu' "$recovery_log" \
+  || fail "per-package recovery omitted required full system upgrade"
+[[ $(grep -F $'pacman\t-Syu' "$recovery_log" | grep -Fvc -- '--print' || true) -eq 2 ]] \
+  || fail "original pacman command was not retried exactly once after fallback"
+
+# Unknown packages fail closed even if a real mirror hostname appears.
 # A recognizable timeout with no matching pending package cannot authorize
 # modifying a mirrorlist: it might come from a custom or unrelated repo.
 reset_recovery_case extra mirror-slow-unmatched

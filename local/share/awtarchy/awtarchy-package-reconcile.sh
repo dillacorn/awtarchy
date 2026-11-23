@@ -2141,6 +2141,31 @@ pacman_mirror_upgrade_urls() {
 pacman_mirror_known_repo() {
   pacman_recovery_repo_is_arch "$1" || pacman_recovery_repo_is_cachyos "$1"
 }
+# A failed full-upgrade --print preview can omit the stalled archive or be
+# unavailable. Resolve an exact archive via the read-only sync database rather
+# than guessing the repository from a shared mirror's hostname.
+pacman_mirror_repo_from_archive() {
+  local filename="${1%.sig}" package_name="" name="" repo="" file="" location=""
+  local output="" verified=""
+  [[ $filename != */* ]] || return 1
+  # Arch archive: name-version-release-architecture.pkg.tar.extension.
+  # Require an explicit numeric version while allowing hyphenated names.
+  if [[ ! $filename =~ ^([A-Za-z0-9@._+-]+)-([0-9][A-Za-z0-9.+_:~]*-[0-9][A-Za-z0-9.+_]*-[A-Za-z0-9_]+)\.pkg\.tar\.(zst|xz|gz|bz2|lz4)$ ]]; then
+    return 1
+  fi
+  package_name="${BASH_REMATCH[1]}"
+  output="$("$PACMAN_RECOVERY_PACMAN" -Sp --print-format $'%n\t%r\t%f\t%l' -- "$package_name" 2>/dev/null)" || return 1
+  while IFS=$'\t' read -r name repo file location; do
+    [[ $name == "$package_name" && $file == "$filename" ]] || continue
+    pacman_mirror_known_repo "$repo" || continue
+    verified="$(pacman_mirror_online_url "$repo" "$file" "$location")" || continue
+    [[ $verified == http://* || $verified == https://* ]] || continue
+    printf '%s\n' "$repo"
+    return 0
+  done <<<"$output"
+  return 1
+}
+
 
 # In failure mode match the exact missing archive; in probe mode sample at
 # most six package signatures to keep startup bounded (not exhaustive).
@@ -2192,6 +2217,10 @@ pacman_mirror_find_failed_repo() {
     printf '%s\n' "$repo"
     return 0
   done
+  if [[ $mode == failure || $mode == slow ]]; then
+    pacman_mirror_repo_from_archive "$file"
+    return $?
+  fi
   return 1
 }
 
