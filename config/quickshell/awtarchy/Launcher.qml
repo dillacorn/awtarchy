@@ -293,7 +293,6 @@ Singleton {
         if (monitor.length === 0 || !settingsDirty)
             return;
 
-        privacyRemapPending = privacyRemapPending || savedView.captureAllowed !== captureAllowed;
         queueStateCommand([
             "save-view",
             monitor,
