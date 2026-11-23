@@ -851,7 +851,8 @@ Singleton {
             return;
         textScaleOverride = 100;
         iconScaleOverride = 100;
-        captureAllowedOverride = 0;
+        if (captureAllowed)
+            toggleCaptureAllowed();
         layoutOrderDraft = BarState.defaultQuickSettingsSectionOrder.slice();
         layoutHiddenDraft = [];
         savedLayout = ({ order: layoutOrderDraft.slice(), hidden: [] });
