@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-shared-foot-") as directory:
     bin_dir = home / "bin"
     bin_dir.mkdir()
     fake_foot = bin_dir / "foot"
-    fake_foot.write_text('#!/usr/bin/env bash\nprintf \'%s\\\\n\' "$@" > "$AWTARCHY_TEST_FOOT_LOG"\n')
+    fake_foot.write_text('#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$AWTARCHY_TEST_FOOT_LOG"\n')
     fake_foot.chmod(0o755)
     log = home / "foot-args.txt"
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config),
