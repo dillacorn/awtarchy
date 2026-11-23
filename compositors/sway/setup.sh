@@ -104,13 +104,14 @@ shared_awtwall_source="$repo/config/awtarchy/scripts/awtwall.sh"
 shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
 shared_wireguard_source="$repo/config/awtarchy/scripts/quickshell_wireguard.sh"
 shared_wireguard_target="$config/awtarchy/scripts/quickshell_wireguard.sh"
-# Hardware telemetry is compositor-neutral and must exist without Hyprland.
-for helper in cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+# Hardware telemetry and the Foot terminal wrapper are compositor-neutral.
+# Sway-only installs must provide both without requiring Hyprland dotfiles.
+for helper in default_terminal.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
     src="$repo/config/awtarchy/scripts/$helper"
     dest="$config/awtarchy/scripts/$helper"
-    [[ -f "$src" && ! -L "$src" ]] || { fail "Missing safe shared hardware helper: $helper"; exit 1; }
+    [[ -f "$src" && ! -L "$src" ]] || { fail "Missing safe shared helper: $helper"; exit 1; }
     [[ ! -L "$dest" && ( ! -e "$dest" || -f "$dest" ) ]] ||
-        { fail "Unsafe shared hardware helper destination: $helper"; exit 1; }
+        { fail "Unsafe shared helper destination: $helper"; exit 1; }
 done
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
@@ -238,7 +239,7 @@ done
     install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"
 [[ -e "$shared_wireguard_target" ]] ||
     install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"
-for helper in cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+for helper in default_terminal.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
     src="$repo/config/awtarchy/scripts/$helper"
     dest="$config/awtarchy/scripts/$helper"
     [[ -e "$dest" ]] || install -m 0755 -- "$src" "$dest"
