@@ -626,7 +626,8 @@ Singleton {
             return;
         textScaleOverride = 100;
         iconScaleOverride = 100;
-        captureAllowedOverride = 0;
+        if (captureAllowed)
+            toggleCaptureAllowed();
         popupLimitOverride = BarState.defaultNotificationPopupLimit;
         popupPositionDraft = "automatic";
         applyWindowSize(BarState.defaultNotificationWidth, BarState.defaultNotificationHeight);
