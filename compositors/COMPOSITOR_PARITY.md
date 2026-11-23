@@ -24,11 +24,11 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Hyprland pointer-only mouse submap | Alt drag required | Alt drag required |
 | Global floating-only preference | Not equivalent | User verified working |
 | Quickshell DDC brightness | Adapted | User verified working |
-| Screen-share guard | No verified application capture exclusions | Native `block_capture` application-window guard, user verified; does not cover Quickshell layer-shell flyouts |
-| Flyout capture eyes (#383) | Disabled with explicit hover explanation; no verified layer-shell capture exclusion | Disabled with explicit hover explanation; native layer-rule capture exclusion is not supported upstream |
-| Network VPN private panel (#384) | Generated UI blocks unsupported layer capture; existing helper also fails closed | Generated UI blocks unsupported layer capture before invoking any helper; staged privacy-gate helper also fails closed, and shield shows an explanation; live runtime check pending |
+| Screen-share guard | No verified application capture exclusions | Native `block_capture` application-window guard; protected Awtarchy XDG flyouts use a separate window rule, not layer-shell exclusion; capture pixels require live acceptance |
+| Flyout capture eyes (#383) | Disabled with explicit hover explanation; no verified layer-shell capture exclusion | Functional independent persisted eyes restored on converted XDG flyout windows protected by native `block_capture`; actual screenshot/OBS/portal privacy requires live verification |
+| Network VPN private panel (#384) | Generated UI blocks unsupported layer capture; existing helper fails closed | Network layer-shell VPN section stays hidden; dedicated capture-protected XDG private panel uses a fail-closed config/live-rule preflight; direct capture pixel check remains a separate runtime requirement |
 | Per-monitor bar/flyout state | Shared Quickshell manager | Shared Quickshell manager |
-| Screenshot sounds and login audio | Private helper and exact managed MP3; runtime verify | Private helper and exact managed MP3; runtime verify |
+| Screenshot sounds and login audio | Shared sound/login backend and compositor-specific managed MP3; runtime verify | Shared sound/login backend and compositor-specific managed MP3; runtime verify |
 | Bar volume and audio limit | Shared `~/.config/awtarchy/scripts/quickshell_volume.sh` (also used by Hyprland); runtime verify | Same shared helper; runtime verify |
 | Foot terminal utility / smtty | Shared `~/.config/awtarchy/scripts/default_terminal.sh` (avoids Hyprland-only files); runtime verify | Same shared helper; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
@@ -60,11 +60,17 @@ does not run for `awtarchy status`, `version`, `help` or unattended
 maintenance commands, and never installs packages, uses sudo or probes GPUs.
 
 Screen Share Guard and flyout eyes address different compositor surfaces.
-Umbriel currently documents `block_capture` for normal application
-`[[window_rule]]` entries, while its `[[layer_rule]]` set only exposes
-visual effects. Awtarchy must not claim screenshot privacy for Quickshell's
-layer-shell flyouts until the compositor offers a verified exclusion API.
-The VPN private view remains closed if capture exclusion cannot be confirmed.
+Umbriel documents `block_capture` for normal application `[[window_rule]]`
+entries, not for layer-shell surfaces. To restore functional eyes without
+claiming unsupported layer-shell protection, Awtarchy now renders its
+Umbriel flyouts as XDG windows using the dedicated protected Quickshell
+app-id and native first-frame placement. The eye controls persist independently;
+when capture is allowed, the backend must follow the explicit public state.
+The private VPN view is a separate protected XDG window; its original network
+layer-shell section remains unmapped and its preflight fails closed if the
+native/effective capture exclusion cannot be verified. These implementation
+checks do not prove what pixels a screenshot, OBS recording, or portal stream
+will contain on a physical laptop. #383 remains open for that validation.
 
 ## Keyboard shortcut parity audit
 
@@ -103,5 +109,8 @@ repeats, mode transitions, display-targeted DDC and effective includes.
 
 Before any new compositor release, audit all Hyprland-generated bindings,
 include order, UI controls and compositor-specific limitations per `AGENTS.md`.
-Umbriel's `migrated.toml` is read AFTER `config.toml`; imported shortcuts
-must not replace the native Awtarchy-owned hotkeys.
+Umbriel's native entrypoint includes the Awtarchy-owned config, theme, display,
+capture and floating rules, then optionally user-owned display settings. The
+retired `migrated.toml` is **not** loaded as a general configuration fragment;
+only guarded first-install display data may be staged. Native Awtarchy
+shortcuts remain authoritative and cannot be replaced by imported bindings.
