@@ -22,6 +22,9 @@ assert "scale" not in config["animation"]["windows_in"]
 assert "scale" not in config["animation"]["windows_out"]
 assert config["animation"]["workspaces"]["enabled"] is False
 assert config["animation"]["layers"]["enabled"] is True
+# NumLock must not turn embedded laptop letter keys into keypad digits at login.
+assert config["input"]["keyboard"]["numlock_toggle"] is False
+assert config["keybinds"]["Alt+P"] == config["keybinds"]["Super+D"]
 assert config["keybinds"]["Super+Ctrl+M"].endswith("toggle-utility.py displays")
 assert any(w["match"].get("app_id") == "^(wdisplays|network[.]cycles[.]wdisplays)$"
            and w.get("default_floating") is True for w in config["window_rule"])
@@ -94,6 +97,14 @@ with tempfile.TemporaryDirectory(prefix="umbriel-theme-test-") as temporary:
         sys.executable, str(UMBRIEL / "render-quickshell.py"),
         "--repo", str(ROOT), "--dest", str(rendered_dir)
     ], check=True, timeout=85)
+    numlock = (rendered_dir / "NumlockSessionTweak.qml").read_text()
+    quick_settings = (rendered_dir / "QuickSettings.qml").read_text()
+    assert 'visible: root.quickSettingsSectionVisible("numlock")' in quick_settings
+    assert 'offProcess.exec(["umbriel", "config", "set",' in numlock
+    assert '"input.keyboard.numlock_toggle", "false"]' in numlock
+    assert 'Quickshell.statePath("quick-settings-tweaks.json")' in numlock
+    assert "hyprctl" not in numlock and "swaymsg" not in numlock
+    assert "onFileChanged: reload()" in numlock
     owner = (rendered_dir / "FlyoutManager.qml").read_text()
     assert "closeRequested(surface);" in owner
     assert "closeRequested(key);" in owner
@@ -125,6 +136,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-theme-test-") as temporary:
         "--dest", str(sway_dir), "--bridge-dir", str(SWAY)
     ], check=True, timeout=85)
     assert "closeRequested(surface);" in (sway_dir / "FlyoutManager.qml").read_text()
+    sway_quick = (sway_dir / "QuickSettings.qml").read_text()
+    assert ('Layout.row: root.quickSettingsSectionRow("numlock")\n'
+            '                            visible: false') in sway_quick
+    assert 'readonly property bool enabled: false' in (
+        sway_dir / "NumlockSessionTweak.qml").read_text()
     assert "closeRequested(surface);" not in (
         ROOT / "config/quickshell/awtarchy/FlyoutManager.qml").read_text()
 

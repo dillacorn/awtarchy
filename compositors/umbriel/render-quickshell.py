@@ -48,6 +48,10 @@ def render(repo: Path, destination: Path):
                 text = (bridge_dir / "ScreenSharePicker.qml").read_text(encoding="utf-8")
             elif source.name == "TitleBarsCard.qml":
                 text = (bridge_dir / "TitleBarsCard.qml").read_text(encoding="utf-8")
+            elif source.name == "NumlockSessionTweak.qml":
+                # Sway hides its unsupported NumLock control. Umbriel has a
+                # native, user-scoped runtime config override.
+                text = (bridge_dir / "NumlockSessionTweak.qml").read_text(encoding="utf-8")
             elif source.name == "ScreenShareGuardCard.qml":
                 # Sway's static unavailable card is incorrect: Umbriel provides
                 # genuine block_capture window rules and has its own backend.
@@ -121,6 +125,17 @@ def render(repo: Path, destination: Path):
                         text = text.replace(state,
                             state + "\n"
                             "                        onCaptureToggleRequested: root.toggleCaptureAllowed()", 1)
+                    if source.name == "QuickSettings.qml":
+                        # Restore the stock NumLock row that the intermediate
+                        # Sway renderer hides. Its Umbriel-specific singleton
+                        # owns the native compositor override.
+                        before_numlock = ('Layout.row: root.quickSettingsSectionRow("numlock")\n'
+                                          '                            visible: false')
+                        after_numlock = ('Layout.row: root.quickSettingsSectionRow("numlock")\n'
+                                         '                            visible: root.quickSettingsSectionVisible("numlock")')
+                        if text.count(before_numlock) != 1:
+                            raise ValueError("Umbriel NumLock settings source changed")
+                        text = text.replace(before_numlock, after_numlock, 1)
                     if source.name == "DisplayScaleSettings.qml":
                         # Keep a single saved display state: wdisplays and Quick
                         # Settings use the same Umbriel display-settings helper.
