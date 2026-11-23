@@ -475,18 +475,48 @@ def reconcile(repo: Path, home: Path, mode: str):
         for target in desired:
             if not target.is_relative_to(target_root):
                 continue
-            old = legacy_root / target.relative_to(target_root)
-            if not old.exists() and not old.is_symlink():
+            relative = target.relative_to(target_root)
+            old = legacy_root / relative
+            # The first Umbriel trial stored native scripts flat at the
+            # profile root. Later trials used scripts/. Both layouts must
+            # remain readable during a one-time, checksum-managed upgrade.
+            flat = (legacy_root / relative.name
+                    if relative.parts[0] == "scripts" else None)
+            if flat is not None and os.path.lexists(flat):
+                if os.path.lexists(old):
+                    raise ValueError("Ambiguous legacy Umbriel script locations: "
+                                     + str(old) + " and " + str(flat))
+                old = flat
+            if not os.path.lexists(old):
                 continue
-            if old.is_symlink() or not old.is_file() or old.stat().st_uid != os.geteuid():
+            if (old.parent != legacy_root and
+                    (old.parent.is_symlink() or not old.parent.is_dir()
+                     or old.parent.stat().st_uid != os.geteuid())):
+                raise ValueError("Unsafe legacy Umbriel directory " + str(old.parent))
+            if (old.is_symlink() or not old.is_file()
+                    or old.stat().st_uid != os.geteuid()
+                    or old.stat().st_nlink != 1):
                 raise ValueError("Unsafe legacy Umbriel file " + str(old))
             old_key = str(old.relative_to(home))
             data = old.read_bytes()
+            if flat is not None and old == flat and old_key not in baseline:
+                # An orphaned flat file is not proof of an installed profile.
+                # Leave it available for manual review; do not run it.
+                print("PRESERVE untracked legacy Umbriel script " + old_key)
+                continue
             if baseline.get(old_key) != digest(data):
                 if target.exists():
                     raise ValueError("Both legacy and new personalized Umbriel files exist: " + str(target))
-                personalized[target] = data.replace(b"umbriel/awtarchy-trial",
-                                                    b"umbriel/awtarchy")
+                if flat is not None and old == flat and b"umbriel/awtarchy-trial" in data:
+                    # Do not guess whether an embedded old path referred to
+                    # native config, scripts or assets in a personalized file.
+                    print("PRESERVE legacy Umbriel script with old path references; "
+                          "manual merge required: " + old_key)
+                    continue
+                personalized[target] = (
+                    data if flat is not None and old == flat else
+                    data.replace(b"umbriel/awtarchy-trial",
+                                 b"umbriel/awtarchy"))
     # #354: Move native TOML under config/ without deleting legacy files.
     # A previous display profile is already selected by display_profile().
     # Stock non-display files use current source; user-modified ones retain
