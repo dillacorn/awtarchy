@@ -27,9 +27,11 @@ Jay failed these checks; Mango tags did not match expected workspaces.
 | Ly native entrypoint | `~/.config/sway/config`, includes the Awtarchy Sway profile unless customized |
 | Quickshell layout | Shared Awtarchy Quickshell state where supported |
 
-The existing `awtarchy-trial` directory remains untouched during preserve-first migration; old customized files are not deleted.
-#354 will reorganize `config/scripts/assets` through a preservation-first
-transition; this change does not move installed files.
+The installed profile is organized as `awtarchy/config/` for native Sway
+configuration, `awtarchy/scripts/` for native adapters, and `awtarchy/assets/`
+for Sway-only static files. Existing `awtarchy-trial/` files remain untouched
+during preservation-first upgrades. Edited legacy files are migrated only
+when safe, and an unknown native configuration is never replaced.
 - Generated shell: ~/.config/quickshell/awtarchy-sway
 - Ly session: exactly **Sway**, using Arch's package-owned `sway.desktop` and a managed `~/.config/sway/config` include (only created when absent). The obsolete `Sway (Awtarchy)` entry is removed only when the file is byte-for-byte the historical Awtarchy version; custom files block automatic cleanup rather than being overwritten.
 - System session launcher (used internally by Ly and TTY): /usr/local/bin/awtarchy-sway-session
@@ -179,8 +181,8 @@ including fullscreen games. This is not identical to Hyprland's custom
 For read-only diagnostics in the Sway session:
 
 ```bash
-python3 "$HOME/.config/sway/awtarchy-trial/idle-manager.py" status
-bash "$HOME/.config/sway/awtarchy-trial/idle-action.sh" check
+python3 "$HOME/.config/sway/awtarchy/scripts/idle-manager.py" status
+bash "$HOME/.config/sway/awtarchy/scripts/idle-action.sh" check
 systemd-inhibit --list --no-pager
 ```
 

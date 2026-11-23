@@ -469,7 +469,7 @@ adjust() {
 toggle_quick_settings() {
   local quickshell_manager profile
   if [[ "${XDG_CURRENT_DESKTOP:-}" == "sway" && -n "${SWAYSOCK:-}" ]]; then
-    quickshell_manager="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial/quickshell.sh"
+    quickshell_manager="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts/quickshell.sh"
     profile="awtarchy-sway"
   else
     quickshell_manager="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/quickshell.sh"

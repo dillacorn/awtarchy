@@ -13,7 +13,7 @@ Singleton {
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")
     readonly property string responder: configHome
-        + "/sway/awtarchy-trial/portal-chooser.py"
+        + "/sway/awtarchy/scripts/portal-chooser.py"
     property string requestPath: ""
     property var choices: []
     property int selectedIndex: 0

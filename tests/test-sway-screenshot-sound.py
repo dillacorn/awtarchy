@@ -32,7 +32,10 @@ assert "play satty 9>&-" in HYPR_AREA.read_text()
 assert "play satty 9>&-" in HYPR_FULL.read_text()
 assert "ScreenshotSoundSettings" in (
     ROOT / "config/quickshell/awtarchy/QuickSettings.qml").read_text()
-assert (ROOT / "config/quickshell/awtarchy/ScreenshotSoundSettings.qml").is_file()
+sound_qml = (ROOT / "config/quickshell/awtarchy/ScreenshotSoundSettings.qml").read_text()
+assert '"/awtarchy/scripts/screenshot_sound.sh"' in sound_qml
+assert "/sway/awtarchy-trial/" not in sound_qml
+assert '/hypr/scripts/screenshot_sound.sh' not in sound_qml
 
 # Sound settings alter stock-managed paths. Keep updater migration history
 # aligned so personalized older copies remain protected on release/update.

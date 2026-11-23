@@ -30,9 +30,10 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 | Border and appearance theme | `~/.config/umbriel/awtarchy/config/theme.toml` |
 | Quickshell layout | Shared Awtarchy Quickshell state, not a source compositor config |
 
-`~/.config/umbriel/config.toml` is the native entrypoint. The future
-`config/scripts/assets` reorganization is tracked in #354; this change
-only makes the current configuration easier to navigate.
+`~/.config/umbriel/config.toml` is the native entrypoint. The installed
+`awtarchy/config/`, `awtarchy/scripts/`, and `awtarchy/assets/` directories
+hold native includes, executable adapters, and static assets, respectively.
+Upgrades preserve historical flat files for customized entrypoints.
 
 `awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
 

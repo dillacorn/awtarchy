@@ -138,7 +138,8 @@ installed_desktop_ready() {
     && pacman -Qq hyprland >/dev/null 2>&1; then
     return 0
   fi
-  if [[ -f "${config_dir}/sway/awtarchy-trial/config" ]] \
+  if [[ -f "${config_dir}/sway/awtarchy/config/config" \
+        || -f "${config_dir}/sway/awtarchy-trial/config" ]] \
     && pacman -Qq sway >/dev/null 2>&1; then
     return 0
   fi
@@ -150,6 +151,7 @@ legacy_install_evidence_present() {
   # A system-wide package record must never establish that a first install
   # completed, or that another account has Awtarchy installed.
   [[ -f "${TARGET_HOME}/.config/hypr/hyprland.lua" \
+    || -f "${TARGET_HOME}/.config/sway/awtarchy/config/config" \
     || -f "${TARGET_HOME}/.config/sway/awtarchy-trial/config" ]] || return 1
 
   [[ -f "${TARGET_HOME}/.cache/awtarchy/version" ]] && return 0
@@ -176,7 +178,8 @@ legacy_install_exists() {
     && pacman -Qq hyprland >/dev/null 2>&1; then
     return 0
   fi
-  if [[ -f "${TARGET_HOME}/.config/sway/awtarchy-trial/config" ]] \
+  if [[ -f "${TARGET_HOME}/.config/sway/awtarchy/config/config" \
+        || -f "${TARGET_HOME}/.config/sway/awtarchy-trial/config" ]] \
     && pacman -Qq sway >/dev/null 2>&1; then
     return 0
   fi

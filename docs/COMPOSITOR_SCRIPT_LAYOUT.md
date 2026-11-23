@@ -18,8 +18,8 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared OBS output idle guard for Sway/Umbriel | `~/.config/awtarchy/scripts/obs_output_active.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
-| Sway-native IPC / windows / display helper | `~/.config/sway/awtarchy-trial/` (legacy path until #354) |
-| Umbriel-native IPC / windows / display helper | `~/.config/umbriel/awtarchy/` |
+| Sway-native config / helpers / static assets | `~/.config/sway/awtarchy/{config,scripts,assets}/` |
+| Umbriel-native config / helpers / static assets | `~/.config/umbriel/awtarchy/{config,scripts,assets}/` |
 | Shared Quickshell bar/flyout preferences | `~/.cache/awtarchy/quickshell-state.json` or XDG_CACHE_HOME equivalent |
 
 Only truly compositor-neutral helpers belong in the shared directory.
@@ -71,5 +71,6 @@ the invoking user, not a symlink, and no known live desktop configuration
 still references the old path. Modified copies, links and referenced copies
 remain user-owned; no preference JSON is deleted. No cleanup occurs on
 review, a rejected update or a rollback. This does not touch Hyprland
-native IPC scripts. Broader `config`, `scripts`, and `assets` directory
-moves remain tracked separately in #354.
+native IPC scripts. The Sway and Umbriel native directories are already organized; #354 also
+audits installed callers and migrations to remove stale active paths without
+deleting historic personalized files.

@@ -48,7 +48,7 @@ output * max_render_time off
 # ───────────────────────────────────────────────────────────────────────────────
 
 # XDG, Wayland, GTK and Qt environment variables belong in the Sway session
-# (awtarchy-trial/session.sh), not in Hyprland hl.env commands.
+# (awtarchy/scripts/session.sh), not in Hyprland hl.env commands.
 
 # ───────────────────────────────────────────────────────────────────────────────
 # PERMISSIONS
