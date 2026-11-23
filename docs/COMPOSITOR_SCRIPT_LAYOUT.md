@@ -71,5 +71,6 @@ the invoking user, not a symlink, and no known live desktop configuration
 still references the old path. Modified copies, links and referenced copies
 remain user-owned; no preference JSON is deleted. No cleanup occurs on
 review, a rejected update or a rollback. This does not touch Hyprland
-native IPC scripts. Broader `config`, `scripts`, and `assets` directory
-moves remain tracked separately in #354.
+native IPC scripts. The Sway and Umbriel native directories are already organized; #354 also
+audits installed callers and migrations to remove stale active paths without
+deleting historic personalized files.
