@@ -75,6 +75,13 @@ fake_packages=(sway)
 if legacy_install_exists; then
   fail "Sway package alone accepted a Hyprland-only legacy config"
 fi
+mkdir -p "$TARGET_HOME/.config/sway/awtarchy/config"
+: >"$TARGET_HOME/.config/sway/awtarchy/config/config"
+legacy_install_exists || fail "Organized Sway legacy desktop rejected"
+rm -f -- "$TARGET_HOME/.config/sway/awtarchy/config/config"
+if legacy_install_exists; then
+  fail "Missing Sway config still accepted after organized profile removal"
+fi
 fake_packages=(hyprland)
 rm -f -- "$TARGET_HOME/.cache/awtarchy/version"
 
@@ -98,6 +105,10 @@ fake_packages=(foot quickshell)
 if installed_desktop_ready; then fail "Missing compositor accepted"; fi
 fake_packages=(foot quickshell sway)
 if installed_desktop_ready; then fail "Sway package mismatched with Hyprland config"; fi
+: >"$TARGET_HOME/.config/sway/awtarchy/config/config"
+installed_desktop_ready || fail "Organized Sway-only installation was rejected"
+rm -f -- "$TARGET_HOME/.config/sway/awtarchy/config/config"
+if installed_desktop_ready; then fail "Removed organized Sway config still accepted"; fi
 mkdir -p "$TARGET_HOME/.config/sway/awtarchy-trial"
 : >"$TARGET_HOME/.config/sway/awtarchy-trial/config"
 installed_desktop_ready || fail "Healthy Sway installation rejected"
