@@ -66,14 +66,31 @@ merging or creating/enabling a release publisher. The proposed
 `.github/scripts/check-release-readiness.py --version v4.4.1` accepts only
 those three specified issues plus the existing #229/#295 exceptions. Every
 other open issue and **every** open PR (including draft PR #417) still blocks.
-Calls without a version, or for v4.4.2 and later, keep the original
-#229/#295-only gate. Recheck live status immediately before writing a release.
+Calls without a version, or for any version without its own named
+approval, keep the original #229/#295-only gate. Recheck live status
+immediately before writing a release.
 
 Release notes must plainly state that a native capture rule's existence does
 not prove screenshot/OBS/portal pixel exclusion; an Umbriel runtime result
 must not be invented. Do not close deferred issues, imply HDR was diagnosed,
 or route all portal pickers to workspace 10. Require fresh final approval if
 the candidate's version, issue set, privacy claims or publisher scope changes.
+
+### Proposed v4.4.2 one-release Yazi customization patch
+
+The v4.4.1 release was published with #383, #386 and #397 still open. The
+Yazi starter patch proposed as v4.4.2 does **not** diagnose or fix those
+issues. Its proposed `--version v4.4.2` release gate permits only those
+three IDs plus the historical #229/#295 exemptions; every other open
+issue or PR blocks publication. The exception applies **only** to
+v4.4.2. Neither the patch nor its release gate closes any open issue.
+
+Before merging the release-preparation PR or enabling the v4.4.2
+publisher, verify the candidate and ask for the maintainer's explicit
+**final v4.4.2 approval** under the release checkpoint. The WGDot
+v4.9.0 release is separate and does not authorize this publication.
+Do not claim an HDR fix, live screenshot recording verification, or
+a requester-aware portal fix.
 
 ## Supplemental LLM working guidance
 
