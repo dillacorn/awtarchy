@@ -462,7 +462,8 @@ Singleton {
             return;
         textScaleOverride = 100;
         iconScaleOverride = 100;
-        captureAllowedOverride = 0;
+        if (captureAllowed)
+            toggleCaptureAllowed();
         applyWindowSize(BarState.defaultBluetoothWidth, BarState.defaultBluetoothHeight);
         settingsMessage = "Bluetooth defaults previewed; use Save to keep them";
     }
