@@ -602,6 +602,7 @@ Singleton {
     function saveDisplaySettings() {
         if (activeMonitorName.length === 0)
             return;
+        privacyRemapPending = privacyRemapPending || savedView.captureAllowed !== captureAllowed;
         queueStateCommand([
             "save-flyout", "notifications", activeMonitorName,
             String(livePanelWidth), String(livePanelHeight),
@@ -623,29 +624,13 @@ Singleton {
     function resetDisplaySettings() {
         if (activeMonitorName.length === 0)
             return;
-        const wasCaptureAllowed = captureAllowed;
         textScaleOverride = 100;
         iconScaleOverride = 100;
         captureAllowedOverride = 0;
         popupLimitOverride = BarState.defaultNotificationPopupLimit;
         popupPositionDraft = "automatic";
         applyWindowSize(BarState.defaultNotificationWidth, BarState.defaultNotificationHeight);
-        savedView = ({
-            width: panelWidthOverride,
-            height: panelHeightOverride,
-            textScale: 100,
-            iconScale: 100,
-            captureAllowed: false,
-            popupLimit: BarState.defaultNotificationPopupLimit,
-            popupPosition: "automatic"
-        });
-        privacyRemapPending = wasCaptureAllowed;
-        queueStateCommand(["reset-flyout", "notifications", activeMonitorName]);
-        queueStateCommand([
-            "set-notification-popup-limit",
-            String(BarState.defaultNotificationPopupLimit)
-        ]);
-        settingsMessage = "Notification defaults restored for " + activeMonitorName;
+        settingsMessage = "Notification defaults previewed; use Save to keep them";
     }
 
     function copyDisplaySettings(targets) {
