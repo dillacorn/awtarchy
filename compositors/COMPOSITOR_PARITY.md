@@ -43,6 +43,21 @@ incompatible personalized native config is preserved and may require manual
 review. The general config updater still does not adopt an Umbriel
 installation with no managed baseline.
 
+Opening the interactive `awtarchy` maintenance menu also checks the
+installed Hyprland, Sway and Umbriel managed files offline. For Sway and
+Umbriel, an existing, trustworthy compositor checksum manifest, a surviving
+byte-verified native config/session launcher, and cached exact stock content
+allow **missing files only** to be restored, including native entrypoints and
+user-local TTY launchers. A package or leftover Quickshell/audio file alone
+does not prove a recoverable managed installation. The cache is recorded by
+normal compositor install/update, not downloaded from `main` by the menu.
+Unknown, custom, untracked, linked and existing files are preserved. Unsafe
+or missing checksums and stock data produce a review/update warning instead
+of an improvised repair. Package-owned `/usr/share/wayland-sessions`
+entries remain read-only; Ly is not required for a TTY launch. Health repair
+does not run for `awtarchy status`, `version`, `help` or unattended
+maintenance commands, and never installs packages, uses sudo or probes GPUs.
+
 Screen Share Guard and flyout eyes address different compositor surfaces.
 Umbriel currently documents `block_capture` for normal application
 `[[window_rule]]` entries, while its `[[layer_rule]]` set only exposes
