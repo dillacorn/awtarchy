@@ -1,0 +1,27 @@
+-- YOUR YAZI CUSTOMIZATIONS (user-owned file)
+--
+-- Add personal Lua settings, functions, and plugin setup BELOW these comments.
+-- Awtarchy loads this after its managed init.lua. Normal updates and resets
+-- will not replace your custom.lua or personal scripts.
+--
+-- Example (remove "--" after installing a personal plugin):
+-- require("my-plugin"):setup()
+--
+-- More than one custom file? You can split your settings into scripts such as
+-- ~/.config/yazi/custom/plugins.lua and ~/.config/yazi/custom/appearance.lua.
+-- Uncomment the example below to load them in the order you choose:
+--
+-- local root = os.getenv("YAZI_CONFIG_HOME")
+-- if not root or root == "" then
+--     local xdg = os.getenv("XDG_CONFIG_HOME")
+--     if not xdg or xdg == "" then
+--         xdg = assert(os.getenv("HOME")) .. "/.config"
+--     end
+--     root = xdg .. "/yazi"
+-- end
+-- dofile(root .. "/custom/plugins.lua")
+-- dofile(root .. "/custom/appearance.lua")
+--
+-- Only uncomment calls for files you actually created.
+--
+-- ADD YOUR CUSTOM LUA BELOW THIS LINE:
