@@ -764,7 +764,12 @@ def main():
                            ".config/awtarchy/scripts/idle_inhibitor_global.sh",
                            ".config/awtarchy/scripts/obs_output_active.sh",
                            ".config/awtarchy/scripts/quickshell_volume.sh",
-                           ".config/awtarchy/scripts/awtwall.sh"):
+                           ".config/awtarchy/scripts/awtwall.sh",
+                           ".config/awtarchy/scripts/cpu_temp.sh",
+                           ".config/awtarchy/scripts/system_temperatures.sh",
+                           ".config/awtarchy/scripts/memory_topology.sh",
+                           ".config/awtarchy/scripts/quickshell_battery_care.sh",
+                           ".config/awtarchy/scripts/quickshell_battery_health.sh")
                     # Older installs may lack the shared folder. Guard every
                     # parent: a linked ~/.config/awtarchy is not permission
                     # to write into another user's customized config tree.
