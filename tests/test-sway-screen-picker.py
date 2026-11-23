@@ -27,6 +27,8 @@ assert '".config/sway/awtarchy/scripts/portal-chooser.py"' in (
     TRIAL / "sync.py").read_text()
 assert "ScreenSharePicker.qml" in (TRIAL / "render-quickshell.py").read_text()
 qml = (TRIAL / "ScreenSharePicker.qml").read_text()
+assert '"/sway/awtarchy/scripts/portal-chooser.py"' in qml
+assert "/sway/awtarchy-trial/" not in qml
 for text in ('WlrLayershell.layer: WlrLayer.Overlay',
              'WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive',
              'root.finish(-1)', 'root.finish(root.selectedIndex)',
