@@ -1619,7 +1619,13 @@ compositor_menu() {
     hyprland_state="Not installed"
     umbriel_state="Not installed"
     if pacman -Qq sway >/dev/null 2>&1; then sway_state="Installed"; fi
-    if pacman -Qq hyprland >/dev/null 2>&1; then hyprland_state="Installed"; fi
+    if pacman -Qq hyprland >/dev/null 2>&1; then
+      hyprland_state="Installed"
+    elif pacman -Qq hyprland-git >/dev/null 2>&1; then
+      # Recognize an installed Hyprland variant without advertising an
+      # unsupported package-removal transaction for hyprland-git.
+      hyprland_state="Installed (hyprland-git)"
+    fi
     if pacman -Qq umbriel-git >/dev/null 2>&1 ||
        pacman -Qq umbriel >/dev/null 2>&1; then umbriel_state="Installed"; fi
 
@@ -1811,7 +1817,12 @@ def restore_missing_leaf(target, content, mode, rel):
             os.unlink(name)
 
 def report_missing_optional(label, installed, baseline_file, critical_paths):
-    if not installed or safe_regular(baseline_file, 2_000_000) is None:
+    if not installed:
+        return
+    if safe_regular(baseline_file, 2_000_000) is None:
+        if os.path.lexists(baseline_file):
+            print("Awtarchy health: " + label + " has an unsafe managed baseline; "
+                  "automatic repair skipped. Review via awtarchy review/update.")
         return
     try:
         recorded = json.loads(baseline_file.read_text(encoding="utf-8"))
@@ -1820,6 +1831,8 @@ def report_missing_optional(label, installed, baseline_file, critical_paths):
         if not isinstance(recorded, dict):
             return
     except (OSError, UnicodeError, ValueError, KeyError, TypeError):
+        print("Awtarchy health: " + label + " has an unreadable managed baseline; "
+              "automatic repair skipped. Review via awtarchy review/update.")
         return
     valid = {
         rel: recorded[rel] for rel in critical_paths
@@ -1827,9 +1840,25 @@ def report_missing_optional(label, installed, baseline_file, critical_paths):
         and re.fullmatch(r"[0-9a-f]{64}", recorded[rel])
     }
     # A package and checksum file cannot resurrect an intentionally removed
-    # profile. Require at least one surviving, byte-verified managed leaf.
+    # profile. A sound asset or detached Quickshell shell is not sufficient
+    # proof of an active Awtarchy-native session: require a surviving,
+    # byte-verified native entrypoint, managed config, or session launcher.
+    authorities = {
+        "Sway": {
+            ".config/sway/config",
+            ".config/sway/awtarchy/config/config",
+            ".config/sway/awtarchy/scripts/session.sh",
+        },
+        "Umbriel": {
+            ".config/umbriel/config.toml",
+            ".config/umbriel/awtarchy/config/config.toml",
+            ".config/umbriel/awtarchy/scripts/session.sh",
+        },
+    }[label]
     profile_present = False
     for rel, expected in valid.items():
+        if rel not in authorities:
+            continue
         installed_file = home / rel
         st = safe_regular(installed_file, 2_000_000)
         if st is not None and st.st_nlink == 1:
@@ -1855,7 +1884,8 @@ def report_missing_optional(label, installed, baseline_file, critical_paths):
         if hashlib.sha256(content).hexdigest() != expected:
             continue
         restore_missing_leaf(target, content,
-            0o755 if rel.endswith(".sh") else 0o644, rel)
+            0o755 if rel.endswith(".sh") or rel.startswith(".local/bin/")
+            else 0o644, rel)
     missing = [rel for rel in valid if not os.path.lexists(home / rel)]
     if missing:
         print("Awtarchy health: " + label + " has missing tracked session files: "
@@ -1880,6 +1910,8 @@ def report_all_missing():
     native_state = home / ".local/state/awtarchy"
     report_missing_optional("Sway", sys.argv[4] == "1",
         native_state / "sway-managed-baseline.json", (
+        ".config/sway/config",
+        ".local/bin/sway",
         ".config/sway/awtarchy/config/config",
         ".config/sway/awtarchy/scripts/session.sh",
         ".config/sway/awtarchy/scripts/quickshell.sh",
@@ -1888,6 +1920,8 @@ def report_all_missing():
     ))
     report_missing_optional("Umbriel", sys.argv[5] == "1",
         native_state / "umbriel-managed-baseline.json", (
+        ".config/umbriel/config.toml",
+        ".local/bin/umbriel",
         ".config/umbriel/awtarchy/config/config.toml",
         ".config/umbriel/awtarchy/scripts/session.sh",
         ".config/umbriel/awtarchy/scripts/quickshell.sh",
