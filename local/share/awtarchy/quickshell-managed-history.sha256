@@ -1766,6 +1766,9 @@ e3d58254c30b88fcfe60880276677c368947f6815f6cf1ca0a20031162dc7853	.config/awtarch
 50876e5d3b8ed1ee415688357d4a5d68a16a365ade61bc12d94e3893f1365afd	.config/quickshell/awtarchy/SystemState.qml
 9e206600c1a7d07d3039ab30f364df61762235e3acdf2517c3e54d733615efe2	.config/quickshell/awtarchy/BatteryCareCard.qml
 
+# Shared Foot launcher for optional compositors (issue #355).
+007339b6b80f15fa64f9372b95b19f8bc59a3438480194384160d46aa910f330	.config/awtarchy/scripts/default_terminal.sh
+
 # Organized Sway paths and shared sound settings (issue #354).
 e24c4a34536f74f22624fc64da199492307e286b2fd92c02827167be1b2f185a	.config/hypr/scripts/ddc_brightness.sh
 50a0d07347cbde9bd1af79b84bf88833a877f118e54e5f25440aefe8d8ba39b1	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
