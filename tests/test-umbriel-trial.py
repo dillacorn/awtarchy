@@ -687,30 +687,60 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert (f'opacity: {prefix} && ' in qml
                 and 'capturePositionReady ? 1 : 0' in qml), surface
         assert 'onResizeCommitted:' not in qml, surface
+        # A moved/resized XDG window must not retain unsaved geometry on
+        # reopen. Lock briefly to the requested saved/draft size, then allow
+        # native mouse resizing once the compositor acknowledges the size.
+        assert 'property bool captureRestoringGeometry: true' in qml, surface
+        assert 'readonly property int captureTargetWidth: Math.round(implicitWidth)' in qml, surface
+        assert 'readonly property int captureTargetHeight: Math.round(implicitHeight)' in qml, surface
+        assert 'function settleCapturedGeometry()' in qml, surface
+        assert 'minimumSize: captureRestoringGeometry' in qml, surface
+        assert 'maximumSize: captureRestoringGeometry' in qml, surface
+        assert 'onImplicitWidthChanged: {' in qml, surface
+        assert 'onImplicitHeightChanged: {' in qml, surface
+        assert 'captureRestoringGeometry = true;' in qml, surface
+        assert 'if (!captureMappedOnce) captureRevealDelay.restart();' in qml, surface
+        assert 'if (!captureMappedOnce) capturePositionReady = false;' in qml, surface
+        assert 'capturePositionReady = false;\n            capturePlacementDelay.restart()' not in qml, surface
+        source_flyout = (ROOT / "config/quickshell/awtarchy" / surface).read_text()
+        def qml_function(name):
+            begin = source_flyout.index("    function " + name + "(")
+            open_brace = source_flyout.index("{", begin)
+            depth = 0
+            for i in range(open_brace, len(source_flyout)):
+                if source_flyout[i] == "{":
+                    depth += 1
+                elif source_flyout[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return source_flyout[open_brace + 1:i]
+            raise ValueError("Unbalanced source flyout function: " + name)
+        reset = qml_function("resetDisplaySettings")
+        save = qml_function("saveDisplaySettings")
+        discard = qml_function("discardDraft")
+        assert "savedView = (" not in reset, surface
+        assert "reset-monitor" not in reset and "reset-flyout" not in reset, surface
+        assert '"save-view"' in save if surface == "Launcher.qml" else '"save-flyout"' in save, surface
+        assert 'savedView.captureAllowed !== captureAllowed' in save, surface
+        assert 'savedView.' in discard, surface
+        assert 'defaults previewed; use Save to keep them' in reset, surface
+        if surface == "Launcher.qml":
+            assert 'launcherWindow.captureRestoringGeometry = true;' in qml
+            assert ('launcherWindow.captureRestoringGeometry ? Math.round('
+                    'launcherWindow.implicitWidth)') in qml
+        else:
+            assert 'captureRestoringGeometry ? configuredPanelWidth :' in qml, surface
+            assert 'captureRestoringGeometry ? configuredPanelHeight :' in qml, surface
+            assert '.captureRestoringGeometry = true;' in qml, surface
         if surface == "QuickSettings.qml":
-            # Quickshell expects desired dimensions in implicitHeight/Width,
-            # not deprecated bindings to compositor-reported actual geometry.
-            window_root = qml.split("    FloatingWindow {", 1)[1].split(
-                "        Rectangle {", 1)[0]
-            assert '        width: root.configuredPanelWidth' not in window_root
-            assert '        height: root.settingsOpen' not in window_root
-            assert 'implicitWidth: root.configuredPanelWidth' in qml
             assert ('implicitHeight: root.settingsOpen ? root.settingsModePanelHeight'
                     ' : root.configuredPanelHeight') in qml
-            assert ('minimumSize: root.settingsOpen\\n'
-                    '            ? Qt.size(root.configuredPanelWidth, root.settingsModePanelHeight)\\n'
-                    '            : Qt.size(root.minimumPanelWidth, root.minimumPanelHeight)') .replace(
-                        '\\n', '\n') in qml
-            assert ('maximumSize: root.settingsOpen\\n'
-                    '            ? Qt.size(root.configuredPanelWidth, root.settingsModePanelHeight)\\n'
-                    '            : Qt.size(root.maximumPanelWidth, root.maximumPanelHeight)').replace(
-                        '\\n', '\n') in qml
-            assert qml.count('        minimumSize:') == 1
-            assert qml.count('        maximumSize:') == 1
-            assert 'onImplicitHeightChanged: reanchorOnChange()' in qml
-            assert 'onWidthChanged: reanchorOnChange()' in qml
-            assert 'onHeightChanged: reanchorOnChange()' in qml
+            assert 'readonly property bool captureCompactMode: root.settingsOpen' in qml
+            assert 'onCaptureCompactModeChanged: {' in qml
+            assert 'if (root.settingsOpen) return;' in qml
             assert 'resizeForSettingsMode()' in qml
+        assert qml.count('        minimumSize:') == 1, surface
+        assert qml.count('        maximumSize:') == 1, surface
     assert network.count('readonly property string activeMonitorName:') == 1
     clipboard = (rendered / "ClipboardMenu.qml").read_text()
     assert clipboard.count('readonly property string activeMonitorName:') == 1
