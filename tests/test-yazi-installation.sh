@@ -127,6 +127,15 @@ bash -n "$tmp/apply-plan.sh"
     printf '%s\t%s\t%s\t%s\t%s\n' \
       "$class" "$rel" "$local_file" "$target_file" "$baseline_file" >>"$plan"
   done
+  # User-owned Lua and plugins are intentionally absent from the managed
+  # manifest. Validate that nearby stock updates cannot damage them.
+  custom="$HOME_DIR/.config/yazi/custom.lua"
+  user_plugin="$HOME_DIR/.config/yazi/plugins/private-custom.yazi/main.lua"
+  mkdir -p -- "$(dirname -- "$user_plugin")"
+  printf '%s\n' '-- personal Yazi code, never a managed file' >"$custom"
+  printf '%s\n' '-- private plugin, never a managed file' >"$user_plugin"
+  cp -- "$custom" "$tmp/personal-custom-expected"
+  cp -- "$user_plugin" "$tmp/personal-plugin-expected"
   apply_plan "$plan" || fail 'Yazi preserve-mode apply_plan failed'
   for rel in \
     .config/yazi/init.lua \
@@ -143,6 +152,46 @@ bash -n "$tmp/apply-plan.sh"
     grep -Fqx "release:$rel" "$HOME_DIR/$rel" ||
       fail "Unmodified/new/unrelated managed file did not update: $rel"
   done
+
+  cmp -s -- "$tmp/personal-custom-expected" "$custom" ||
+    fail "Unmanaged Yazi custom.lua was altered by preserve update"
+  cmp -s -- "$tmp/personal-plugin-expected" "$user_plugin" ||
+    fail "Unmanaged Yazi private plugin was altered by preserve update"
+
+  # A later release can reclassify personalized files after advancing the
+  # managed baseline. They must still survive that second preserve update.
+  second_plan="$tmp/yazi-second-plan"
+  : >"$second_plan"
+  for item in \
+    "LEGACY .config/yazi/init.lua" \
+    "BOTH .config/yazi/keymap.toml" \
+    "ORPHANED .config/yazi/plugins/my-plugin.yazi/main.lua"
+  do
+    read -r class rel <<<"$item"
+    printf '%s\t%s\t%s\t%s\t%s\n' \
+      "$class" "$rel" "$HOME_DIR/$rel" \
+      "$tmp/yazi-release/$rel" "$tmp/yazi-baseline/$rel" >>"$second_plan"
+  done
+  new_plugin_rel=.config/yazi/plugins/stock-added.yazi/main.lua
+  new_plugin="$HOME_DIR/$new_plugin_rel"
+  release_plugin="$tmp/yazi-release/$new_plugin_rel"
+  mkdir -p -- "$(dirname -- "$release_plugin")"
+  printf 'release:%s\n' "$new_plugin_rel" >"$release_plugin"
+  printf 'NEW\t%s\t%s\t%s\t%s\n' \
+    "$new_plugin_rel" "$new_plugin" "$release_plugin" \
+    "$tmp/yazi-baseline/$new_plugin_rel" >>"$second_plan"
+  apply_plan "$second_plan" || fail 'Repeated Yazi preserve-mode update failed'
+  for rel in .config/yazi/init.lua .config/yazi/keymap.toml \
+    .config/yazi/plugins/my-plugin.yazi/main.lua; do
+    grep -Fqx "local:$rel" "$HOME_DIR/$rel" ||
+      fail "Repeated update replaced customized Yazi file: $rel"
+  done
+  grep -Fqx "release:$new_plugin_rel" "$new_plugin" ||
+    fail 'Repeated update did not install a new stock Yazi plugin'
+  cmp -s -- "$tmp/personal-custom-expected" "$custom" ||
+    fail "Repeated update altered untracked Yazi custom.lua"
+  cmp -s -- "$tmp/personal-plugin-expected" "$user_plugin" ||
+    fail "Repeated update altered untracked Yazi private plugin"
 
   # Deliberately selecting clean mode must still permit replacing Yazi.
   # shellcheck disable=SC2034 # observed by dynamically sourced apply_plan
