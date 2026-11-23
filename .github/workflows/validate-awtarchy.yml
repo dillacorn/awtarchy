@@ -66,6 +66,7 @@ jobs:
           bash -n config/hypr/scripts/awtarchy-tips-tui.sh
           bash -n config/hypr/scripts/ddc_brightness.sh
           bash -n config/hypr/scripts/default_terminal.sh
+          bash -n config/awtarchy/scripts/default_terminal.sh
           bash -n config/hypr/scripts/dim_display.sh
           bash -n config/hypr/scripts/hypr-ddc-brightness.sh
           bash -n config/hypr/scripts/hypr_quicksettings.sh
@@ -451,6 +452,7 @@ jobs:
           bash tests/test-flyout-runtime-centering.sh
           bash tests/test-launcher-fast-path.sh
           bash tests/test-foot-terminal-migration.sh
+          python3 tests/test-shared-terminal.py
           python3 tests/test-theme-login-restore.py
           bash tests/test-foot-ssh-term.sh
           python3 tests/test-foot-live-theme.py
