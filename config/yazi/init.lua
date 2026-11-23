@@ -2893,3 +2893,29 @@ end, 400, Status.RIGHT)
 Status:children_add(function(self)
     return self:modified_time()
 end, 500, Status.RIGHT)
+
+-- BEGIN AWTARCHY USER CUSTOM LUA
+-- Optional, user-owned extension. Create custom.lua alongside init.lua.
+-- This file is NOT managed by Awtarchy. Missing file: no changes or errors.
+-- Invalid Lua: fail visibly rather than silently losing custom behavior.
+do
+    local root = os.getenv("YAZI_CONFIG_HOME")
+    if not root or root == "" then
+        local home = os.getenv("HOME")
+        local xdg = os.getenv("XDG_CONFIG_HOME")
+        if xdg and xdg ~= "" then
+            root = xdg .. "/yazi"
+        elseif home and home ~= "" then
+            root = home .. "/.config/yazi"
+        end
+    end
+    if root and root ~= "" then
+        local custom = root .. package.config:sub(1, 1) .. "custom.lua"
+        local file = io.open(custom, "r")
+        if file then
+            file:close()
+            dofile(custom)
+        end
+    end
+end
+-- END AWTARCHY USER CUSTOM LUA
