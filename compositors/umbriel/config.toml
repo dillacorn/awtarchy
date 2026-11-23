@@ -142,8 +142,10 @@ sensitivity = 0.0
 follows_mouse = "sloppy"
 hover_raises = false
 
+# NumLock on an embedded laptop keypad turns letter keys into digits.
+# Default to off; users can opt in through their native Umbriel config.
 [input.keyboard]
-numlock_toggle = true
+numlock_toggle = false
 
 # ───────────────────────────────────────────────────────────────────────────────
 # PER-MOUSE OVERRIDES
