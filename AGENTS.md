@@ -16,7 +16,7 @@ If this file conflicts with the current implementation, verify the implementatio
 
 Apply the user's authorization to the requested operation and work. The maintainer now requires one explicit **final** approval before each new merge/release delivery, even when earlier conversation granted broad permission to proceed when checks look good.
 
-**Final approval checkpoint (maintainer decision, 2026-11-22):** Finish scoped fixes and validation on a testing branch, verify the live issue/PR release-readiness gate (normally only #229 and #295 may remain open; for **v4.4.0 only**, twelve specific issues are explicitly deferred to v4.4.1 by the maintainer), and present unresolved runtime risks. Before merging for publication or enabling any release publisher, ask one brief version-specific question, for example: **"v4.4.0 is ready. Approve merge and release?"** Stop until the maintainer explicitly approves. A previous open-ended instruction to release "if everything looks good" is not final approval for a new candidate. Avoid repeatedly asking while work is incomplete; ask only once the candidate is genuinely ready.
+**Final approval checkpoint (maintainer decision, 2026-11-22):** Finish scoped fixes and validation on a testing branch, verify the live issue/PR release-readiness gate (normally only #229 and #295 may remain open; v4.4.0 had a historical one-time exception, and any proposed v4.4.1 exception requires separate exact-version approval), and present unresolved runtime risks. Before merging for publication or enabling any release publisher, ask one brief version-specific question, for example: **"v4.4.0 is ready. Approve merge and release?"** Stop until the maintainer explicitly approves. A previous open-ended instruction to release "if everything looks good" is not final approval for a new candidate. Avoid repeatedly asking while work is incomplete; ask only once the candidate is genuinely ready.
 
 - **Implementation is not publication.** A request to investigate, fix, revise, implement, or test permits that scoped work and appropriate feature branches/pull requests; it does not by itself authorize merging to the default branch, creating a tag, or publishing a release.
 - **Awtarchy release terminology:** When the maintainer asks for a "minor release" without specifying a version, treat that as a small patch release: increment only the last numeric component by 1 (for example, `v4.3.1` to `v4.3.2`). Do **not** interpret "minor" as a SemVer middle-component bump unless the maintainer explicitly specifies that version.
@@ -48,6 +48,32 @@ acceptance tests as runtime verified without evidence. Any change to the
 deferral list, publisher, or proposed release target is a new candidate that
 requires renewed final approval under the checkpoint above. Retire the
 version-specific publishing workflow after successful publication.
+
+### Conditional v4.4.1 release proposal (requires explicit final approval)
+
+The v4.4.1 preparation branch proposes a **single-release-only** exception for
+open issues #383 (physical Umbriel capture-pixel testing), #386 (reported,
+unreproduced HDR switching on gaming hardware) and #397 (upstream portal
+requester-relative OBS picker placement). They are **not fixed** merely
+because an exact-version release gate can defer them. The maintained
+implementation/regression issues #347, #348, #349, #352, #354 and #355
+were independently reviewed and closed as source/CI-validated, with any
+unperformed physical Sway/runtime tests expressly disclosed on their issues.
+
+This is not advance permission to ship. The candidate must be reviewed,
+validated, and explicitly approved for **v4.4.1** by the maintainer before
+merging or creating/enabling a release publisher. The proposed
+`.github/scripts/check-release-readiness.py --version v4.4.1` accepts only
+those three specified issues plus the existing #229/#295 exceptions. Every
+other open issue and **every** open PR (including draft PR #417) still blocks.
+Calls without a version, or for v4.4.2 and later, keep the original
+#229/#295-only gate. Recheck live status immediately before writing a release.
+
+Release notes must plainly state that a native capture rule's existence does
+not prove screenshot/OBS/portal pixel exclusion; an Umbriel runtime result
+must not be invented. Do not close deferred issues, imply HDR was diagnosed,
+or route all portal pickers to workspace 10. Require fresh final approval if
+the candidate's version, issue set, privacy claims or publisher scope changes.
 
 ## Supplemental LLM working guidance
 
