@@ -27,6 +27,9 @@ assert '$config/awtarchy/scripts/idle_inhibitor_global.sh' in ((TRIAL / "idle-ac
 assert '$config/awtarchy/scripts/obs_output_active.sh' in ((TRIAL / "idle-action.sh").read_text())
 assert 'configHome + "/awtarchy/scripts/idle_inhibitor_global.sh"' in (ROOT / "config/quickshell/awtarchy/SystemState.qml").read_text()
 assert (ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes() == (ROOT / "config/hypr/scripts/idle_inhibitor_global.sh").read_bytes()
+bar_idle_hide = (ROOT / "config/hypr/scripts/quickshell_bar_idle_hide.sh").read_text()
+assert 'INHIBITOR_SH="$CONF/awtarchy/scripts/idle_inhibitor_global.sh"' in bar_idle_hide
+assert 'INHIBITOR_SH="$CONF/hypr/scripts/idle_inhibitor_global.sh"' not in bar_idle_hide
 assert '".config/sway/awtarchy/scripts/idle-manager.py"' in (TRIAL / "sync.py").read_text()
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:

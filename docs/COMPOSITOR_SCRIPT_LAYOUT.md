@@ -44,9 +44,12 @@ compositor shell manager path, calling the one shared Quickshell state backend.
 The original Hyprland state entrypoint remains installed and unchanged for
 compatibility. Personal edits to compositor wrappers and shared destinations
 remain protected by managed update baselines.
-The bar's `SystemState.qml` and the Sway/Umbriel idle guards use the same
-shared idle inhibitor backend. Its historical Hyprland copy remains intact
-for compatibility, but optional compositors no longer depend on that copy.
+The bar's `SystemState.qml`, Sway/Umbriel idle guards and Hyprland's
+idle-triggered bar-hiding action use the same shared idle inhibitor backend.
+Hyprland's login sound reads the shared screenshot-sound preferences, and its
+update notifications launch through the shared Foot helper. These active
+callers do not require the old Hyprland duplicates; historical Hyprland
+script entrypoints remain installed for existing user customizations.
 
 Firefox's Umbriel/Sway wake-lock selection is a **native compositor/session environment** rule,
 not a shared polling script. `MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit` forces
