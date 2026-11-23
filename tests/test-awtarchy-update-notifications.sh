@@ -502,10 +502,16 @@ EOF_CAPTURE
 chmod 0755 "${fakebin}/foot"
 
 held_home="${TMPD}/held-home"
-mkdir -p -- "$held_home"
+mkdir -p -- "$held_home/.config/awtarchy/scripts"
+# The legacy Hyprland terminal path now delegates to the installed shared
+# helper. Stage its verified release source in this isolated test home;
+# never write into the GitHub runner's actual ~/.config.
+install -m 0755 -- "${ROOT}/config/awtarchy/scripts/default_terminal.sh" \
+  "$held_home/.config/awtarchy/scripts/default_terminal.sh"
 printf '%s\n' 'printf "profile-marker\\n"' >"${held_home}/.bash_profile"
 if env \
   HOME="$held_home" \
+  XDG_CONFIG_HOME="$held_home/.config" \
   PATH="${fakebin}:${PATH}" \
   AWTARCHY_TEST_TERMINAL_CAPTURE="${held_home}/capture.json" \
   AWTARCHY_TEST_TERMINAL_OUTPUT="${held_home}/output" \
