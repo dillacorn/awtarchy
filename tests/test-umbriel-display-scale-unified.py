@@ -66,13 +66,13 @@ with tempfile.TemporaryDirectory() as tmp:
     renderer.render(ROOT, output)
     qml = (output / "DisplayScaleSettings.qml").read_text(encoding="utf-8")
     assert qml.count('["python3", root.displayScaleScript,') == 2
-    assert "/umbriel/awtarchy/display-settings.py" in qml
+    assert "/umbriel/awtarchy/scripts/display-settings.py" in qml
     assert "/hypr/scripts/quickshell_display_scale.sh" not in qml
     assert '["bash", root.displayScaleScript,' not in qml
 
 sync = (ROOT / "compositors/umbriel/sync.py").read_text(encoding="utf-8")
 native = (ROOT / "compositors/umbriel/native-config.toml").read_text(encoding="utf-8")
 assert '"display-settings.py"' in sync
-assert 'awtarchy/display-settings.toml' in native
+assert 'awtarchy/config/display-settings.toml' in native
 assert 'display-scales.toml' not in native
 print("PASS: Umbriel Quick Settings scaling shares the wdisplays persistence owner.")

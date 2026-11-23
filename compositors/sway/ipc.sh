@@ -11,7 +11,7 @@ case "$target:$method" in
     launcher:toggle|powermenu:begin|clipboard:toggle|notifications:toggle|notifications:hideFirstPopup|quicksettings:toggle|themes:toggle|control:toggleLockscreenEditor) ;;
     *) printf 'Unsupported Sway IPC target: %s/%s\n' "$target" "$method" >&2; exit 2 ;;
 esac
-manager="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial/quickshell.sh"
+manager="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts/quickshell.sh"
 [[ -f "$manager" && ! -L "$manager" ]] || { printf 'Sway Quickshell manager missing\n' >&2; exit 1; }
 
 # A zero exit status from qs does not necessarily mean an IPC target exists.

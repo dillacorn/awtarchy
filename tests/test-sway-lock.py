@@ -50,7 +50,7 @@ assert "consume-prepared)" in capture_source
 with tempfile.TemporaryDirectory(prefix="sway-lock-test-") as t:
     home = Path(t)
     config = home / "config"
-    manager = config / "sway/awtarchy-trial/lock-manager.sh"
+    manager = config / "sway/awtarchy/scripts/lock-manager.sh"
     manager.parent.mkdir(parents=True)
     bin_path = home / "bin"
     bin_path.mkdir()
@@ -120,7 +120,7 @@ with tempfile.TemporaryDirectory(prefix="sway-lock-test-") as t:
     # No fallback path: when Quickshell is missing, lock and power commands
     # refuse the operation rather than showing the unthemed swaylock screen.
     manager.unlink()
-    capture = config / "sway/awtarchy-trial/lock-capture.sh"
+    capture = config / "sway/awtarchy/scripts/lock-capture.sh"
     capture.write_text(
         "#!/usr/bin/env bash\n"
         "printf 'capture:%s\\n' \"$*\" >>\"$AWTARCHY_LOCK_TEST_LOG\"\n"

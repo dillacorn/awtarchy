@@ -22,7 +22,7 @@ for script in (HELPER, LAUNCHER):
 launcher_source = LAUNCHER.read_text()
 assert 'case "${XDG_CURRENT_DESKTOP,,}" in' in launcher_source
 assert 'hypr/scripts/splitratio_steam.sh' in launcher_source
-assert 'umbriel/awtarchy/steam-layout.sh' in launcher_source
+assert 'umbriel/awtarchy/scripts/steam-layout.sh' in launcher_source
 assert 'umbriel' in launcher_source and 'hyprland' in launcher_source
 assert '"$splitratio" >/dev/null 2>&1 &' in launcher_source
 assert '"steam-layout.sh"' in SYNC.read_text()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 import importlib.util
 import json
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -20,6 +21,112 @@ for script in (TRIAL / "session.sh", TRIAL / "awtwall.sh", TRIAL / "ipc.sh",
                TRIAL / "runtime-rules.sh", TRIAL / "diagnose-session.sh",
                ROOT / "local/bin/awtarchy"):
     subprocess.run(["bash", "-n", str(script)], check=True)
+# The protected VPN is a normal XDG toplevel, so the native compositor
+# positions only that exact window, never the focused app or an unknown ID.
+positioner = TRIAL / "vpn-position.py"
+spec = importlib.util.spec_from_file_location("umbriel_vpn_positioner", positioner)
+position_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(position_module)
+assert position_module.POSITIONS["top"] == ("top_right", 8, 0)
+assert position_module.POSITIONS["bottom"] == ("bottom_right", 8, 0)
+assert position_module.POSITIONS["left"] == ("bottom_left", 0, 8)
+assert position_module.POSITIONS["right"] == ("bottom_right", 0, 8)
+assert position_module.POSITIONS["top-center"] == ("top", 0, 0)
+valid_vpn = {"app_id": "awtarchy-umbriel-quickshell",
+             "title": "Awtarchy WireGuard VPN", "id": "vpn-13",
+             "output": "DP-1", "floating": True, "visible": True}
+assert position_module.find_vpn_window([valid_vpn], "DP-1") == "vpn-13"
+assert position_module.find_vpn_window([valid_vpn], "HDMI-A-1") is None
+assert position_module.anchors_for("launcher", "top", -1, 1920) == ("top_left", 0, 0)
+assert position_module.anchors_for("quick-settings", "bottom", -1, 1920) == ("bottom", 0, 0)
+assert position_module.anchors_for("network", "top", -1, 1920) == ("top_right", 8, 0)
+assert position_module.anchors_for("notifications", "top", 1850, 1920) == ("top_right", 70, 0)
+# Live layout changes use the exact Pending title; opening common surfaces
+# uses the native first-frame rule without executing a placement command.
+with patch.object(position_module, "require_session"), patch.object(
+        position_module, "place_title") as placed:
+    position_module.place_flyout("DP-1", "bottom", "quick-settings", -1, 1920)
+    placed.assert_called_once_with(
+        "DP-1",
+        ("Awtarchy Flyout quick-settings bottom Pending",
+         "Awtarchy Flyout quick-settings bottom Protected",
+         "Awtarchy Flyout quick-settings bottom Public"), "bottom", 0, 0)
+with patch.object(position_module, "require_session"), patch.object(
+        position_module, "place_title") as placed:
+    position_module.place_flyout("DP-1", "top", "notifications", 1850, 1920)
+    placed.assert_called_once_with(
+        "DP-1",
+        ("Awtarchy Flyout notifications top Pending",
+         "Awtarchy Flyout notifications top Protected",
+         "Awtarchy Flyout notifications top Public"), "top_right", 70, 0)
+# A mapped flyout is no longer named Pending. Dynamic re-anchoring must
+# resolve its exact Protected/Public title on the correct output immediately,
+# and must never move another client or any ambiguous competing state.
+for state in ("Protected", "Public"):
+    candidate = {**valid_vpn, "title": f"Awtarchy Flyout quick-settings top {state}"}
+    inventory = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=json.dumps([candidate]))
+    moved = subprocess.CompletedProcess(args=[], returncode=0, stdout="")
+    titles = tuple(f"Awtarchy Flyout quick-settings top {s}"
+                   for s in ("Pending", "Protected", "Public"))
+    with patch.object(position_module.subprocess, "run",
+                      side_effect=[inventory, moved]) as invoked:
+        with patch.object(position_module.time, "sleep") as slept:
+            position_module.place_title("DP-1", titles, "top", 0, 0)
+            slept.assert_not_called()
+        assert invoked.call_count == 2
+        assert invoked.call_args_list[1].args[0] == [
+            "umbriel", "msg", "window-move-to", "top", "0", "0",
+            "--window", "vpn-13"
+        ]
+    with patch.object(position_module.subprocess, "run",
+                      return_value=inventory) as invoked:
+        with patch.object(position_module.time, "sleep"):
+            try:
+                position_module.place_title("HDMI-A-1", titles, "top", 0, 0)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Off-output window must not be moved")
+        assert all(call.args[0][:2] != ["umbriel", "msg"]
+                   for call in invoked.call_args_list)
+ambiguous = subprocess.CompletedProcess(
+    args=[], returncode=0, stdout=json.dumps([
+        {**valid_vpn, "title": "Awtarchy Flyout quick-settings top Pending"},
+        {**valid_vpn, "title": "Awtarchy Flyout quick-settings top Protected"}
+    ]))
+with patch.object(position_module.subprocess, "run",
+                  return_value=ambiguous) as invoked:
+    try:
+        position_module.place_title(
+            "DP-1", tuple(f"Awtarchy Flyout quick-settings top {s}"
+                          for s in ("Pending", "Protected", "Public")),
+            "top", 0, 0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Competing capture states must never be moved")
+    assert invoked.call_count == 1
+valid_pending = {**valid_vpn, "title": "Awtarchy Flyout vpn Pending"}
+assert position_module.find_window([valid_pending], "DP-1",
+                                   "Awtarchy Flyout vpn Pending") == "vpn-13"
+assert position_module.find_window([valid_vpn], "DP-1",
+                                   "Awtarchy Flyout vpn Pending") is None
+assert position_module.find_vpn_window([
+    {**valid_vpn, "title": "Another application"}], "DP-1") is None
+assert position_module.find_vpn_window([
+    {**valid_vpn, "floating": False}], "DP-1") is None
+assert position_module.find_vpn_window([
+    {**valid_vpn, "visible": False}], "DP-1") is None
+try:
+    position_module.find_vpn_window([valid_vpn, valid_vpn], "DP-1")
+except ValueError:
+    pass
+else:
+    raise AssertionError("Ambiguous protected VPN windows must not be moved")
+sync_inventory = (TRIAL / "sync.py").read_text()
+assert '"sensitive-capture.sh", "vpn-position.py"' in sync_inventory
+
 # The Umbriel VPN flyout must fail closed until layer-shell capture
 # exclusion is verified. A failed lock must never open a private VPN panel.
 vpn_gate = TRIAL / "sensitive-capture.sh"
@@ -33,7 +140,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
                               timeout=8)
     denied = vpn_command("lock")
     assert denied.returncode != 0
-    assert "cannot currently exclude Quickshell layer-shell VPN panels" in denied.stderr
+    assert "Umbriel VPN:" in denied.stderr
     assert vpn_command("unlock").returncode == 0
     assert vpn_command("not-an-action").returncode != 0
     assert vpn_command("lock", dict(env, XDG_CURRENT_DESKTOP="sway")).returncode != 0
@@ -44,6 +151,101 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
                              env=env, capture_output=True, text=True, timeout=8)
     assert missing.returncode != 0, "Missing helper must reach process exit handler"
     assert not (Path(temp) / ".config").exists(), "VPN privacy gate wrote state"
+
+# A native-protected VPN toplevel may open only after effective rule reload.
+# Simulate IPC and installed files under a private home; no real VPN data.
+with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
+    home = Path(temp)
+    cfg = home / ".config"
+    native = cfg / "umbriel/awtarchy/config/config.toml"
+    entry = cfg / "umbriel/config.toml"
+    shell_file = cfg / "quickshell/awtarchy-umbriel/shell.qml"
+    network_file = cfg / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
+    for path in (entry, native, shell_file, network_file):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    original_config = (TRIAL / "config.toml").read_text()
+    native.write_text(original_config)
+    entry.write_text((TRIAL / "native-config.toml").read_text())
+    for name in ("theme.toml", "display.toml", "capture-rules.toml", "floating-rules.toml"):
+        (native.parent / name).write_text("# fixture\n")
+    shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
+    network_file.write_text(
+        'readonly property bool vpnLayerCaptureSupported: false\n'
+        'visible: root.vpnOpen && root.vpnLayerCaptureSupported\n'
+        'FloatingWindow {\n        id: protectedVpnWindow\n'
+        'visible: root.vpnOpen && !root.vpnPrivacyOpening\n'
+    )
+    fakebin = home / "fakebin"
+    fakebin.mkdir()
+    umbrella = fakebin / "umbriel"
+    # Real Umbriel CLI returns no text on a successful 'msg' action; its
+    # raw socket reply is JSON, but the CLI unwraps that before printing.
+    umbrella.write_text(
+        '#!/usr/bin/env bash\n'
+        'if [[ "$1" == config && "$2" == validate ]]; then\n'
+        '  if [[ "__DOLLAR__{FAKE_UMBRIEL_VALIDATE_FAIL:-0}" == 1 ]]; then\n'
+        '    printf "invalid native config\\n" >&2\n'
+        '    false\n'
+        '  else\n'
+        '    printf \'{"valid":true,"diagnostics":[]}\\n\'\n'
+        '  fi\n'
+        'elif [[ "$1" == config && "$2" == get && "$3" == window_rule && "$4" == --json ]]; then\n'
+        '  if [[ "${FAKE_UMBRIEL_EFFECTIVE_FAIL:-0}" == 1 ]]; then\n'
+        '    printf "error: no live rule inspection\\n" >&2\n'
+        '    false\n'
+        '  elif [[ "${FAKE_UMBRIEL_EFFECTIVE_ABSENT:-0}" == 1 ]]; then\n'
+        '    printf \'{"value":[],"override":true}\\n\'\n'
+        '  elif [[ "${FAKE_UMBRIEL_EFFECTIVE_OVERRIDE:-0}" == 1 ]]; then\n'
+        '    printf \'{"value":[{"match":{"app_id":"^awtarchy-umbriel-quickshell$"},"block_capture":true},{"block_capture":false}],"override":true}\\n\'\n'
+        '  else\n'
+        '    printf \'{"value":[{"match":{"app_id":"^awtarchy-umbriel-quickshell$"},"block_capture":true}],"override":false}\\n\'\n'
+        '  fi\n'
+        'elif [[ "$1" == msg && "$2" == config-reload ]]; then\n'
+        '  if [[ "__DOLLAR__{FAKE_UMBRIEL_FAIL:-0}" == 1 ]]; then\n'
+        '    printf "error: reload refused\\n" >&2\n'
+        '    false\n'
+        '  else\n'
+        '    : # success: no stdout, status zero\n'
+        '  fi\n'
+        'else\n'
+        '  printf "unsupported Umbriel command\\n" >&2\n'
+        '  false\n'
+        'fi\n'
+    )
+    umbrella.write_text(umbrella.read_text().replace("__DOLLAR__", "$"))
+    umbrella.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(cfg),
+               PATH=str(fakebin) + os.pathsep + os.environ["PATH"],
+               XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-test")
+    def gate(environment=env):
+        return subprocess.run(["bash", str(vpn_gate), "network", "lock"],
+                              env=environment, capture_output=True, text=True,
+                              timeout=10)
+    approved = gate()
+    assert approved.returncode == 0, approved.stderr
+    assert gate(dict(env, FAKE_UMBRIEL_FAIL="1")).returncode != 0
+    assert gate(dict(env, FAKE_UMBRIEL_VALIDATE_FAIL="1")).returncode != 0
+    assert gate(dict(env, FAKE_UMBRIEL_EFFECTIVE_FAIL="1")).returncode != 0
+    assert gate(dict(env, FAKE_UMBRIEL_EFFECTIVE_ABSENT="1")).returncode != 0
+    assert gate(dict(env, FAKE_UMBRIEL_EFFECTIVE_OVERRIDE="1")).returncode != 0
+    assert 'json.load(sys.stdin)' in vpn_gate.read_text(), "Explicit live config-get JSON must be inspected"
+    override = native.parent / "capture-rules.toml"
+    override.write_text('[[window_rule]]\nmatch.app_id = "^awtarchy-umbriel-quickshell$"\nblock_capture = false\n')
+    assert gate().returncode != 0, "Later include must not revoke protection"
+    override.write_text("# fixture\n")
+    entry.write_text("# Missing managed include\n")
+    assert gate().returncode != 0, "A native session without the rules must fail"
+    entry.write_text((TRIAL / "native-config.toml").read_text())
+    shell_file.write_text("// no AppId pragma\n")
+    assert gate().returncode != 0, "Missing QS app id must fail closed"
+    shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
+    native.write_text(original_config.replace(
+        'shadow = false\nblock_capture = true\n',
+        'shadow = false\nblock_capture = false\n', 1))
+    assert gate().returncode != 0, "Unprotected XDG VPN must fail closed"
+    native.write_text(original_config)
+    network_file.write_text("readonly property bool vpnLayerCaptureSupported: true\n")
+    assert gate().returncode != 0, "A layer-shell VPN must remain unmapped"
 
 config = tomllib.loads((TRIAL / "config.toml").read_text())
 # Native Umbriel spawn/keybind applications must inherit the Qt palette
@@ -60,6 +262,119 @@ for key, value in (("QT_QPA_PLATFORMTHEME", "qt5ct:qt6ct"),
 qt6 = (ROOT / "config/qt6ct/qt6ct.conf").read_text()
 assert "style=kvantum-dark" in qt6
 assert "color_scheme_path=/usr/share/qt6ct/colors/darker.conf" in qt6
+# Optional-compositor-only installs must include the style plugin and palette.
+umbriel_install = (TRIAL / "manage.sh").read_text()
+qt_deps = umbriel_install.split("for app in ", 1)[1].split("; do", 1)[0].split()
+for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
+            "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
+            "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt"):
+    assert pkg in qt_deps, (pkg, qt_deps)
+# The Awtarchy WireGuard editor is a separate Foot XDG toplevel, not a
+# Quickshell layer surface. Keep its actual app-id protected by Umbriel.
+wireguard = (ROOT / "config/hypr/scripts/quickshell_wireguard.sh").read_text()
+assert 'EDITOR_CLASS="awtarchy-vpn-editor"' in wireguard
+assert 'foot --app-id "$EDITOR_CLASS"' in wireguard
+vpn_editor = next((r for r in config["window_rule"]
+                   if r.get("match", {}).get("app_id") ==
+                       "^awtarchy-vpn-editor$"), None)
+assert vpn_editor is not None and vpn_editor["block_capture"] is True
+assert vpn_editor["default_floating"] is True
+
+# Share picker/dialog floating must never change the ordinary OBS
+# Studio workspace-10 tile. Awtarchy explicitly keeps the native portal
+# window floating even if its app_id is not the OBS app_id.
+protected_shell = next((r for r in config["window_rule"]
+                        if r.get("match", {}).get("app_id") ==
+                           "^awtarchy-umbriel-quickshell$"), None)
+assert protected_shell is not None
+assert protected_shell["block_capture"] is True
+assert protected_shell["default_floating"] is True
+assert protected_shell["title_bar"] == "off"
+public_rules = [r for r in config["window_rule"]
+                if r.get("match", {}).get("app_id") ==
+                    "^awtarchy-umbriel-quickshell$"
+                and r.get("block_capture") is False]
+assert len(public_rules) == 1
+assert public_rules[0]["match"]["title"] == (
+    "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
+    "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
+    "|vpn (center|top|bottom|left|right|top-center|bottom-center|"
+    "left-center|right-center)) Public$")
+vpn_initial_positions = {
+    "center": ("center", 0, 0),
+    "top": ("top_right", 8, 0),
+    "bottom": ("bottom_right", 8, 0),
+    "left": ("bottom_left", 0, 8),
+    "right": ("bottom_right", 0, 8),
+    "top-center": ("top", 0, 0),
+    "bottom-center": ("bottom", 0, 0),
+    "left-center": ("left", 0, 0),
+    "right-center": ("right", 0, 0),
+}
+for placement, (anchor, x, y) in vpn_initial_positions.items():
+    native = [r for r in config["window_rule"]
+              if r.get("match", {}) == {
+                  "app_id": "^awtarchy-umbriel-quickshell$",
+                  "title": f"^Awtarchy Flyout vpn {placement} (Pending|Protected|Public)$"}]
+    assert len(native) == 1, (placement, native)
+    assert native[0].get("default_position") == {
+        "anchor": anchor, "x": x, "y": y}, placement
+# Notification open uses the same native first-map rule as the other
+# bar surfaces. Repositioning a mapped panel preserves its exact title.
+for placement, (anchor, x, y) in vpn_initial_positions.items():
+    native = [r for r in config["window_rule"]
+              if r.get("match", {}) == {
+                  "app_id": "^awtarchy-umbriel-quickshell$",
+                  "title": f"^Awtarchy Flyout notifications {placement} (Pending|Protected|Public)$"}]
+    assert len(native) == 1, (placement, native)
+    assert native[0].get("default_position") == {
+        "anchor": anchor, "x": x, "y": y}, placement
+# The common bar flyouts must have a first-frame native anchor for EVERY
+# supported bar edge, not only a post-map process and 190 ms reveal wait.
+for regex, sample_role in (
+        ("launcher", "launcher"),
+        ("clipboard|quick-settings", "quick-settings"),
+        ("network|bluetooth|battery", "network")):
+    for placement in position_module.POSITIONS:
+        anchor, x, y = position_module.anchors_for(sample_role, placement, -1, 1920)
+        rule = [r for r in config["window_rule"]
+                if r.get("match", {}) == {
+                    "app_id": "^awtarchy-umbriel-quickshell$",
+                    "title": (f"^Awtarchy Flyout ({regex}) {placement} "
+                              "(Pending|Protected|Public)$")}]
+        assert len(rule) == 1, (regex, placement, rule)
+        assert rule[0]["default_position"] == {
+            "anchor": anchor, "x": x, "y": y}, (regex, placement)
+pending_rules = [r for r in config["window_rule"]
+                 if r.get("match", {}).get("title", "").endswith(" Pending$")]
+assert len(pending_rules) == 1 and pending_rules[0]["opacity"] == 0.0
+assert pending_rules[0]["match"] == {
+    "app_id": "^awtarchy-umbriel-quickshell$",
+    "title": ("^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
+              "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
+              "|vpn (center|top|bottom|left|right|top-center|bottom-center|"
+              "left-center|right-center)) Pending$"),
+}
+assert config["animation"]["windows_in"]["style"] == "fade"
+assert config["animation"]["windows_out"]["style"] == "fade"
+assert "scale" not in config["animation"]["windows_in"]
+assert "scale" not in config["animation"]["windows_out"]
+assert config["animation"]["windows_move"]["duration_ms"] == 165
+assert config["general"]["focus_on_activate"] is False
+window_rules = config["window_rule"]
+obs_dialog = next((r for r in window_rules
+                   if r.get("match", {}).get("app_id") ==
+                       "^(obs|com[.]obsproject[.]Studio)$"
+                   and r.get("match", {}).get("is_dialog") is True), None)
+assert obs_dialog is not None and obs_dialog["default_floating"] is True
+native_picker = next((r for r in window_rules
+                      if r.get("match", {}).get("app_id") ==
+                          "^dev[.]noctalia[.]UmbrielSharePicker$"), None)
+assert native_picker is not None and native_picker["default_floating"] is True
+assert all(r.get("default_floating") is not True
+           for r in window_rules
+           if r.get("default_workspace") == "10")
+
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key. Bind it to
 # Alt while retaining Awtarchy's Super keyboard navigation explicitly.
@@ -156,17 +471,17 @@ resize_actions = {
 for mod in ("Alt", "Super"):
     for key, direction in resize_actions.items():
         assert keybinds[f"{mod}+Ctrl+{key}"] == (
-            "spawn python3 ~/.config/umbriel/awtarchy/resize.py " + direction)
+            "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py " + direction)
     for direction in ("Left", "Right", "Up", "Down"):
         assert keybinds[mod + "+Ctrl+Shift+" + direction] == (
             "workspace-move-to-output-" + direction.lower())
 for key, direction in resize_actions.items():
     assert keybinds[f"submap[noalt],Super+Ctrl+{key}"] == (
-        "spawn python3 ~/.config/umbriel/awtarchy/resize.py " + direction)
+        "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py " + direction)
 for key, direction in {"Y": "left", "O": "right",
                        "U": "up", "I": "down"}.items():
     assert keybinds[f"Alt+{key}"] == (
-        "spawn python3 ~/.config/umbriel/awtarchy/resize.py " + direction)
+        "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py " + direction)
 assert not any(action.startswith(("window-modify-width-", "window-modify-height-",
                                   "window-modify-primary-", "window-modify-secondary-"))
                for action in keybinds.values())
@@ -182,10 +497,12 @@ for mode in ("noalt", "mouse", "vm"):
 assert 'boolean:transient:true' in (TRIAL / "mode-control.py").read_text()
 assert "submap: ON" in (TRIAL / "mode-control.py").read_text()
 assert config["general"]["autostart"] == [
-    "bash ~/.config/umbriel/awtarchy/session.sh"]
+    "bash ~/.config/umbriel/awtarchy/scripts/session.sh"]
 assert "tearing" not in (TRIAL / "config.toml").read_text().split(
     "[general]", 1)[1].split("[layout]", 1)[0]
 assert "umbriel-git" in (TRIAL / "manage.sh").read_text()
+assert 'awtarchy/scripts/awtwall.sh' in (TRIAL / "awtwall.sh").read_text()
+assert 'result[home / ".config/awtarchy/scripts/awtwall.sh"]' in (TRIAL / "sync.py").read_text()
 assert "yay -S --needed umbriel-git" in (TRIAL / "manage.sh").read_text()
 assert "/usr/share/wayland-sessions/umbriel.desktop" in (TRIAL / "manage.sh").read_text()
 assert "Ly visibility is not yet verified" in (TRIAL / "manage.sh").read_text()
@@ -196,6 +513,13 @@ diagnostic = (TRIAL / "diagnose-session.sh").read_text()
 assert "systemctl show ly.service --no-pager" in diagnostic
 assert "pacman -Qo --" in diagnostic
 assert "waylandsessions" in diagnostic
+assert "timeout 8 umbriel outputs --json" in diagnostic
+assert "timeout 8 umbriel color --json" in diagnostic
+assert "One snapshot cannot establish repeated HDR transitions" in diagnostic
+# Awtarchy must not guess HDR support or override a user's output mode.
+assert "hdr = " not in (TRIAL / "config.toml").read_text()
+display_source = (TRIAL / "display-settings.py").read_text()
+assert 'FIELDS = ("enabled", "mode", "position", "scale", "transform", "vrr")' in display_source
 assert "awtarchy-umbriel" in (TRIAL / "render-quickshell.py").read_text()
 assert '"Install Umbriel"' in (ROOT / "local/bin/awtarchy").read_text()
 launcher = (ROOT / "local/bin/awtarchy").read_text()
@@ -322,27 +646,187 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
     network = (rendered / "NetworkMenu.qml").read_text()
     assert 'readonly property bool vpnLayerCaptureSupported: false' in network
-    assert 'if (!vpnLayerCaptureSupported) {' in network
+    assert 'if (!vpnLayerCaptureSupported) {' not in network
+    assert 'FloatingWindow {\n        id: protectedVpnWindow' in network
+    assert 'active: protectedVpnWindow.visible' in network
+    assert 'visible: root.vpnOpen && !root.vpnPrivacyOpening' in network
+    assert 'implicitWidth: root.configuredPanelWidth' in network
+    assert 'implicitHeight: root.configuredPanelHeight' in network
+    assert 'screen: root.activeScreen' in network
+    vpn_window = network.split('    FloatingWindow {\n        id: protectedVpnWindow', 1)[1].split('    IpcHandler {', 1)[0]
+    assert 'title: "Awtarchy Flyout vpn " + root.placement + " "' in vpn_window
+    assert 'onVisibleChanged:' in vpn_window
+    assert 'vpnFadeDelay.restart();' in vpn_window
+    assert 'vpnFadeDelay.stop();' in vpn_window
+    assert 'property bool vpnPositionReady: false' in vpn_window
+    assert 'id: vpnFadeDelay' in vpn_window
+    assert 'interval: 0' in vpn_window
+    assert 'opacity: protectedVpnWindow.vpnPositionReady ? 1 : 0' in vpn_window
+    assert 'enabled: FlyoutManager.animationsEnabled' in vpn_window
+    assert 'duration: 140' in vpn_window
+    assert 'vpnPositionProcess' not in vpn_window
+    assert 'window-move-to' not in vpn_window
+    assert '/umbriel/awtarchy/scripts/vpn-position.py' not in vpn_window
+    assert 'vpnOpen = true;' in network
+    assert 'networkWindow.visible = false;' in network
+    assert 'networkWindow.visible || protectedVpnWindow.visible' in network
+    assert '//@ pragma AppId awtarchy-umbriel-quickshell' in (rendered / "shell.qml").read_text()
     assert 'visible: root.vpnOpen && root.vpnLayerCaptureSupported' in network
-    assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/sensitive-capture.sh"' in network
+    assert 'sensitiveCaptureScript: configHome + "/umbriel/awtarchy/scripts/sensitive-capture.sh"' in network
     assert 'vpnPrivacyProcess.exec(["bash", root.sensitiveCaptureScript, "network", "lock"])' in network
     assert 'root.vpnPrivacyError = "Cannot verify screenshot or screen-share protection' in network
     assert 'visible: root.vpnPrivacyError.length > 0 && !root.settingsOpen' in network
     assert 'if (exitCode !== 0)' in network
     assert 'root.vpnOpen = false;' in network
+    vpn_section = (rendered / "NetworkVpnSection.qml").read_text()
+    assert 'helper: configHome + "/awtarchy/scripts/quickshell_wireguard.sh"' in vpn_section
+    assert "/hypr/scripts/quickshell_wireguard.sh" not in vpn_section
+    assert 'readonly property bool vpnLayerCaptureSupported: false' in network
     assert 'root.showVpnAfterPrivacyLock();' in network
     capture_eye = (rendered / "CaptureEyeButton.qml").read_text()
-    assert 'opacity: 0.4' in capture_eye, "Unsupported eye icon must appear disabled"
-    assert 'onClicked: {}' in capture_eye
-    assert 'onClicked: root.clicked()' not in capture_eye
-    assert 'ToolTip.visible: captureMouse.containsMouse' in capture_eye
-    assert "Capture exclusion is unavailable for Quickshell flyouts" in capture_eye
-    for surface in ("Launcher.qml", "ClipboardMenu.qml", "Notifications.qml",
-                    "NetworkMenu.qml", "QuickSettings.qml",
-                    "BluetoothMenu.qml", "BatteryMenu.qml"):
+    assert 'opacity: root.locked ? 0.5 : 1' in capture_eye
+    assert 'onClicked: root.clicked()' in capture_eye
+    assert 'enabled: !root.locked' in capture_eye
+    assert 'onClicked: {}' not in capture_eye
+    flyout_roles = {
+        "Launcher.qml": "launcher",
+        "ClipboardMenu.qml": "clipboard",
+        "Notifications.qml": "notifications",
+        "NetworkMenu.qml": "network",
+        "QuickSettings.qml": "quick-settings",
+        "BluetoothMenu.qml": "bluetooth",
+        "BatteryMenu.qml": "battery",
+    }
+    for surface, role in flyout_roles.items():
         qml = (rendered / surface).read_text()
-        assert 'readonly property bool captureAllowed: true' in qml, surface
+        # Quickshell rejects duplicate declarations even when the source QML
+        # passes text-based checks. Verify root-level property names for every
+        # generated surface, not only the capture state string.
+        root_qml = qml.split("    FloatingWindow {", 1)[0]
+        properties = re.findall(
+            r"(?m)^    (?:readonly )?property\s+\S+\s+(\w+)\s*:",
+            root_qml,
+        )
+        assert len(properties) == len(set(properties)), (
+            surface, [name for name in properties if properties.count(name) > 1])
+        assert 'readonly property bool captureAllowed: true' not in qml, surface
+        assert 'savedView.captureAllowed !== captureAllowed' in qml, surface
         assert 'CaptureEyeButton {' in qml, surface
+        assert 'FloatingWindow {' in qml, surface
+        # No translated Bash "prepare" process may delay a bar click.
+        assert 'prepareProcess.exec(preparation.args);' not in qml, surface
+        expected_finish = ("finishPreparedCenterOpen" if surface == "Notifications.qml"
+                           else "finishPreparedOpen")
+        assert f'{expected_finish}(0, false);' in qml, surface
+        assert f'title: "Awtarchy Flyout {role} "' in qml, surface
+        assert (f'title: "Awtarchy Flyout {role} " + placement + " " + '
+                in qml), surface
+        assert 'Qt.callLater(() => {' in qml, surface
+        assert 'if (!visible || captureMappedOnce) return;' in qml, surface
+        assert 'captureMappedOnce = true;' in qml, surface
+        assert 'if (visible) capturePlacementDelay.restart();' not in qml, surface
+        assert 'if (!visible || !captureMappedOnce) return;' in qml, surface
+        assert 'capturePositionReady ? (root.captureAllowed ? "Public" : "Protected")' in qml, surface
+        assert 'root.toggleCaptureAllowed();' in qml or 'onClicked: root.toggleCaptureAllowed()' in qml, surface
+        assert 'capturePlacementProcess.exec([' in qml, surface
+        assert 'id: captureRevealDelay' in qml, surface
+        assert 'interval: 10' in qml, surface
+        assert 'interval: 190' in qml, surface
+        assert 'captureRevealDelay.restart();' in qml, surface
+        assert 'captureRevealDelay.stop();' in qml, surface
+        assert 'capturePositionReady = true;' in qml, surface
+        assert 'captureMappedOnce = true;' in qml, surface
+        prefix = ('root.launcherPositioned' if surface == "Launcher.qml"
+                  else 'root.panelPresented')
+        assert (f'opacity: {prefix} && ' in qml
+                and 'capturePositionReady ? 1 : 0' in qml), surface
+        assert 'onResizeCommitted:' not in qml, surface
+        # A moved/resized XDG window must not retain unsaved geometry on
+        # reopen. Lock briefly to the requested saved/draft size, then allow
+        # native mouse resizing once the compositor acknowledges the size.
+        assert 'property bool captureRestoringGeometry: true' in qml, surface
+        assert 'readonly property int captureTargetWidth: Math.round(implicitWidth)' in qml, surface
+        assert 'readonly property int captureTargetHeight: Math.round(implicitHeight)' in qml, surface
+        assert 'function settleCapturedGeometry()' in qml, surface
+        assert 'minimumSize: captureRestoringGeometry' in qml, surface
+        assert 'maximumSize: captureRestoringGeometry' in qml, surface
+        assert 'onImplicitWidthChanged: {' in qml, surface
+        assert 'onImplicitHeightChanged: {' in qml, surface
+        assert 'captureRestoringGeometry = true;' in qml, surface
+        assert 'Qt.callLater(() => ' in qml and '.settleCapturedGeometry());' in qml, surface
+        assert 'if (!captureMappedOnce) captureRevealDelay.restart();' in qml, surface
+        assert 'if (!captureMappedOnce) capturePositionReady = false;' in qml, surface
+        assert 'capturePositionReady = false;\n            capturePlacementDelay.restart()' not in qml, surface
+        source_flyout = (ROOT / "config/quickshell/awtarchy" / surface).read_text()
+        def qml_function(name):
+            begin = source_flyout.index("    function " + name + "(")
+            open_brace = source_flyout.index("{", begin)
+            depth = 0
+            for i in range(open_brace, len(source_flyout)):
+                if source_flyout[i] == "{":
+                    depth += 1
+                elif source_flyout[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return source_flyout[open_brace + 1:i]
+            raise ValueError("Unbalanced source flyout function: " + name)
+        reset = qml_function("resetDisplaySettings")
+        save = qml_function("saveDisplaySettings")
+        discard = qml_function("discardDraft")
+        assert "savedView = (" not in reset, surface
+        # Reset must use the existing fail-closed eye action for an immediate
+        # capture-policy update instead of changing the QML flag without IPC.
+        assert 'if (captureAllowed)\n            toggleCaptureAllowed();' in reset, surface
+        assert 'captureAllowedOverride = 0;' not in reset, surface
+        assert "reset-monitor" not in reset and "reset-flyout" not in reset, surface
+        assert '"save-view"' in save if surface == "Launcher.qml" else '"save-flyout"' in save, surface
+        assert 'savedView.captureAllowed !== captureAllowed' not in save, surface
+        assert 'savedView.' in discard, surface
+        assert 'defaults previewed; use Save to keep them' in reset, surface
+        if surface == "Launcher.qml":
+            assert 'launcherWindow.captureRestoringGeometry = true;' in qml
+            assert ('launcherWindow.captureRestoringGeometry ? Math.round('
+                    'launcherWindow.implicitWidth)') in qml
+        else:
+            assert 'captureRestoringGeometry ? configuredPanelWidth :' in qml, surface
+            assert 'captureRestoringGeometry ? configuredPanelHeight :' in qml, surface
+            assert '.captureRestoringGeometry = true;' in qml, surface
+        if surface == "QuickSettings.qml":
+            assert ('if (settingsOpen && settingsDirty && !resetSizeDraftPending)\n'
+                    '            discardDraft();') in source_flyout
+            assert 'BarState.quickSettingsDefaultSizeFor(activeMonitorName)' in reset
+            assert 'resetSizeDraftPending = true;' in reset
+            assert 'applyWindowSize(defaults.width, defaults.height);' in reset
+            assert 'readonly property bool settingsDirty: resetSizeDraftPending' in qml
+            assert ('const width = resetSizeDraftPending ? configuredPanelWidth'
+                    ' : livePanelWidth;') in save
+            assert ('const height = resetSizeDraftPending ? configuredPanelHeight'
+                    ' : livePanelHeight;') in save
+            assert ('implicitHeight: root.settingsOpen ? root.settingsModePanelHeight'
+                    ' : root.configuredPanelHeight') in qml
+            assert 'readonly property bool captureCompactMode: root.settingsOpen' in qml
+            assert 'onCaptureCompactModeChanged: {' in qml
+            assert 'if (root.settingsOpen) return;' in qml
+            assert 'resizeForSettingsMode()' in qml
+        assert qml.count('        minimumSize:') == 1, surface
+        assert qml.count('        maximumSize:') == 1, surface
+    assert network.count('readonly property string activeMonitorName:') == 1
+    clipboard = (rendered / "ClipboardMenu.qml").read_text()
+    assert clipboard.count('readonly property string activeMonitorName:') == 1
+    notification = (rendered / "Notifications.qml").read_text()
+    assert notification.count('readonly property int effectivePopupLimit:') == 1
+    assert 'title: "Awtarchy Flyout vpn " + root.placement + " "' in network
+    assert 'property bool vpnCaptureAllowed: false' in network
+    assert 'onClicked: root.vpnCaptureAllowed = !root.vpnCaptureAllowed' in network
+    assert 'root.vpnCaptureAllowed ? "Public" : "Protected"' in vpn_window
+    assert "vpnCaptureAllowed = false;" in network
+    panel_settings = (rendered / "FlyoutSettings.qml").read_text()
+    assert 'readonly property bool effectiveCaptureAllowed: captureAllowed' in panel_settings
+    assert 'captureToggleRequested();' in panel_settings
+    for name in ("NetworkMenu.qml", "BluetoothMenu.qml"):
+        qml = (rendered / name).read_text()
+        assert 'onCaptureToggleRequested: root.toggleCaptureAllowed()' in qml
+        assert 'captureAllowed: root.captureAllowed' in qml
     assert (rendered / "UmbrielFlyoutWindow.qml").is_file()
     live_flyout = (rendered / "UmbrielFlyoutWindow.qml").read_text()
     assert "popup.resizeCommitted(popup.resizePreviewWidth," in live_flyout
@@ -377,15 +861,15 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert 'visible: root.quickSettingsSectionVisible("submap")' in quick
     bridge = (rendered / "UmbrielBridge.qml").read_text()
     assert "workspace-events.py" in bridge and "SplitParser" in bridge
-    assert "/umbriel/awtarchy/workspace-events.py" in bridge
-    assert "/umbriel/awtarchy/toggle-utility.py" in bridge
+    assert "/umbriel/awtarchy/scripts/workspace-events.py" in bridge
+    assert "/umbriel/awtarchy/scripts/toggle-utility.py" in bridge
     assert "/umbriel/awtarchy-trial/" not in bridge
     assert "interval: 700" not in bridge
     guard = (rendered / "ScreenShareGuardCard.qml").read_text()
-    assert "/umbriel/awtarchy/screenshare-guard.sh" in guard
-    assert "Quickshell flyouts are not protected in Umbriel." in guard
+    assert "/umbriel/awtarchy/scripts/screenshare-guard.sh" in guard
+    assert "Umbriel XDG flyouts have individual capture-protection eyes." in guard
     floating = (rendered / "FloatingWindowsState.qml").read_text()
-    assert "/umbriel/awtarchy/floating-windows.sh" in floating
+    assert "/umbriel/awtarchy/scripts/floating-windows.sh" in floating
     assert "awtarchy-umbriel-floating-windows-state" in floating
     assert "awtarchy-umbriel" in (rendered / "shell.qml").read_text()
     bar_labels = (rendered / "Bar.qml").read_text()
@@ -418,13 +902,18 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert (home / ".config/umbriel/config.toml").exists()
         # The managed native include carries theme environment into genuine
         # compositor-spawned Qt applications, not merely session.sh children.
-        installed_config = home / ".config/umbriel/awtarchy/config.toml"
+        installed_config = home / ".config/umbriel/awtarchy/config/config.toml"
         installed_env = tomllib.loads(installed_config.read_text())["environment"]
         assert installed_env["QT_QPA_PLATFORMTHEME"] == "qt5ct:qt6ct"
         assert installed_env["QT6CT_PLATFORM_PLUGIN"] == "qt6ct"
-        gate_target = home / ".config/umbriel/awtarchy/sensitive-capture.sh"
+        gate_target = home / ".config/umbriel/awtarchy/scripts/sensitive-capture.sh"
         assert gate_target.read_bytes() == vpn_gate.read_bytes()
         assert os.access(gate_target, os.X_OK), "Umbriel VPN privacy gate is not executable"
+        vpn_shared = home / ".config/awtarchy/scripts/quickshell_wireguard.sh"
+        assert vpn_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/quickshell_wireguard.sh").read_bytes()
+        assert os.access(vpn_shared, os.X_OK)
+        # No dependency on a Hyprland-only installation for WireGuard.
+        assert "hypr/scripts" not in (home / ".config/quickshell/awtarchy-umbriel/NetworkVpnSection.qml").read_text()
         restore_shared = home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"
         assert restore_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh").read_bytes()
         foot_shared = home / ".config/awtarchy/scripts/foot_theme_live.py"
@@ -436,10 +925,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
             ROOT / "config/awtarchy/scripts/default_applications.py").read_bytes()
         assert "/awtarchy/scripts/default_applications.py" in (
             TRIAL / "config.toml").read_text()
-        display = home / ".config/umbriel/awtarchy/display.toml"
+        display = home / ".config/umbriel/awtarchy/config/display.toml"
         assert display.is_file()
         assert "keybinds" not in tomllib.loads(display.read_text())
-        assert "awtarchy/display.toml" in (TRIAL / "native-config.toml").read_text()
+        assert "awtarchy/config/display.toml" in (TRIAL / "native-config.toml").read_text()
         assert "awtarchy/migrated.toml" not in (TRIAL / "native-config.toml").read_text()
         assert not (display.parent / "migrated.toml").exists()
         # A saved display profile, including personal edits, never reimports
@@ -448,32 +937,37 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         sync.reconcile(ROOT, home, "apply")
         assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
         assert "keybinds" not in tomllib.loads(display.read_text())
-        assert (home / ".config/umbriel/awtarchy/diagnose-session.sh").read_bytes() == (
+        assert (home / ".config/umbriel/awtarchy/scripts/diagnose-session.sh").read_bytes() == (
             TRIAL / "diagnose-session.sh").read_bytes()
-        awtwall_launcher = home / ".config/umbriel/awtarchy/awtwall.sh"
+        awtwall_launcher = home / ".config/umbriel/awtarchy/scripts/awtwall.sh"
         assert awtwall_launcher.is_file()
-        assert "/usr/bin/awtwall" in awtwall_launcher.read_text()
+        shared_awtwall = home / ".config/awtarchy/scripts/awtwall.sh"
+        assert shared_awtwall.read_bytes() == (ROOT / "config/awtarchy/scripts/awtwall.sh").read_bytes()
+        assert "awtarchy/scripts/awtwall.sh" in awtwall_launcher.read_text()
+        assert "/usr/bin/awtwall" in shared_awtwall.read_text()
         assert 'bash "$awtwall_launcher" --restore' in (
-            home / ".config/umbriel/awtarchy/session.sh").read_text()
+            home / ".config/umbriel/awtarchy/scripts/session.sh").read_text()
         assert (home / ".config/quickshell/awtarchy-umbriel/shell.qml").exists()
         sound = home / ".config/umbriel/awtarchy"
-        assert (sound / "screenshot_sound.sh").read_bytes() == (
+        assert (sound / "scripts/screenshot_sound.sh").read_bytes() == (
             ROOT / "config/hypr/scripts/screenshot_sound.sh").read_bytes()
-        assert (sound / "awtarchy-login.mp3").read_bytes() == (
+        assert (sound / "assets/awtarchy-login.mp3").read_bytes() == (
             ROOT / "config/hypr/sounds/awtarchy-login.mp3").read_bytes()
-        login_script = (sound / "login-sound.sh").read_text()
-        assert '${XDG_CURRENT_DESKTOP,,}" == umbriel' in login_script
-        assert "awtarchy-umbriel-login-sound.lock" in login_script
-        assert "is-enabled login" in login_script
-        assert "pw-play" in login_script
-        assert 'bash "$trial/login-sound.sh"' in (sound / "session.sh").read_text()
+        login_script = (sound / "scripts/login-sound.sh").read_text()
+        shared_login = home / ".config/awtarchy/scripts/login_sound.sh"
+        assert shared_login.read_bytes() == (ROOT / "config/awtarchy/scripts/login_sound.sh").read_bytes()
+        assert 'bash "$helper" umbriel' in login_script
+        assert 'awtarchy-$mode-login-sound.lock' in shared_login.read_text()
+        assert "is-enabled login" in shared_login.read_text()
+        assert "pw-play" in shared_login.read_text()
+        assert 'bash "$trial/login-sound.sh"' in (sound / "scripts/session.sh").read_text()
         assert 'dirname -- "${BASH_SOURCE[0]}"' in (TRIAL / "capture.sh").read_text()
         assert '$HOME/.config/hypr/scripts/screenshot_sound.sh' not in (TRIAL / "capture.sh").read_text()
-        subprocess.run(["bash", "-n", str(sound / "login-sound.sh")], check=True)
-        scheduler = sound / "scheduler.sh"
+        subprocess.run(["bash", "-n", str(sound / "scripts/login-sound.sh")], check=True)
+        scheduler = sound / "scripts/scheduler.sh"
         assert scheduler.read_bytes() == (TRIAL.parent / "sway/scheduler.sh").read_bytes()
         for script in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
-            assert (sound / script).read_bytes() == (
+            assert (sound / "scripts" / script).read_bytes() == (
                 ROOT / "config/hypr/scripts" / script).read_bytes()
         subprocess.run(["bash", "-n", str(scheduler)], check=True)
         env = {**os.environ, "XDG_STATE_HOME": str(home / ".local/state"),
@@ -489,13 +983,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
                                   "bar-position", "DP-1", "top"],
                                   env=env, capture_output=True, text=True, timeout=10)
         assert rejected.returncode != 0
-        steam_helper = home / ".config/umbriel/awtarchy/steam-layout.sh"
+        steam_helper = home / ".config/umbriel/awtarchy/scripts/steam-layout.sh"
         assert steam_helper.read_bytes() == (TRIAL / "steam-layout.sh").read_bytes()
         assert os.access(steam_helper, os.X_OK)
-        helper = home / ".config/umbriel/awtarchy/application-state.sh"
+        helper = home / ".config/umbriel/awtarchy/scripts/application-state.sh"
         assert helper.is_file()
         assert "/awtarchy/scripts/quickshell_application_state.sh" in helper.read_text()
-        assert "/umbriel/awtarchy/quickshell.sh" in helper.read_text()
+        assert "/umbriel/awtarchy/scripts/quickshell.sh" in helper.read_text()
         shared_state = home / ".config/awtarchy/scripts/quickshell_application_state.sh"
         source_state = ROOT / "config/awtarchy/scripts/quickshell_application_state.sh"
         assert shared_state.read_bytes() == source_state.read_bytes()
@@ -504,11 +998,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert shared_idle.read_bytes() == (
             ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes()
         assert os.access(shared_idle, os.X_OK)
-        settings = home / ".config/umbriel/awtarchy/quicksettings.py"
+        settings = home / ".config/umbriel/awtarchy/scripts/quicksettings.py"
         assert "mode-control.py" in settings.read_text()
         assert "toggle-utility.py" in settings.read_text()
         assert ".casefold() != \"umbriel\"" in settings.read_text()
-        wrapper = home / ".config/umbriel/awtarchy/quicksettings.sh"
+        wrapper = home / ".config/umbriel/awtarchy/scripts/quicksettings.sh"
         assert '== umbriel' in wrapper.read_text()
         assert "${XDG_CURRENT_DESKTOP,,}" in wrapper.read_text()
         personal = home / ".config/quickshell/awtarchy-umbriel/Bar.qml"
@@ -517,7 +1011,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         # baseline was saved. An explicit re-stage must adopt only exact
         # managed contents, restore missing files, and preserve the custom bar.
         initial_baseline = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
-        restored_manager = home / ".config/umbriel/awtarchy/quickshell.sh"
+        restored_manager = home / ".config/umbriel/awtarchy/scripts/quickshell.sh"
         expected_manager = restored_manager.read_bytes()
         initial_baseline.unlink()
         restored_manager.unlink()
@@ -527,7 +1021,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert restored_manager.read_bytes() == expected_manager
         assert initial_baseline.is_file()
         adopted = json.loads(initial_baseline.read_text())["hashes"]
-        assert ".config/umbriel/awtarchy/quickshell.sh" in adopted
+        assert ".config/umbriel/awtarchy/scripts/quickshell.sh" in adopted
         assert ".config/quickshell/awtarchy-umbriel/Bar.qml" not in adopted
         assert personal.read_text() == "personal Umbriel bar; do not overwrite"
         native = home / ".config/umbriel/config.toml"
@@ -536,7 +1030,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         # The old file remains untouched while only displays become active.
         old_data = ('[output."DP-3"]\nscale = 1.0\n'
                     '[keybinds]\n"Alt+H" = "window-close"\n')
-        legacy = display.parent / "migrated.toml"
+        legacy = display.parent.parent / "migrated.toml"
         legacy.write_text(old_data)
         display.unlink()
         sync.reconcile(ROOT, home, "apply")
@@ -550,7 +1044,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         # Simulate an updated immutable release: preview must be read-only,
         # apply must back up the exact old managed file, and a customized
         # Quickshell component must remain untouched.
-        session = home / ".config/umbriel/awtarchy/session.sh"
+        session = home / ".config/umbriel/awtarchy/scripts/session.sh"
         original_session = session.read_bytes()
         desired_original = sync.desired_files
 
@@ -623,7 +1117,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
 with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
     root = Path(temp)
     home = root / "home"
-    target = home / ".config/umbriel/awtarchy"
+    target = home / ".config/umbriel/awtarchy/scripts"
     target.mkdir(parents=True)
     fakebin = root / "bin"
     fakebin.mkdir()

@@ -49,7 +49,7 @@ def check(scenario, expected_code, expected_events, error_text=None):
         qs = binpath / "qs"
         qs.write_text(QS)
         qs.chmod(0o755)
-        manager = parent / "config/sway/awtarchy-trial/quickshell.sh"
+        manager = parent / "config/sway/awtarchy/scripts/quickshell.sh"
         manager.parent.mkdir(parents=True)
         manager.write_text(MANAGER)
         events = parent / "events"

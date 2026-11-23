@@ -177,7 +177,7 @@ printf '%s\n' "$name" >"$STATE_DIR/active-theme-sway"
 
 # Apply Sway borders immediately without contacting the other compositor.
 if [[ "${XDG_CURRENT_DESKTOP:-}" == "sway" && -n "${SWAYSOCK:-}" ]]; then
-    border_helper="$CONFIG_HOME/sway/awtarchy-trial/theme-colors.sh"
+    border_helper="$CONFIG_HOME/sway/awtarchy/scripts/theme-colors.sh"
     [[ -f "$border_helper" && ! -L "$border_helper" ]] || {
         printf 'Sway theme border helper unavailable: %s\n' "$border_helper" >&2
         exit 1

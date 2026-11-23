@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 HOME = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-TRIAL = HOME / "sway/awtarchy-trial"
+TRIAL = HOME / "sway/awtarchy/scripts"
 MANAGER = TRIAL / "quickshell.sh"
 OUTPUT_INFO = TRIAL / "monitor-info.py"
 DDC_STATUS = TRIAL / "ddc.sh"

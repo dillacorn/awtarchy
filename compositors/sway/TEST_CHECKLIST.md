@@ -124,7 +124,7 @@ A commit and static CI pass do not prove working Quickshell/Wayland behavior.
 - [ ] The root-owned Sway Ly wrapper is backed up/upgraded only when stock; custom edits are preserved. A normal future login inherits the Qt5/Qt6 theme list for every Sway-launched application.
 - [ ] A user-provided `sway-mimeapps.list` folder override is preserved and produces an explicit warning instead of being overwritten.
 - [ ] Power menu lock, suspend and shutdown have correct safeguards.
-- [ ] `python3 ~/.config/sway/awtarchy-trial/idle-manager.py status` reports `running` without duplicates after Sway reload or managed update.
+- [ ] `python3 ~/.config/sway/awtarchy/scripts/idle-manager.py status` reports `running` without duplicates after Sway reload or managed update.
 - [ ] Idle after 3 minutes locks using the existing secure Quickshell lockscreen (never swaylock).
 - [ ] Idle after 4 minutes powers displays off; input wakes the displays to the secure lockscreen.
 - [ ] Idle after 9 minutes attempts suspend without overriding systemd/logind sleep inhibitors, and returns to usable displays upon wake.
@@ -149,7 +149,7 @@ From an actual **Sway** terminal:
 swaymsg -r -t get_workspaces
 swaymsg -r -t get_outputs
 qs -c awtarchy-sway ipc call control ping
-python3 "$HOME/.config/sway/awtarchy-trial/workspace-state.py"
+python3 "$HOME/.config/sway/awtarchy/scripts/workspace-state.py"
 ```
 
 For a misassigned application, use `swaymsg -r -t get_tree` and inspect the

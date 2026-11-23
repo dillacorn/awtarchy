@@ -50,8 +50,10 @@ QT6CT_PLATFORM_PLUGIN = "qt6ct"
 # ───────────────────────────────────────────────────────────────────────────────
 
 [general]
-autostart = ["bash ~/.config/umbriel/awtarchy/session.sh"]
+autostart = ["bash ~/.config/umbriel/awtarchy/scripts/session.sh"]
 show_cheatsheet = false
+# Ignore XDG activation requests from apps on other workspaces.
+focus_on_activate = false
 # Umbriel has a single native modifier for mouse-move and mouse-resize.
 # Use Alt for both drags; bind desktop keyboard actions explicitly to Super.
 mod_key = "Alt"
@@ -82,8 +84,8 @@ buttons = ["minimize", "maximize", "close"]
 enabled = false
 
 # Umbriel supports different timing primitives from Hyprland. These are a
-# conservative translation of Awtarchy's fast pop-in, fade and window motion
-# profile; no heavy animation effects or forced workspace slide.
+# conservative translation of Awtarchy's fast fades and window motion
+# profile; no scaling on window open/close or forced workspace slide.
 
 [animation]
 enabled = true
@@ -92,14 +94,12 @@ curve = "0.23,1.0,0.32,1.0"
 
 [animation.windows_in]
 enabled = true
-style = "popin"
-scale = 0.87
+style = "fade"
 duration_ms = 125
 
 [animation.windows_out]
 enabled = true
-style = "popin"
-scale = 0.87
+style = "fade"
 duration_ms = 95
 curve = "linear"
 
@@ -282,43 +282,43 @@ numlock_toggle = true
 "Alt+Shift+Return" = "spawn foot"
 "Super+Shift+Return" = "spawn foot"
 "Alt+Return" = "spawn foot"
-"Super+D" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
-"Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
-"Super+P" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh powermenu begin"
-"Super+N" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications toggle"
-"Super+C" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh clipboard toggle"
-"Super+Alt+BackSpace" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh quicksettings toggle"
-"Super+Alt+E" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh control toggleLockscreenEditor"
-"Super+Alt+Equal" = "spawn bash ~/.config/umbriel/awtarchy/hypr-ddc-brightness.sh up 5"
-"Super+Alt+Minus" = "spawn bash ~/.config/umbriel/awtarchy/hypr-ddc-brightness.sh down 5"
-"Super+T" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh themes toggle"
-"Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py displays"
-"Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
+"Super+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
+"Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
+"Super+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh powermenu begin"
+"Super+N" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications toggle"
+"Super+C" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh clipboard toggle"
+"Super+Alt+BackSpace" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh quicksettings toggle"
+"Super+Alt+E" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh control toggleLockscreenEditor"
+"Super+Alt+Equal" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh up 5"
+"Super+Alt+Minus" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh down 5"
+"Super+T" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh themes toggle"
+"Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py displays"
+"Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "Super+E" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 "Super+Shift+E" = "spawn foot yazi"
 "Super+B" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
-"Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py default-apps"
-"Super+W" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wallpicker"
-"Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-current"
-"Super+Ctrl+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-all"
-"Super+Alt+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-all-different"
-"Alt+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py btop"
-"Super+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py btop"
-"Alt+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py maccel"
-"Super+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py maccel"
-"Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wiremix"
-"Super+V" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wiremix"
-"Super+Alt+G" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py smtty"
+"Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
+"Super+W" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wallpicker"
+"Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-current"
+"Super+Ctrl+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-all"
+"Super+Alt+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-all-different"
+"Alt+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py btop"
+"Super+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py btop"
+"Alt+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
+"Super+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
+"Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
+"Super+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
+"Super+Alt+G" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty"
 "Super+Alt+L" = "spawn smtty -S -l"
-"Super+Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py smtty-O"
+"Super+Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty-O"
 "Super+Alt+K" = "spawn smtty -k"
 "Alt+Shift+C" = "spawn foot --app-id awtarchy-qalc qalc"
 "Super+Shift+C" = "spawn foot --app-id awtarchy-qalc qalc"
-"Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh area"
-"Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh window"
-"Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh display"
-"Super+Shift+D" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh display-copy"
-"Print" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh print"
+"Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
+"Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
+"Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display"
+"Super+Shift+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display-copy"
+"Print" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh print"
 
 # Window management
 "Super+Q" = "window-close"
@@ -361,11 +361,11 @@ numlock_toggle = true
 
 # Notification dismissal
 # Dismiss the first notification popup; do not substitute the launcher.
-"Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"Alt+Ctrl+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"Alt+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"Alt+Ctrl+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"Super+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
+"Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"Alt+Ctrl+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"Alt+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"Alt+Ctrl+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"Super+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
 
 # Arrow-key navigation / output transfer
 "Super+Left" = "window-focus-left"
@@ -403,32 +403,32 @@ numlock_toggle = true
 # The isolated helper checks real Umbriel IPC geometry and refuses unsafe
 # boundaries; floating/other layouts retain native extent controls.
 # Ctrl+Shift+arrows retain Hyprland's workspace-transfer meaning.
-"Alt+Ctrl+Left" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py left"
-"Super+Ctrl+Left" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py left"
-"Alt+Ctrl+Right" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py right"
-"Super+Ctrl+Right" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py right"
-"Alt+Ctrl+Up" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py up"
-"Super+Ctrl+Up" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py up"
-"Alt+Ctrl+Down" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py down"
-"Super+Ctrl+Down" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py down"
-"Alt+Ctrl+h" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py left"
-"Super+Ctrl+h" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py left"
-"Alt+Ctrl+l" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py right"
-"Super+Ctrl+l" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py right"
-"Alt+Ctrl+k" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py up"
-"Super+Ctrl+k" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py up"
-"Alt+Ctrl+j" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py down"
-"Super+Ctrl+j" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py down"
-"Alt+Y" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py left"
-"Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py right"
-"Alt+U" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py up"
-"Alt+I" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py down"
+"Alt+Ctrl+Left" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py left"
+"Super+Ctrl+Left" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py left"
+"Alt+Ctrl+Right" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py right"
+"Super+Ctrl+Right" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py right"
+"Alt+Ctrl+Up" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py up"
+"Super+Ctrl+Up" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py up"
+"Alt+Ctrl+Down" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py down"
+"Super+Ctrl+Down" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py down"
+"Alt+Ctrl+h" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py left"
+"Super+Ctrl+h" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py left"
+"Alt+Ctrl+l" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py right"
+"Super+Ctrl+l" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py right"
+"Alt+Ctrl+k" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py up"
+"Super+Ctrl+k" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py up"
+"Alt+Ctrl+j" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py down"
+"Super+Ctrl+j" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py down"
+"Alt+Y" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py left"
+"Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py right"
+"Alt+U" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py up"
+"Alt+I" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py down"
 
 # Numbered workspaces
-"Super+BracketLeft" = "spawn python3 ~/.config/umbriel/awtarchy/workspace-nav.py previous"
-"Super+BracketRight" = "spawn python3 ~/.config/umbriel/awtarchy/workspace-nav.py next"
-"Alt+BracketLeft" = "spawn python3 ~/.config/umbriel/awtarchy/workspace-nav.py previous"
-"Alt+BracketRight" = "spawn python3 ~/.config/umbriel/awtarchy/workspace-nav.py next"
+"Super+BracketLeft" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/workspace-nav.py previous"
+"Super+BracketRight" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/workspace-nav.py next"
+"Alt+BracketLeft" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/workspace-nav.py previous"
+"Alt+BracketRight" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/workspace-nav.py next"
 "Super+1" = "workspace-switch --name 1"
 "Super+Shift+1" = "window-move-to-workspace --name 1"
 "Alt+1" = "workspace-switch --name 1"
@@ -482,12 +482,12 @@ numlock_toggle = true
 "XF86AudioPrev" = "spawn playerctl previous"
 
 # Animation toggle
-"Super+A" = "spawn bash ~/.config/umbriel/awtarchy/animations.sh"
+"Super+A" = "spawn bash ~/.config/umbriel/awtarchy/scripts/animations.sh"
 
 # Submap selectors
-"Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle noalt"
-"Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle mouse"
-"Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle vm"
+"Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle noalt"
+"Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle mouse"
+"Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle vm"
 "Super+M" = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
 
 # ───────────────────────────────────────────────────────────────────────────────
@@ -498,46 +498,46 @@ numlock_toggle = true
 "submap[noalt],Super+Alt+B" = "spawn qs -c awtarchy-umbriel ipc call control rotateBarFocused"
 "submap[noalt],Super+Ctrl+B" = "spawn qs -c awtarchy-umbriel ipc call control flipBarFocused"
 "submap[noalt],Super+Alt+Ctrl+B" = "spawn qs -c awtarchy-umbriel ipc call control toggleBarAutoHideFocused"
-"submap[noalt],Super+Alt+BackSpace" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh quicksettings toggle"
-"submap[noalt],Super+Alt+E" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh control toggleLockscreenEditor"
-"submap[noalt],Super+Alt+Equal" = "spawn bash ~/.config/umbriel/awtarchy/hypr-ddc-brightness.sh up 5"
-"submap[noalt],Super+Alt+Minus" = "spawn bash ~/.config/umbriel/awtarchy/hypr-ddc-brightness.sh down 5"
-"submap[noalt],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py default-apps"
-"submap[noalt],Super+Alt+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-all-different"
-"submap[noalt],Super+Alt+G" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py smtty"
+"submap[noalt],Super+Alt+BackSpace" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh quicksettings toggle"
+"submap[noalt],Super+Alt+E" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh control toggleLockscreenEditor"
+"submap[noalt],Super+Alt+Equal" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh up 5"
+"submap[noalt],Super+Alt+Minus" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh down 5"
+"submap[noalt],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
+"submap[noalt],Super+Alt+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-all-different"
+"submap[noalt],Super+Alt+G" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty"
 "submap[noalt],Super+Alt+L" = "spawn smtty -S -l"
-"submap[noalt],Super+Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py smtty-O"
+"submap[noalt],Super+Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty-O"
 "submap[noalt],Super+Alt+K" = "spawn smtty -k"
 "submap[noalt],Super+Return" = "spawn foot"
 "submap[noalt],Super+Shift+Return" = "spawn foot"
 "submap[noalt],Alt+Shift+Return" = "spawn foot"
-"submap[noalt],Super+D" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
-"submap[noalt],Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
-"submap[noalt],Super+P" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh powermenu begin"
-"submap[noalt],Super+N" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications toggle"
-"submap[noalt],Super+C" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh clipboard toggle"
-"submap[noalt],Super+T" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh themes toggle"
-"submap[noalt],Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py displays"
-"submap[noalt],Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
+"submap[noalt],Super+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
+"submap[noalt],Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
+"submap[noalt],Super+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh powermenu begin"
+"submap[noalt],Super+N" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications toggle"
+"submap[noalt],Super+C" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh clipboard toggle"
+"submap[noalt],Super+T" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh themes toggle"
+"submap[noalt],Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py displays"
+"submap[noalt],Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[noalt],Super+E" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 "submap[noalt],Super+Shift+E" = "spawn foot yazi"
 "submap[noalt],Super+B" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
-"submap[noalt],Super+W" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wallpicker"
-"submap[noalt],Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-current"
-"submap[noalt],Super+Ctrl+W" = "spawn bash ~/.config/umbriel/awtarchy/awtwall.sh --random-all"
-"submap[noalt],Super+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py btop"
-"submap[noalt],Alt+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py btop"
-"submap[noalt],Super+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py maccel"
-"submap[noalt],Alt+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py maccel"
-"submap[noalt],Super+V" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wiremix"
-"submap[noalt],Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wiremix"
+"submap[noalt],Super+W" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wallpicker"
+"submap[noalt],Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-current"
+"submap[noalt],Super+Ctrl+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-all"
+"submap[noalt],Super+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py btop"
+"submap[noalt],Alt+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py btop"
+"submap[noalt],Super+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
+"submap[noalt],Alt+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
+"submap[noalt],Super+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
+"submap[noalt],Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
 "submap[noalt],Super+Shift+C" = "spawn foot --app-id awtarchy-qalc qalc"
 "submap[noalt],Alt+Shift+C" = "spawn foot --app-id awtarchy-qalc qalc"
-"submap[noalt],Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh area"
-"submap[noalt],Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh window"
-"submap[noalt],Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh display"
-"submap[noalt],Super+Shift+D" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh display-copy"
-"submap[noalt],Print" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh print"
+"submap[noalt],Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
+"submap[noalt],Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
+"submap[noalt],Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display"
+"submap[noalt],Super+Shift+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display-copy"
+"submap[noalt],Print" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh print"
 "submap[noalt],Super+Q" = "window-close"
 "submap[noalt],Alt+F4" = "window-close"
 "submap[noalt],Alt+Tab" = "window-focus-next"
@@ -557,11 +557,11 @@ numlock_toggle = true
 "submap[noalt],Super+Shift+k" = "window-move-up"
 "submap[noalt],Super+l" = "window-focus-right"
 "submap[noalt],Super+Shift+l" = "window-move-right"
-"submap[noalt],Super+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"submap[noalt],Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"submap[noalt],Alt+Ctrl+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"submap[noalt],Alt+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"submap[noalt],Alt+Ctrl+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
+"submap[noalt],Super+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"submap[noalt],Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"submap[noalt],Alt+Ctrl+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"submap[noalt],Alt+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"submap[noalt],Alt+Ctrl+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
 "submap[noalt],Super+Left" = "window-focus-left"
 "submap[noalt],Super+Shift+Left" = "window-move-left"
 "submap[noalt],Super+Ctrl+Shift+BracketLeft" = "workspace-move-to-output-left"
@@ -576,16 +576,16 @@ numlock_toggle = true
 "submap[noalt],Super+Down" = "window-focus-down"
 "submap[noalt],Super+Shift+Down" = "window-move-down"
 "submap[noalt],Super+Ctrl+Shift+Down" = "workspace-move-to-output-down"
-"submap[noalt],Super+Ctrl+Left" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py left"
-"submap[noalt],Super+Ctrl+Right" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py right"
-"submap[noalt],Super+Ctrl+Up" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py up"
-"submap[noalt],Super+Ctrl+Down" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py down"
-"submap[noalt],Super+Ctrl+h" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py left"
-"submap[noalt],Super+Ctrl+l" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py right"
-"submap[noalt],Super+Ctrl+k" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py up"
-"submap[noalt],Super+Ctrl+j" = "spawn python3 ~/.config/umbriel/awtarchy/resize.py down"
-"submap[noalt],Super+BracketLeft" = "spawn python3 ~/.config/umbriel/awtarchy/workspace-nav.py previous"
-"submap[noalt],Super+BracketRight" = "spawn python3 ~/.config/umbriel/awtarchy/workspace-nav.py next"
+"submap[noalt],Super+Ctrl+Left" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py left"
+"submap[noalt],Super+Ctrl+Right" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py right"
+"submap[noalt],Super+Ctrl+Up" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py up"
+"submap[noalt],Super+Ctrl+Down" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py down"
+"submap[noalt],Super+Ctrl+h" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py left"
+"submap[noalt],Super+Ctrl+l" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py right"
+"submap[noalt],Super+Ctrl+k" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py up"
+"submap[noalt],Super+Ctrl+j" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py down"
+"submap[noalt],Super+BracketLeft" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/workspace-nav.py previous"
+"submap[noalt],Super+BracketRight" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/workspace-nav.py next"
 "submap[noalt],Super+1" = "workspace-switch --name 1"
 "submap[noalt],Super+Shift+1" = "window-move-to-workspace --name 1"
 "submap[noalt],Super+2" = "workspace-switch --name 2"
@@ -615,20 +615,20 @@ numlock_toggle = true
 "submap[noalt],XF86AudioPlay" = "spawn playerctl play-pause"
 "submap[noalt],XF86AudioNext" = "spawn playerctl next"
 "submap[noalt],XF86AudioPrev" = "spawn playerctl previous"
-"submap[noalt],Super+A" = "spawn bash ~/.config/umbriel/awtarchy/animations.sh"
+"submap[noalt],Super+A" = "spawn bash ~/.config/umbriel/awtarchy/scripts/animations.sh"
 "submap[noalt],Super+M" = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
-"submap[noalt],Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle noalt"
-"submap[noalt],Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle mouse"
-"submap[noalt],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle vm"
+"submap[noalt],Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle noalt"
+"submap[noalt],Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle mouse"
+"submap[noalt],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle vm"
 
 # ───────────────────────────────────────────────────────────────────────────────
 # MOUSE SUBMAP
 # ───────────────────────────────────────────────────────────────────────────────
 
 # Native [general].mod_key handles pointer dragging; these keys switch modes.
-"submap[mouse],Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle noalt"
-"submap[mouse],Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle mouse"
-"submap[mouse],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle vm"
+"submap[mouse],Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle noalt"
+"submap[mouse],Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle mouse"
+"submap[mouse],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle vm"
 
 # ───────────────────────────────────────────────────────────────────────────────
 # VIRTUAL MACHINE SUBMAP
@@ -637,16 +637,16 @@ numlock_toggle = true
 # Leave bare Escape for the VM and Quickshell; host actions use Super+Alt.
 "submap[vm],Super+Alt+Q" = "window-close"
 "submap[vm],Super+Alt+F" = "window-toggle-floating"
-"submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"
-"submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py default-apps"
+"submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
+"submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
 "submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc qalc"
 "submap[vm],Super+Alt+Return" = "spawn foot"
-"submap[vm],Super+Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh notifications hideFirstPopup"
-"submap[vm],Super+Alt+X" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh area"
-"submap[vm],Super+Alt+S" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh window"
-"submap[vm],Super+Alt+D" = "spawn bash ~/.config/umbriel/awtarchy/capture.sh display-copy"
+"submap[vm],Super+Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
+"submap[vm],Super+Alt+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
+"submap[vm],Super+Alt+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
+"submap[vm],Super+Alt+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display-copy"
 "submap[vm],Super+Alt+Ctrl+F" = "window-toggle-fullscreen"
-"submap[vm],Super+Alt+Ctrl+V" = "spawn python3 ~/.config/umbriel/awtarchy/toggle-utility.py wiremix"
+"submap[vm],Super+Alt+Ctrl+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
 "submap[vm],Super+Alt+1" = "workspace-switch --name 1"
 "submap[vm],Super+Alt+Shift+1" = "window-move-to-workspace --name 1"
 "submap[vm],Super+Alt+2" = "workspace-switch --name 2"
@@ -667,9 +667,9 @@ numlock_toggle = true
 "submap[vm],Super+Alt+Shift+9" = "window-move-to-workspace --name 9"
 "submap[vm],Super+Alt+0" = "workspace-switch --name 10"
 "submap[vm],Super+Alt+Shift+0" = "window-move-to-workspace --name 10"
-"submap[vm],Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle noalt"
-"submap[vm],Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle mouse"
-"submap[vm],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/mode-control.py toggle vm"
+"submap[vm],Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle noalt"
+"submap[vm],Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle mouse"
+"submap[vm],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle vm"
 
 # ───────────────────────────────────────────────────────────────────────────────
 # RULES
@@ -745,6 +745,299 @@ default_floating = true
 default_floating_size = { width = 0.45, height = 0.50 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
+# Umbriel's capture API excludes XDG windows, not Quickshell layer-shell.
+# The dedicated WireGuard FloatingWindow in the Awtarchy Umbriel Quickshell
+# uses this shell-wide app-id. Install the rule BEFORE mapping VPN contents;
+# never expose VPN profiles in the ordinary Network PanelWindow.
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+default_floating = true
+border_width = 0
+outer_border_width = 0
+corner_radius = 0
+title_bar = "off"
+shadow = false
+block_capture = true
+
+# VPN opens in its final usable-area position. The initial XDG title
+# includes the bar edge, so Umbriel places it BEFORE its first visible frame;
+# do not issue a post-map window-move-to command for this surface.
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn top (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn bottom (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout vpn right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+# First-frame anchors for the capture-protected Quickshell bar flyouts.
+# Umbriel applies default_position before the first visible XDG buffer.
+# The title contains the user's current bar edge, so opening does not need
+# a Python window-ID lookup or a 165 ms animated compositor relocation.
+# Notifications also use first-frame native placement; a bell movement
+# while the panel is open still updates its pixel-exact position separately.
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) top (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) bottom (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (launcher) right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) top (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) bottom (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (clipboard|quick-settings) right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) top (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) bottom (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery) right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_right" }
+# Notification windows use a native initial anchor rather than waiting
+# for Python window discovery, a compositor move, and a reveal timer.
+# This places the first frame at the bar edge. Subsequent live
+# bell repositioning still uses the exact along-edge coordinate.
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications top (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "top_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications bottom (Pending|Protected|Public)$"
+default_position = { x = 8, y = 0, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications left (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications right (Pending|Protected|Public)$"
+default_position = { x = 0, y = 8, anchor = "bottom_right" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications top-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "top" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications bottom-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "bottom" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications left-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "left" }
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout notifications right-center (Pending|Protected|Public)$"
+default_position = { x = 0, y = 0, anchor = "right" }
+# Every Umbriel Quickshell flyout starts capture-protected. Public is an
+# explicit opt-in selected by its eye; changing the title refreshes this
+# dynamic rule immediately without remapping or changing global config.
+# Pending windows stay invisible until placement animation finishes, then
+# Quickshell fades in only the panel contents at their final positions.
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
+opacity = 0.0
+
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
+block_capture = false
+
+# The existing WireGuard profile editor launches Foot with this exact app-id.
+# Keep imported private keys readable locally, but exclude its XDG window from
+# screenshots and screen shares. This does not protect Quickshell layer-shell.
+[[window_rule]]
+match.app_id = "^awtarchy-vpn-editor$"
+default_floating = true
+default_floating_size = { width = 0.60, height = 0.70 }
+default_position = { x = 0, y = 0, anchor = "center" }
+block_capture = true
+
+# OBS's normal studio window remains tiled on workspace 10. Its dialog
+# windows and Umbriel's native portal share picker should float instead.
+[[window_rule]]
+match.app_id = "^(obs|com[.]obsproject[.]Studio)$"
+match.is_dialog = true
+default_floating = true
+default_floating_size = { width = 0.62, height = 0.70 }
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^dev[.]noctalia[.]UmbrielSharePicker$"
+default_floating = true
+default_floating_size = { width = 0.56, height = 0.64 }
+default_position = { x = 0, y = 0, anchor = "center" }
+
 # A fullscreen game can request asynchronous presentation only on an output
 # explicitly configured for tearing in the machine-specific migrated include.
 [[window_rule]]
@@ -755,53 +1048,115 @@ tearing = true
 # Match Sway/Hyprland's normal app placement using GLOBAL named workspaces.
 # A quoted number is a stable identity after transfer; an integer would be
 # a new output-local position and repeat the wrong-monitor bug.
+# Dialogs stay attached to their parent, with native dialog focus handling.
+# Ordinary routed app windows open without taking focus from other workspaces.
 
 [[window_rule]]
 match.app_id = "^(gamescope|steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"
+match.is_dialog = false
 default_workspace = "1"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(firefox|librewolf|Mullvad Browser|Cromite|brave-browser|io[.]github[.]ungoogled_software[.]ungoogled_chromium)$"
+match.is_dialog = false
 default_workspace = "2"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(discord|com[.]discordapp[.]Discord|vesktop|dev[.]vencord[.]Vesktop|brave-app[.]revolt[.]chat__-.*|chat[.]revolt[.]RevoltDesktop|info[.]mumble[.]Mumble|fluxer|Fluxer)$"
+match.is_dialog = false
 default_workspace = "3"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(steam|com[.]valvesoftware[.]Steam|SteamChat|net[.]lutris[.]Lutris|itch|io[.]itch[.]itch|heroic|com[.]heroicgameslauncher[.]hgl|r2modman)$"
+match.is_dialog = false
 default_workspace = "4"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 # Include the XWayland YouTube Music desktop app and browser music webapps.
 match.app_id = "^(Spotify|com[.]spotify[.]Client|brave-music[.]youtube[.]com__-.*|com[.]github[.]th_ch[.]youtube_music)$"
+match.is_dialog = false
 default_workspace = "5"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 # Hyprland also routes this client by title (including unknown app IDs).
 [[window_rule]]
 match.title = "^.*YouTube Music.*$"
+match.is_dialog = false
 default_workspace = "5"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(org[.]telegram[.]desktop|brave-web[.]telegram[.]org__a_-.*|brave-messages[.]google[.]com__-.*|Telegram|Messages)$"
+match.is_dialog = false
 default_workspace = "6"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.title = "^Telegram Web$"
+match.is_dialog = false
 default_workspace = "6"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(Vncviewer|rustdesk)$"
+match.is_dialog = false
 default_workspace = "7"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(com[.]github[.]IsmaelMartinez[.]teams_for_linux)$"
+match.is_dialog = false
 default_workspace = "8"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(kdenlive|org[.]kde[.]kdenlive|org[.]shotcut[.]Shotcut|krita|org[.]kde[.]krita)$"
+match.is_dialog = false
 default_workspace = "9"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false
 
 [[window_rule]]
 match.app_id = "^(obs|com[.]obsproject[.]Studio|gpu-screen-recorder|gpu-screen-recorder-gtk|gpu-screen-recorder-ui|gsr-ui|com[.]dec05eba[.]gpu_screen_recorder)$"
+match.is_dialog = false
 default_workspace = "10"
+# Routed windows must not pull focus from a different workspace.
+default_focused = false
+# Explicit XDG activation tokens must not defeat background placement.
+focus_on_activate = false

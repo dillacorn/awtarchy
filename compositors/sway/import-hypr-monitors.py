@@ -262,7 +262,7 @@ def main():
     ap.add_argument("--from-saved", action="store_true", help="Use only literal saved Hyprland monitor settings")
     ap.add_argument("--config", type=Path, default=Path(
         os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
-    ) / "sway/awtarchy-trial/config")
+    ) / "sway/awtarchy/config/config")
     args = ap.parse_args()
     if os.geteuid() == 0:
         raise ValueError("Do not run monitor import as root")
@@ -285,7 +285,7 @@ def main():
     result = insert_profile(previous, lines)
     # nwg-displays owns this Sway-only file after the first customization.
     # Import only into the untouched stock stub, never into user settings.
-    workspace_target = cfg.parent.parent / "workspaces"
+    workspace_target = cfg.parent.parent.parent / "workspaces"
     stub = "# Sway workspace-to-output bindings saved by nwg-displays. This file belongs to the user after editing.\n"
     if workspace_target.is_symlink() or (workspace_target.exists()
             and (not workspace_target.is_file()

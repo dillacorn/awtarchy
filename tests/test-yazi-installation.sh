@@ -59,3 +59,99 @@ mv "$tmp/home/.config/yazi/init.lua" "$tmp/home/.config/yazi/init.lua.disabled"
 ensure_yazi_application_for_target "$tmp/home" || fail 'unmanaged target should skip'
 [[ $(wc -l <"$tmp/calls") == 1 ]] || fail 'unmanaged target should not install Yazi'
 printf '%s\n' 'PASS: fresh install/default catalog and existing Git/stable update Yazi repair.'
+
+# #396: exercise the real apply_plan function against disposable managed
+# Yazi files. A backup is not enough: personalized live code must survive.
+awk '/^apply_plan\(\) \{/ { show=1 } show { print } show && /^}$/ { show=0 }' \
+    "$RUNTIME" >"$tmp/apply-plan.sh"
+[[ -s "$tmp/apply-plan.sh" ]] || fail 'Missing update apply_plan'
+bash -n "$tmp/apply-plan.sh"
+(
+  # shellcheck source=/dev/null
+  source "$tmp/apply-plan.sh"
+  HOME_DIR="$tmp/yazi-home"
+  TMPD="$tmp/yazi-temp"
+  UPDATE_MODE=preserve
+  mkdir -p -- "$HOME_DIR" "$TMPD"
+  PRESERVED=()
+  CHANGED=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
+  FAILED=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
+  ROLLBACK_PATHS=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
+  REMOVED=()
+  # shellcheck disable=SC2034 # consumed by sourced update function
+  MERGED=()
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  validate_plan_row() { [[ "$1" =~ ^(NEW|OUTDATED|USER|LEGACY|BOTH|ORPHANED)$ ]]; }
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  warn() { printf '%s\n' "$*" >>"$tmp/yazi-warnings"; }
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  install_live_file() {
+    local rel="$1" source="$2" dest="$3"
+    [[ -f "$source" ]] || return 1
+    mkdir -p -- "$(dirname -- "$dest")"
+    cp -- "$source" "$dest"
+    CHANGED+=("$rel")
+  }
+  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  remove_live_file() {
+    local rel="$1" dest="$2"
+    rm -f -- "$dest"
+    CHANGED+=("$rel")
+  }
+  plan="$tmp/yazi-plan"
+  : >"$plan"
+  cases=(
+    "USER .config/yazi/init.lua"
+    "LEGACY .config/yazi/keymap.toml"
+    "BOTH .config/yazi/plugins/my-plugin.yazi/main.lua"
+    "ORPHANED .config/yazi/theme.toml"
+    "OUTDATED .config/yazi/yazi.toml"
+    "NEW .config/yazi/vfs.toml"
+    "USER .config/foot/foot.ini"
+  )
+  for item in "${cases[@]}"; do
+    read -r class rel <<<"$item"
+    local_file="$HOME_DIR/$rel"
+    target_file="$tmp/yazi-release/$rel"
+    baseline_file="$tmp/yazi-baseline/$rel"
+    mkdir -p -- "$(dirname -- "$local_file")" "$(dirname -- "$target_file")"
+    if [[ "$class" != NEW ]]; then
+      printf 'local:%s\n' "$rel" >"$local_file"
+    fi
+    if [[ "$class" != ORPHANED ]]; then
+      printf 'release:%s\n' "$rel" >"$target_file"
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' \
+      "$class" "$rel" "$local_file" "$target_file" "$baseline_file" >>"$plan"
+  done
+  apply_plan "$plan" || fail 'Yazi preserve-mode apply_plan failed'
+  for rel in \
+    .config/yazi/init.lua \
+    .config/yazi/keymap.toml \
+    .config/yazi/plugins/my-plugin.yazi/main.lua \
+    .config/yazi/theme.toml
+  do
+    grep -Fqx "local:$rel" "$HOME_DIR/$rel" ||
+      fail "Personalized Yazi code overwritten or removed: $rel"
+    printf '%s\n' "${PRESERVED[@]}" | grep -Fqx -- "$rel" ||
+      fail "Yazi file was not reported as preserved: $rel"
+  done
+  for rel in .config/yazi/yazi.toml .config/yazi/vfs.toml .config/foot/foot.ini; do
+    grep -Fqx "release:$rel" "$HOME_DIR/$rel" ||
+      fail "Unmodified/new/unrelated managed file did not update: $rel"
+  done
+
+  # Deliberately selecting clean mode must still permit replacing Yazi.
+  # shellcheck disable=SC2034 # observed by dynamically sourced apply_plan
+  UPDATE_MODE=clean
+  printf 'USER\t.config/yazi/init.lua\t%s\t%s\t%s\n' \
+    "$HOME_DIR/.config/yazi/init.lua" "$tmp/yazi-release/.config/yazi/init.lua" \
+    "$tmp/yazi-baseline/.config/yazi/init.lua" >"$plan"
+  apply_plan "$plan" || fail 'Yazi clean-mode apply_plan failed'
+  grep -Fqx 'release:.config/yazi/init.lua' "$HOME_DIR/.config/yazi/init.lua" ||
+    fail 'Yazi clean mode did not apply the explicitly chosen release'
+)
+printf '%s\n' 'PASS: Yazi customized Lua, plugin, theme and keymap preservation; stock updates and explicit clean mode.'

@@ -1725,3 +1725,34 @@ bb187cdaf3d6448a8b4d078df5098b39f4fd6ff7f8ab8b2417e39f3ab9dbedf3	.config/awtarch
 9dbee826e4d934545ef630c8f0a3e1e488d31db4c0533095f83016669422396e	.config/quickshell/awtarchy/Bar.qml
 b448c39220308639be01d4987d4dd5ab2c5483c2b9636f829e9330c92a2adf92	.config/quickshell/awtarchy/AudioLimitState.qml
 eacbd9ee31cdbc78f80fa24646a8fe3603a841c34e16363d1141cf8b6fb71104	.config/awtarchy/scripts/quickshell_volume.sh
+8a57bad80511509ede988865a4637d6d1b59116077057a139dc7d40653184862	.config/hypr/scripts/ddc_brightness.sh
+
+# 2026-11-22 replace duplicate legacy volume backend with checked shared delegation.
+5831438c5af374ecd064a3bcca80e5485c4e5517680bffd5e42c3ee5fe00d48f	.config/hypr/scripts/quickshell_volume.sh
+
+# 2026-11-22 use the packaged-first shared Awtwall launcher from Hyprland binds and session startup.
+dfedab491ef1dc076a9579bbf6ac15348fc658b83296acdcbc2e22c23119b116	.config/hypr/hyprland.lua
+
+# 2026-11-22 DDC watcher stops startup retries on a valid live brightness reply.
+99dd722e721c7b4ed61e274ceb005dd6738e5717734d31ea3af97cb69dce8ef4	.config/hypr/scripts/ddc_brightness.sh
+
+# 2026-11-22 Quickshell flyout reset previews, explicit save and native Umbriel geometry restoration.
+4ce1f90cc0d891cdf4a3d8e8317c4ad9e38d06b40d4afba65e46e42ecbd421ce	.config/quickshell/awtarchy/Launcher.qml
+97874cf77f58379dc8d593744c532006ba209731f4817b15329b24bb7bdcd0e1	.config/quickshell/awtarchy/ClipboardMenu.qml
+21575e112b976d4f950a2f80f6268c144a26fdf7227df4adaf0f910438370c62	.config/quickshell/awtarchy/Notifications.qml
+c3ae4eab540bcb2fca497c8b54a1edccfad9bff93b26181551071d53346e80d6	.config/quickshell/awtarchy/NetworkMenu.qml
+c95364cd214ddeb48d5a5b4db136f19221c90710794cb1d56cca08d4bdb8e568	.config/quickshell/awtarchy/QuickSettings.qml
+00cdf7dded665daaa18c82cd2b8aae89a6e748a885b446f7934de53ed69ddce7	.config/quickshell/awtarchy/BluetoothMenu.qml
+3db33394db12e73bad8c7f5836a0963bda2c32d9a7d34f39469d163526f3ff14	.config/quickshell/awtarchy/BatteryMenu.qml
+
+# 2026-11-22 compositor-isolated capture reset: final shared Quickshell draft-source identities.
+6514850e2b27a755ba84f7dfdec1e93708e2b9351cd767221a66fd28c7f435d0	.config/quickshell/awtarchy/Launcher.qml
+e2e7911870920d04af54ee65ded1cf998979cb78443b9df87bfa00b44ad65292	.config/quickshell/awtarchy/ClipboardMenu.qml
+802b469133fe22422d1c773c1721d8c6d0927bff3a3a64dea1b8d1134924866a	.config/quickshell/awtarchy/Notifications.qml
+30a60b5dddab6424b1cb95def417ee960597f95c34a69ec51d86dfcbcdfc7946	.config/quickshell/awtarchy/NetworkMenu.qml
+e634b05670ae06a8166673cad046fa88e17f7efc9c5b88a3c25e3022eadcb239	.config/quickshell/awtarchy/QuickSettings.qml
+60628d76cb1c5da4fa41d28490203c1a9ba94bf470e9d8e3362b3b2382baec5a	.config/quickshell/awtarchy/BluetoothMenu.qml
+1772d109f2b7ff91456e065ac83862face1fec5f9a3200cf2c694e570a97200d	.config/quickshell/awtarchy/BatteryMenu.qml
+
+# 2026-11-22 Quick Settings full-size Reset draft restored through compact cog.
+10186e1ce666d3e57bfb80858d2f8dc14c082ba9ec8f925dee31d893abc7d41e	.config/quickshell/awtarchy/QuickSettings.qml

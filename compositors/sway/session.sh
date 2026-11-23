@@ -27,7 +27,12 @@ systemctl --user import-environment "${session_environment[@]}" || true
 if command -v lxqt-policykit-agent >/dev/null 2>&1; then
     lxqt-policykit-agent >/dev/null 2>&1 &
 fi
-trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial"
+trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts"
+# One restore attempt per login after Sway IPC is available; never on reload.
+if [[ -f "$trial/mode-state.sh" && ! -L "$trial/mode-state.sh" ]]; then
+    bash "$trial/mode-state.sh" restore ||
+        printf 'Sway: saved input mode could not be restored; native mode retained.\n' >&2
+fi
 theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
 if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
     bash "$theme_restore" ||
@@ -60,7 +65,11 @@ if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; t
 fi
 if command -v awww-daemon >/dev/null 2>&1 && command -v awww >/dev/null 2>&1; then
     awww-daemon >/dev/null 2>&1 &
-    if command -v awtwall >/dev/null 2>&1 && [[ -s "$HOME/.config/awtwall/backend_state.tsv" ]]; then
-        awtwall --restore >/dev/null 2>&1 &
+    # The same native adapter as the Sway keybindings selects the packaged
+    # Awtwall before a user-local executable. Never bypass it on login.
+    awtwall_launcher="$trial/awtwall.sh"
+    if [[ -f "$awtwall_launcher" && ! -L "$awtwall_launcher" &&
+          -s "$HOME/.config/awtwall/backend_state.tsv" ]]; then
+        bash "$awtwall_launcher" --restore >/dev/null 2>&1 &
     fi
 fi

@@ -5,7 +5,12 @@ state="${HOME}/.config/awtwall/backend_state.tsv"
 img="${HOME}/Pictures/wallpapers/awtarchy_geology.png"
 
 if [[ -s "$state" ]]; then
-    exec awtwall --restore
+    helper="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/awtwall.sh"
+    if [[ ! -f "$helper" || -L "$helper" || ! -O "$helper" ]]; then
+        printf 'Awtarchy wallpaper restore needs safe shared launcher: %s\n' "$helper" >&2
+        false
+    fi
+    exec bash "$helper" --restore
 fi
 
 if command -v awww >/dev/null 2>&1; then

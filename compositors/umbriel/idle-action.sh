@@ -7,7 +7,7 @@ set -euo pipefail
     exit 1
 }
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-trial="$config/umbriel/awtarchy"
+trial="$config/umbriel/awtarchy/scripts"
 lock="${AWTARCHY_UMBRIEL_LOCK_SCRIPT:-$trial/lock.sh}"
 inhibitor="${AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT:-$config/awtarchy/scripts/idle_inhibitor_global.sh}"
 obs="${AWTARCHY_UMBRIEL_OBS_SCRIPT:-$config/awtarchy/scripts/obs_output_active.sh}"

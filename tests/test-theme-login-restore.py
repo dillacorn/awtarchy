@@ -16,9 +16,9 @@ SCRIPTS = {
     "hyprland": (ROOT / "config/hypr/scripts/quickshell_theme_apply.sh",
                  "hypr/scripts/quickshell_theme_apply.sh", "awtarchy"),
     "sway": (ROOT / "compositors/sway/theme-apply.sh",
-             "sway/awtarchy-trial/theme-apply.sh", "awtarchy-sway"),
+             "sway/awtarchy/scripts/theme-apply.sh", "awtarchy-sway"),
     "umbriel": (ROOT / "compositors/umbriel/theme-apply.sh",
-                "umbriel/awtarchy/theme-apply.sh", "awtarchy-umbriel"),
+                "umbriel/awtarchy/scripts/theme-apply.sh", "awtarchy-umbriel"),
 }
 for script in [RESTORE, LEGACY_RESTORE, *(item[0] for item in SCRIPTS.values()),
                ROOT / "compositors/sway/session.sh",
@@ -56,8 +56,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
     shutil.copy2(ROOT / "compositors/umbriel/theme-colors.py",
-                 cfg / "umbriel/awtarchy/theme-colors.py")
-    sway_border = cfg / "sway/awtarchy-trial/theme-colors.sh"
+                 cfg / "umbriel/awtarchy/scripts/theme-colors.py")
+    sway_border = cfg / "sway/awtarchy/scripts/theme-colors.sh"
     sway_border.write_text('#!/usr/bin/env bash\nprintf "sway:%s\\n" "$*" >>"$THEME_TEST_LOG"\n')
     (cfg / "foot/foot.ini").write_bytes(
         (ROOT / "config/foot/foot.ini").read_bytes())
@@ -123,7 +123,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
             assert f'active_border = "rgba({theme_values["NEW_ACTIVE_BORDER"]})"' in lua
             assert f'inactive_border = "rgba({theme_values["NEW_INACTIVE_BORDER"]})"' in lua
         if compositor == "umbriel":
-            native = tomllib.loads((cfg / "umbriel/awtarchy/theme.toml").read_text())
+            native = tomllib.loads((cfg / "umbriel/awtarchy/config/theme.toml").read_text())
             assert native["colors"]["border"]["focused"].lower() == "#" + theme_values["NEW_ACTIVE_BORDER"].lower()
             assert native["colors"]["border"]["unfocused"].lower() == "#" + theme_values["NEW_INACTIVE_BORDER"].lower()
         assert (state / ("active-theme" + ("" if compositor == "hyprland"
@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-theme-login-") as tmp:
     assert legacy_result.returncode == 0, legacy_result.stderr
     assert_palette("umbriel")
     assert "sway:pink" in log.read_text()
-    assert (cfg / "umbriel/awtarchy/theme.toml").is_file()
+    assert (cfg / "umbriel/awtarchy/config/theme.toml").is_file()
     assert (state / "active-theme-sway").read_text() == "pink\n"
     assert (state / "active-theme-umbriel").read_text() == "catppuccin-frappé\n"
 

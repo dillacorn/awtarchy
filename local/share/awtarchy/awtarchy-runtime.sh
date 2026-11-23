@@ -4299,7 +4299,7 @@ copy_awtarchy_configs_stage() {
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        for helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh; do
+        for helper in default_applications.py screenshot_sound.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh awtwall.sh; do
           shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
           shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
           [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
@@ -4416,7 +4416,7 @@ EOF
   fi
   # Shared scripts are executable; user preferences remain private.
   local shared_helper
-  for shared_helper in default_applications.py screenshot_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh; do
+  for shared_helper in default_applications.py screenshot_sound.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh obs_output_active.sh quickshell_volume.sh awtwall.sh; do
     if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
           ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
       run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||
@@ -8223,7 +8223,7 @@ select_update_mode() {
   local choice=""
   while true; do
     printf '\nUpdate mode:\n' >/dev/tty
-    printf '  1. Update managed files and preserve hyprland.lua customizations (recommended)\n' >/dev/tty
+    printf '  1. Update managed files and preserve Hyprland/Yazi customizations (recommended)\n' >/dev/tty
     printf '  2. Clean-slate managed files\n' >/dev/tty
     printf '  3. Cancel\n' >/dev/tty
     printf 'Choose [1]: ' >/dev/tty
@@ -8400,11 +8400,27 @@ apply_plan() {
          [[ "$rel" == ".config/awtarchy/scripts/quickshell_application_state.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/idle_inhibitor_global.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/obs_output_active.sh" ]] ||
-         [[ "$rel" == ".config/awtarchy/scripts/quickshell_volume.sh" ]]; }; then
+         [[ "$rel" == ".config/awtarchy/scripts/quickshell_volume.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/awtwall.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/login_sound.sh" ]]; }; then
       case "$class" in
         USER|LEGACY|BOTH)
           PRESERVED+=("$rel")
           warn "PRESERVE customized legacy/shared helper: $rel (shared helper is now authoritative)"
+          continue
+          ;;
+      esac
+    fi
+    # #396: Users extend Awtarchy's Yazi Lua, keybindings, themes and plugin
+    # sources in place. A backup is not equivalent to keeping their active
+    # customizations: never replace or remove a modified Yazi file in preserve
+    # mode. Unmodified managed files still receive upstream updates. An older
+    # release or absent baseline is not authority to overwrite personal code.
+    if [[ "$UPDATE_MODE" == "preserve" && "$rel" == .config/yazi/* ]]; then
+      case "$class" in
+        USER|LEGACY|BOTH|ORPHANED)
+          PRESERVED+=("$rel")
+          warn "PRESERVE customized Yazi file: $rel (review upstream changes manually)"
           continue
           ;;
       esac
@@ -10728,7 +10744,7 @@ main() {
             ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
          [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" &&
             ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; } &&
-          -f "$repo_dir/compositors/umbriel/sync.py" &&
+       [[ -f "$repo_dir/compositors/umbriel/sync.py" &&
           ! -L "$repo_dir/compositors/umbriel/sync.py" ]]; then
       log "Reviewing Umbriel managed changes from the same immutable release..."
       run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \

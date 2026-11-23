@@ -1727,6 +1727,242 @@ compositor_offer_once() {
   if [[ "$choice" == 0 ]]; then compositor_menu; fi
 }
 
+# Repair only missing, verified stock files using the already installed
+# managed baseline. No packages, network, services, sudo, or personal edits.
+menu_managed_file_health() {
+  # Package presence is read-only. Do not resurrect a removed optional WM.
+  local hyprland_installed=0 sway_installed=0 umbriel_installed=0
+  if command -v pacman >/dev/null 2>&1; then
+    if pacman -Qq hyprland >/dev/null 2>&1 ||
+       pacman -Qq hyprland-git >/dev/null 2>&1; then hyprland_installed=1; fi
+    if pacman -Qq sway >/dev/null 2>&1; then sway_installed=1; fi
+    if pacman -Qq umbriel-git >/dev/null 2>&1 ||
+       pacman -Qq umbriel >/dev/null 2>&1; then umbriel_installed=1; fi
+  fi
+  python3 - "$TARGET_HOME" "$STATE_HOME" "$hyprland_installed" "$sway_installed" "$umbriel_installed" <<'PY'
+from pathlib import Path
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+
+home, state = (Path(p) for p in sys.argv[1:3])
+uid = os.getuid()
+if len(sys.argv) != 6 or any(value not in ("0", "1") for value in sys.argv[3:]):
+    raise SystemExit(0)
+if not home.is_absolute() or not state.is_absolute() or not state.is_relative_to(home):
+    print("Awtarchy health: nonstandard state location; automatic repair skipped.")
+    raise SystemExit(0)
+
+def safe_directory(directory):
+    if not directory.is_relative_to(home):
+        return False
+    path = home
+    try:
+        st = path.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:
+            return False
+        for part in directory.relative_to(home).parts:
+            path = path / part
+            st = path.lstat()
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:
+                return False
+        return True
+    except OSError:
+        return False
+
+def safe_regular(path, max_size):
+    try:
+        st = path.lstat()
+        if (not safe_directory(path.parent) or
+                not stat.S_ISREG(st.st_mode) or st.st_uid != uid or
+                st.st_size > max_size):
+            return None
+        return st
+    except OSError:
+        return None
+
+# Optional compositor baselines record hashes, not verified recovery bytes.
+# Warn only about entries recorded in a safe, owned baseline. Do not recreate
+# a removed compositor, and do not download or synthesize missing files.
+def report_missing_optional(label, installed, baseline_file, critical_paths):
+    if not installed or safe_regular(baseline_file, 2_000_000) is None:
+        return
+    try:
+        recorded = json.loads(baseline_file.read_text(encoding="utf-8"))
+        if label == "Umbriel":
+            recorded = recorded["hashes"]
+        if not isinstance(recorded, dict):
+            return
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError):
+        return
+    missing = [
+        rel for rel in critical_paths
+        if isinstance(recorded.get(rel), str)
+        and re.fullmatch(r"[0-9a-f]{64}", recorded[rel])
+        and not os.path.lexists(home / rel)
+    ]
+    if missing:
+        print("Awtarchy health: " + label + " has missing tracked session files: "
+              + ", ".join(missing))
+        print("Awtarchy health: no verified stock bytes available for automatic recovery; "
+              "review the normal compositor installation/update workflow. Personal files preserved.")
+    # Session launchers are package-owned and cannot be recreated safely by
+    # a nonprivileged menu health check. Do not require Ly, which may not be
+    # installed at all (a TTY-only desktop is supported).
+    session_entry = {
+        "Sway": Path("/usr/share/wayland-sessions/sway.desktop"),
+        "Umbriel": Path("/usr/share/wayland-sessions/umbriel.desktop"),
+    }.get(label)
+    if session_entry is not None and (
+            session_entry.is_symlink() or not session_entry.is_file()):
+        print("Awtarchy health: " + label + " package login session entry missing or unsafe: "
+              + str(session_entry))
+        print("Awtarchy health: cannot restore a system-owned session entry without "
+              "package review; personal files preserved.")
+
+
+def report_all_missing():
+    native_state = home / ".local/state/awtarchy"
+    report_missing_optional("Sway", sys.argv[4] == "1",
+        native_state / "sway-managed-baseline.json", (
+        ".config/sway/awtarchy/config/config",
+        ".config/sway/awtarchy/scripts/session.sh",
+        ".config/sway/awtarchy/scripts/quickshell.sh",
+        ".config/sway/awtarchy/assets/awtarchy-login.mp3",
+        ".config/quickshell/awtarchy-sway/shell.qml",
+    ))
+    report_missing_optional("Umbriel", sys.argv[5] == "1",
+        native_state / "umbriel-managed-baseline.json", (
+        ".config/umbriel/awtarchy/config/config.toml",
+        ".config/umbriel/awtarchy/scripts/session.sh",
+        ".config/umbriel/awtarchy/scripts/quickshell.sh",
+        ".config/umbriel/awtarchy/assets/awtarchy-login.mp3",
+        ".config/quickshell/awtarchy-umbriel/shell.qml",
+    ))
+
+baseline = state / "awtarchy/baseline"
+manifest = baseline / "manifest.paths"
+src_root = baseline / "home"
+if safe_regular(manifest, 2_000_000) is None or not safe_directory(src_root):
+    # Unknown files must not be adopted; still report tracked optional gaps.
+    report_all_missing()
+    raise SystemExit(0)
+
+try:
+    known = set(manifest.read_text(encoding="utf-8").splitlines())
+except (OSError, UnicodeError):
+    raise SystemExit(0)
+
+# The Hyprland desktop session descriptor is package-owned. A tracked
+# Hyprland profile proves this is Awtarchy's installation, but never gives
+# the menu permission to reconstruct /usr/share/wayland-sessions.
+if (sys.argv[3] == "1" and ".config/hypr/hyprland.lua" in known
+        and safe_regular(home / ".config/hypr/hyprland.lua", 2_000_000)
+            is not None):
+    hypr_session = Path("/usr/share/wayland-sessions/hyprland.desktop")
+    if hypr_session.is_symlink() or not hypr_session.is_file():
+        print("Awtarchy health: Hyprland package login session entry missing or unsafe: "
+              + str(hypr_session))
+        print("Awtarchy health: review the package-owned desktop entry; "
+              "TTY startup may still work. No system files changed.")
+
+required = [
+    ".config/awtarchy/scripts/default_applications.py",
+    ".config/awtarchy/scripts/screenshot_sound.sh",
+    ".config/awtarchy/scripts/foot_theme_live.py",
+    ".config/awtarchy/scripts/quickshell_theme_restore.sh",
+    ".config/awtarchy/scripts/quickshell_application_state.sh",
+    ".config/awtarchy/scripts/idle_inhibitor_global.sh",
+    ".config/awtarchy/scripts/obs_output_active.sh",
+    ".config/awtarchy/scripts/quickshell_volume.sh",
+    ".config/awtarchy/scripts/awtwall.sh",
+]
+if (sys.argv[3] == "1" and ".config/hypr/hyprland.lua" in known
+        and safe_regular(home / ".config/hypr/hyprland.lua", 2_000_000) is not None):
+    required += [
+        ".config/hypr/scripts/quickshell.sh",
+        ".config/quickshell/awtarchy/shell.qml",
+        ".config/quickshell/awtarchy-lock/shell.qml",
+    ]
+
+def verified_profile_marker(*markers):
+    # A package alone does not authorize adopting a user-owned WM config.
+    # Require an existing, regular Awtarchy-tracked profile entry.
+    return any(rel in known and safe_regular(home / rel, 2_000_000) is not None
+               for rel in markers)
+
+has_optional_profile = False
+if sys.argv[4] == "1" and verified_profile_marker(
+        ".config/sway/awtarchy/config/config",
+        ".config/sway/awtarchy/scripts/session.sh"):
+    has_optional_profile = True
+    required += [
+        ".config/sway/config",
+        ".config/sway/awtarchy/config/config",
+        ".config/sway/awtarchy/scripts/session.sh",
+        ".config/sway/awtarchy/scripts/quickshell.sh",
+        ".config/sway/awtarchy/assets/awtarchy-login.mp3",
+        ".config/quickshell/awtarchy-sway/shell.qml",
+        ".local/bin/sway",
+    ]
+if sys.argv[5] == "1" and verified_profile_marker(
+        ".config/umbriel/awtarchy/config/config.toml",
+        ".config/umbriel/awtarchy/scripts/session.sh"):
+    has_optional_profile = True
+    required += [
+        ".config/umbriel/config.toml",
+        ".config/umbriel/awtarchy/config/config.toml",
+        ".config/umbriel/awtarchy/scripts/session.sh",
+        ".config/umbriel/awtarchy/scripts/quickshell.sh",
+        ".config/umbriel/awtarchy/assets/awtarchy-login.mp3",
+        ".config/quickshell/awtarchy-umbriel/shell.qml",
+        ".local/bin/umbriel",
+    ]
+if has_optional_profile:
+    # No login MP3 backend is required by a Hyprland-only or untracked WM.
+    required.append(".config/awtarchy/scripts/login_sound.sh")
+
+for rel in required:
+    target = home / rel
+    if os.path.lexists(target):
+        # Existing, modified, broken, or linked files are user's own state.
+        continue
+    if rel not in known or not safe_directory(target.parent):
+        print("Awtarchy health: missing unverified file; preserved: " + rel)
+        continue
+    source = src_root / rel
+    source_stat = safe_regular(source, 2_000_000)
+    if source_stat is None:
+        print("Awtarchy health: cannot verify stock backup: " + rel)
+        continue
+    # Exclusive hard-link publication avoids replacing an existing user file.
+    # The temporary is always in the destination directory; no parent or
+    # unrelated file is created. Mode matches the verified staged stock.
+    name = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".awtarchy-health-", dir=target.parent)
+        with os.fdopen(fd, "wb") as output:
+            os.fchmod(output.fileno(), stat.S_IMODE(source_stat.st_mode) & 0o755)
+            output.write(source.read_bytes())
+            output.flush()
+            os.fsync(output.fileno())
+        os.link(name, target, follow_symlinks=False)
+        print("Awtarchy health: restored missing managed file: " + rel)
+    except FileExistsError:
+        pass  # A concurrent writer created the file; do not touch it.
+    except OSError as error:
+        print("Awtarchy health: could not recover " + rel + ": " + str(error))
+    finally:
+        if name and os.path.lexists(name):
+            os.unlink(name)
+
+report_all_missing()
+PY
+}
+
 maintenance_menu() {
   [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] || die "The Awtarchy menu requires an interactive terminal."
 
@@ -2054,6 +2290,7 @@ main() {
     "")
       refresh_menu_updater_if_available
       check_package_mirrors_once
+      menu_managed_file_health
       local report_helper="${TARGET_HOME}/.config/hypr/scripts/awtarchy_report_failure.sh"
       if [[ -f "$report_helper" && ! -L "$report_helper" && -O "$report_helper" ]]; then
         bash "$report_helper" prompt-pending || true

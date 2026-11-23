@@ -16,17 +16,19 @@ native = tomllib.loads((UMBRIEL / "native-config.toml").read_text())
 assert config["appearance"]["border_width"] == 1
 assert config["appearance"]["corner_radius"] == 0
 assert config["appearance"]["outer_border_width"] == 0
-assert config["animation"]["windows_in"]["style"] == "popin"
-assert config["animation"]["windows_in"]["scale"] == .87
+assert config["animation"]["windows_in"]["style"] == "fade"
+assert config["animation"]["windows_out"]["style"] == "fade"
+assert "scale" not in config["animation"]["windows_in"]
+assert "scale" not in config["animation"]["windows_out"]
 assert config["animation"]["workspaces"]["enabled"] is False
 assert config["animation"]["layers"]["enabled"] is True
 assert config["keybinds"]["Super+Ctrl+M"].endswith("toggle-utility.py displays")
 assert any(w["match"].get("app_id") == "^(wdisplays|network[.]cycles[.]wdisplays)$"
            and w.get("default_floating") is True for w in config["window_rule"])
 assert "wdisplays" in (UMBRIEL / "manage.sh").read_text()
-assert "awtarchy/theme.toml" in native["include"]["files"]
-assert native["include"]["files"].index("awtarchy/theme.toml") < (
-    native["include"]["files"].index("awtarchy/display.toml"))
+assert "awtarchy/config/theme.toml" in native["include"]["files"]
+assert native["include"]["files"].index("awtarchy/config/theme.toml") < (
+    native["include"]["files"].index("awtarchy/config/display.toml"))
 subprocess.run(["bash", "-n", str(UMBRIEL / "theme-apply.sh")], check=True)
 
 spec = importlib.util.spec_from_file_location("umbriel_theme", UMBRIEL / "theme-colors.py")
@@ -58,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-theme-test-") as temporary:
     assert loaded["colors"]["text_primary"] == "#EEEEEEFF"
     assert theme.quickshell_palette(selected).decode().count("#424242") == 1
     theme.save_theme(home, "steel")
-    assert (home / ".config/umbriel/awtarchy/theme.toml").read_bytes() == rendered
+    assert (home / ".config/umbriel/awtarchy/config/theme.toml").read_bytes() == rendered
     assert (home / ".local/state/awtarchy/active-theme-umbriel").read_text() == "steel\n"
     # Updating/reinstalling Umbriel must use its own selected palette, not
     # the last theme used in Hyprland.
@@ -99,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-theme-test-") as temporary:
     assert 'activeSurface = surface;' in owner
     picker = (rendered_dir / "ThemePicker.qml").read_text()
     assert "onCloseRequested(exceptSurface)" in picker
-    assert "/umbriel/awtarchy/theme-apply.sh" in picker
+    assert "/umbriel/awtarchy/scripts/theme-apply.sh" in picker
     assert "active-theme-umbriel" in picker
     assert "/sway/awtarchy-trial/" not in picker
     assert "/hypr/scripts/quickshell_theme_apply.sh" not in picker

@@ -56,7 +56,7 @@ assert "Mod4+Mod1+Shift+2 move container to workspace number 2" in blocks["vm"]
 assert "button1" not in blocks["mouse"]
 assert 'exec_always bash $trial/mode-state.sh sync' in config
 render = (TRIAL / "render-quickshell.py").read_text()
-assert "'/sway/awtarchy-trial/mode-control.sh'" in render
+assert "'/sway/awtarchy/scripts/mode-control.sh'" in render
 assert '[bar.mouseSubmapScript, "toggle", "mouse"]' in render
 assert 'boolean:transient:true' in (TRIAL / "mode-control.sh").read_text()
 assert 'submap: ON' in (TRIAL / "mode-control.sh").read_text()
@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix="sway-modes-") as tmp:
     runtime.mkdir(mode=0o700)
     binpath = home / "bin"
     binpath.mkdir()
-    installed = home / ".config/sway/awtarchy-trial"
+    installed = home / ".config/sway/awtarchy/scripts"
     installed.mkdir(parents=True)
     (installed / "mode-state.sh").write_text((TRIAL / "mode-state.sh").read_text())
     mock = binpath / "swaymsg"
@@ -80,6 +80,8 @@ import json, os, pathlib, sys
 p = pathlib.Path(os.environ["MOCK_MODE_FILE"])
 args = sys.argv[1:]
 if args == ["-r", "-t", "get_binding_state"]:
+    if os.environ.get("MOCK_NO_IPC") == "1":
+        sys.exit(9)
     print(json.dumps({"name": p.read_text().strip()}))
 elif args[:3] == ["-r", "-t", "command"]:
     name = args[3].removeprefix('mode "').removesuffix('"')
@@ -95,6 +97,7 @@ else:
     state = home / "fake-mode"
     state.write_text("default")
     env = dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(runtime),
+               XDG_STATE_HOME=str(home / "state"),
                XDG_CURRENT_DESKTOP="sway", WAYLAND_DISPLAY="wayland-1",
                SWAYSOCK=str(home / "socket"), MOCK_MODE_FILE=str(state),
                PATH=str(binpath) + os.pathsep + os.environ["PATH"])
@@ -123,4 +126,70 @@ else:
                             env=env, capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr
     assert (runtime / "awtarchy-sway-submap").read_text().strip() == "noalt"
-print("PASS: Sway native modes, safe toggle and accurate submap state")
+    # Every native submap survives a relogin; switching it off survives too.
+    preference = home / "state/awtarchy/sway-submap"
+    def restore(**overrides):
+        return subprocess.run(["bash", str(installed / "mode-state.sh"), "restore"],
+                              env=dict(env, **overrides), capture_output=True,
+                              text=True, timeout=6)
+
+    for name in ("noalt", "mouse", "vm"):
+        state.write_text("default")
+        assert call("toggle", name).returncode == 0
+        assert preference.read_text() == name + "\n"
+        assert preference.stat().st_mode & 0o077 == 0
+        state.write_text("default")
+        (runtime / "awtarchy-sway-submap").unlink(missing_ok=True)
+        result = restore()
+        assert result.returncode == 0, (name, result.stderr)
+        assert state.read_text() == name
+        assert (runtime / "awtarchy-sway-submap").read_text().strip() == name
+        assert call("toggle", name).returncode == 0
+        assert state.read_text() == "default"
+        assert preference.read_text() == ""
+        assert restore().returncode == 0
+        assert state.read_text() == "default"
+
+    # Do not replace a custom mode already selected by native startup.
+    preference.write_text("mouse\n")
+    state.write_text("vm")
+    assert restore().returncode == 0
+    assert state.read_text() == "vm"
+    assert (runtime / "awtarchy-sway-submap").read_text().strip() == "vm"
+    assert preference.read_text() == "mouse\n"
+    state.write_text("default")
+
+    # A failed native restore cannot misrepresent the bar or erase preference.
+    preference.write_text("vm\n")
+    result = restore(MOCK_REJECT="1")
+    assert result.returncode != 0, result.stderr
+    assert state.read_text() == "default"
+    assert (runtime / "awtarchy-sway-submap").read_text() == ""
+    assert preference.read_text() == "vm\n"
+    assert restore().returncode == 0
+    assert state.read_text() == "vm"
+
+    # Relogin with unavailable IPC must not display a previous mode.
+    live = runtime / "awtarchy-sway-submap"
+    live.write_text("noalt")
+    assert restore(MOCK_NO_IPC="1").returncode != 0
+    assert not live.exists()
+    assert preference.read_text() == "vm\n"
+    assert restore().returncode == 0
+    assert live.read_text().strip() == "vm"
+
+    # Invalid/user-controlled state is never dispatched or overwritten.
+    state.write_text("default")
+    preference.write_text("garbage\n")
+    assert restore().returncode == 0
+    assert state.read_text() == "default"
+    assert preference.read_text() == "garbage\n"
+    preference.unlink()
+    linked_target = home / "user-mode"
+    linked_target.write_text("noalt\n")
+    preference.symlink_to(linked_target)
+    assert restore().returncode != 0
+    assert state.read_text() == "default"
+    assert linked_target.read_text() == "noalt\n"
+
+print("PASS: Sway all native submaps persist across relogin with confirmed state")

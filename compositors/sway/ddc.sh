@@ -8,7 +8,7 @@ set -euo pipefail
     printf 'Sway brightness requires an active Sway session\n' >&2
     exit 1
 }
-trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy-trial"
+trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts"
 bar="$trial/ddc_brightness.sh"
 controller="$trial/hypr-ddc-brightness.sh"
 for script in "$bar" "$controller"; do

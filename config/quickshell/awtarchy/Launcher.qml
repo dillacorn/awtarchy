@@ -373,26 +373,14 @@ Singleton {
         if (monitor.length === 0)
             return;
 
-        const wasCaptureAllowed = captureAllowed;
         textScaleOverride = 100;
         iconScaleOverride = 100;
         centeredPlacementOverride = 0;
-        captureAllowedOverride = 0;
-        savedView = ({
-            width: BarState.defaultLauncherWidth,
-            height: BarState.defaultLauncherHeight,
-            textScale: 100,
-            iconScale: 100,
-            centered: false,
-            captureAllowed: false
-        });
-        savedPlacement = barPlacementForScreen(activeScreen);
-        requestedPlacement = savedPlacement;
-        privacyRemapPending = privacyRemapPending || wasCaptureAllowed;
-        resetResizePending = true;
+        if (captureAllowed)
+            toggleCaptureAllowed();
+        requestedPlacement = barPlacementForScreen(activeScreen);
         setWindowSize(BarState.defaultLauncherWidth, BarState.defaultLauncherHeight);
-        queueStateCommand(["reset-monitor", monitor]);
-        settingsMessage = "Launcher defaults loaded for " + monitor;
+        settingsMessage = "Launcher defaults previewed; use Save to keep them";
     }
 
     function copyTargetNames() {

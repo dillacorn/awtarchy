@@ -14,17 +14,40 @@ If this file conflicts with the current implementation, verify the implementatio
 
 ## Merge and release authorization
 
-Apply the user's authorization to the requested operation and work, without introducing unnecessary repeat approvals.
+Apply the user's authorization to the requested operation and work. The maintainer now requires one explicit **final** approval before each new merge/release delivery, even when earlier conversation granted broad permission to proceed when checks look good.
+
+**Final approval checkpoint (maintainer decision, 2026-11-22):** Finish scoped fixes and validation on a testing branch, verify the live issue/PR release-readiness gate (normally only #229 and #295 may remain open; for **v4.4.0 only**, twelve specific issues are explicitly deferred to v4.4.1 by the maintainer), and present unresolved runtime risks. Before merging for publication or enabling any release publisher, ask one brief version-specific question, for example: **"v4.4.0 is ready. Approve merge and release?"** Stop until the maintainer explicitly approves. A previous open-ended instruction to release "if everything looks good" is not final approval for a new candidate. Avoid repeatedly asking while work is incomplete; ask only once the candidate is genuinely ready.
 
 - **Implementation is not publication.** A request to investigate, fix, revise, implement, or test permits that scoped work and appropriate feature branches/pull requests; it does not by itself authorize merging to the default branch, creating a tag, or publishing a release.
 - **Awtarchy release terminology:** When the maintainer asks for a "minor release" without specifying a version, treat that as a small patch release: increment only the last numeric component by 1 (for example, `v4.3.1` to `v4.3.2`). Do **not** interpret "minor" as a SemVer middle-component bump unless the maintainer explicitly specifies that version.
-- **Act on explicit delivery instructions.** "Merge", "push/apply directly to main", and "publish/release" authorize their respective operations for the specified change. "Merge and release" authorizes both; an explicit request to make a release also authorizes the necessary merge of that release's scoped changes unless the user sets a different destination or restriction. Do not add separate approval gates for already-authorized steps.
-- **Authorization survives revisions.** An approved merge/release remains authorized while the same work is being prepared or corrected. If the user interrupts that release to request a small bug fix, "working", "looks good", "good to go", "continue", or equivalent confirmation can resume the *existing, pending* authorization when that intent is clear. Do not demand a repeated release request.
+- **Delivery instructions and final checkpoint.** An explicit, version-specific response to the final approval question authorizes that exact merge and release. A broad earlier instruction to proceed "if everything looks good" permits preparation and validation, not publication. For unrelated direct-main requests, follow the exact authorized target without interpreting that as release approval.
+- **Candidate changes require renewed approval.** If a version, scope, release target, or required issue/PR completion state changes after the final approval, stop and re-present the final candidate. Generic encouragement such as "continue", "working" or "looks good" never substitutes for this maintainer's explicit approval to publish.
 - **Honor pauses and cancellations.** "Wait", "hold off", or similar pauses publication until the user signals resumption; cancellation or an explicit "do not release" withdraws that permission. If the requested release's scope, target, or version changes materially, seek fresh authorization before publication.
 - **Authorization is single-use, not a standing mandate.** Once the authorized merge or release is completed, its approval is consumed. A follow-up correction after publication requires new approval to merge or publish, even if it relates to the same feature. Generic praise such as "perfect" or "that works" does not authorize a *new* merge or release.
 - **Testing is not a mandatory user checkpoint.** The user may authorize a merge/release without manual runtime testing. Perform available automated checks when practical, distinguish CI/static checks from actual runtime testing, and disclose any important unverified behavior. Do not block solely for missing user testing when the user explicitly chooses to proceed; disclose substantive test failures rather than silently treating them as success.
 - **Publishing workflows are publication actions.** Do not create or trigger a one-use release bridge, automatic publisher, tag, GitHub Release, or other distribution publication without an active authorization for that particular publication. Drafting notes, choosing a candidate version, and preparing a normal feature PR do not by themselves require release approval.
 - **When no delivery approval exists, stop before delivery.** Leave implementation on the requested branch or a normal review branch/PR and report what is awaiting authorization. Preserve existing repository-specific validation, tagging, security, and release-note requirements when proceeding with an authorized operation.
+
+### Version-specific v4.4.0 deferral (maintainer direction, 2026-11-22)
+
+The maintainer elected to publish v4.4.0 after live validation of the final
+Quick Settings reset fix and to plan remaining **unresolved** issues for v4.4.1.
+This is a *single-release exception*, not a general weakening of the strict
+release gate. Only v4.4.0's publisher may call
+`.github/scripts/check-release-readiness.py --version v4.4.0`, which allows
+the exact issue IDs #347, #348, #349, #352, #354, #355, #383, #384, #386,
+#389, #396 and #397 to remain open as the v4.4.1 backlog. The script must
+still fail for every other open issue and **every** open PR, including drafts.
+Calls without the version flag, and any later release such as v4.4.1, retain
+the original #229/#295-only exceptions.
+
+These deferred issues are **not fixed** by being permitted through the gate.
+Record and disclose their unresolved state in v4.4.0 release notes. Do not
+close/reopen them temporarily to game the gate, and do not present their
+acceptance tests as runtime verified without evidence. Any change to the
+deferral list, publisher, or proposed release target is a new candidate that
+requires renewed final approval under the checkpoint above. Retire the
+version-specific publishing workflow after successful publication.
 
 ## Supplemental LLM working guidance
 
@@ -127,6 +150,14 @@ Genuinely compositor-neutral user helpers are progressively staged under
 `~/.config/awtarchy/scripts/` from `config/awtarchy/scripts/`. Shared helpers include `default_applications.py`, which owns shared app preferences
 at `~/.config/awtarchy/default-applications.json`, and `screenshot_sound.sh`,
 which owns the compositor-neutral screenshot/login sound settings and playback.
+The compositor-neutral `login_sound.sh` provides the Sway/Umbriel
+login MP3 playback, audio readiness handling, once-per-session lock and
+shared mute preference. New audio files live under
+`~/.config/sway/awtarchy/assets/` or
+`~/.config/umbriel/awtarchy/assets/`; older compositor-root MP3 files
+remain untouched and are used only when the new source is absent.
+The native `login-sound.sh` paths are adapters;
+do not generate Umbriel login code by rewriting Sway source text.
 The compositor-neutral `foot_theme_live.py` provides live Foot recoloring for
 all sessions under the same shared directory, while the historical Hyprland
 path remains a Python-compatible adapter for existing callers. The
@@ -140,6 +171,26 @@ the shared Awtarchy directory. Sway and Umbriel use tiny native
 the original Hyprland state script remains unchanged for compatibility.
 Do not make optional compositor application-state saves depend on installed
 Hyprland scripts.
+Awtwall executable selection is shared at
+`~/.config/awtarchy/scripts/awtwall.sh`. Hyprland wallpaper shortcuts and
+startup restoration also use it; Sway and Umbriel retain
+their native `awtwall.sh` paths as compatibility adapters. Do not call
+shadowing user-local Awtwall when the packaged binary exists.
+The compositor-neutral WireGuard backend lives at
+`~/.config/awtarchy/scripts/quickshell_wireguard.sh`. Sway and Umbriel
+Quickshell VPN sections must reference that shared script, not an optional
+Hyprland dotfile. This backend operates the existing `~/vpn/*.conf`
+`wg-quick` workflow rather than NetworkManager. Sway's layer-shell VPN stays fail-closed. Umbriel's original layer-shell VPN
+view remains permanently unmapped; a separate Quickshell XDG `FloatingWindow`
+with pinned app ID `awtarchy-umbriel-quickshell` is protected by a native
+`block_capture` window rule. The Umbriel sensitive-capture gate verifies the
+installed rule and generated QML and reloads native config *before* allowing
+VPN profile data to map. The guard must continue to fail closed on missing or
+customized state; neither the bar nor ordinary layer-shell flyouts inherit
+this protection. The separate `awtarchy-vpn-editor` Foot window has its own
+`block_capture` rule. Do not claim that VPN capture protection works on a
+real compositor until screencopy/OBS verification is complete. Keep the
+user-owned VPN profiles and privileged WireGuard helper unchanged.
 The compositor-neutral OBS active-output guard lives at
 `~/.config/awtarchy/scripts/obs_output_active.sh` for Sway and Umbriel.
 Optional compositor sessions must not rely on installed Hyprland idle scripts.
@@ -185,6 +236,13 @@ upgrade paths, and test optional-compositor-only installations.
   `~/.config/hypr/`, `~/.config/sway/`, or `~/.config/umbriel/`.
 - Existing installed `awtarchy-trial` state directories remain supported
   until an explicit preservation-first migration is implemented and verified.
+- Native Umbriel TOML fragments now reside in
+  `~/.config/umbriel/awtarchy/config/`. Native session adapters are under
+  `~/.config/umbriel/awtarchy/scripts/`; old flat scripts stay
+  on disk during upgrades for personalized config compatibility. The sync tool reads prior
+  `awtarchy/*.toml` files, preserves modified content, migrates the optional
+  user-authored display editor include, and retains original paths.
+  Old files must never be removed automatically.
 
 ### Mandatory compositor-parity integration contract
 
@@ -455,6 +513,16 @@ When recovery behavior is requested, preserve a safe rollback/fallback path wher
 
 ## Yazi
 
+The managed Git/stable updater's `--mode preserve` must retain personalized
+`~/.config/yazi/` files **in place**. Yazi users customize Awtarchy-managed
+Lua, keymaps, theme files and plugin sources; a sibling `.backup` alone does
+not preserve their active behavior. In preserve mode, the `USER`, `LEGACY`,
+`BOTH` and `ORPHANED` update-plan classes for Yazi remain untouched,
+with clear manual-merge warnings. `NEW` and `OUTDATED` stock files still
+update, and the user's explicit `--mode clean` remains available. Never
+auto-delete a modified retired Yazi plugin. Keep the regression coverage
+in `tests/test-yazi-installation.sh` when changing updater classifications.
+
 ### Rename text selection
 
 WGDot-aligned input editing: Ctrl+A resets an old visual anchor and selects the entire field; Backspace/Delete remove only the active visual selection or their usual single character, with a final native `insert` clearing a pending delete operation. Ctrl+Z dispatches `escape`, `undo`, `insert --append` so native text undo works within unsubmitted Yazi rename/create/tab-name prompts; it must never be bound in manager mode or represented as undo for committed filesystem changes. Plain Left/Right, Ctrl+Left/Right and Home/End continue canceling selection before movement. Ctrl+T creates a tab from an explicit current-folder target through `AwtarchyYaziCreateCurrentTab()` (Yazi `tab_create` with `raw = true`) so the new tab automatically follows its folder name instead of inheriting the source tab's custom name. Keep current word-selection bindings, including the known Yazi stable reverse-direction off-by-one limitation (`NCTH yes` can select `H yes` / `NCTH y` when reversing Ctrl+Shift+Arrows). Native Yazi input selection and Foot terminal mouse-selected text are separate; do not claim mouse selection cancels the prior Ctrl+A visual anchor without an upstream input API. Preserve Awtarchy-specific Foot, Wayland clipboard, tab manager, and mouse-restore integration.
@@ -712,3 +780,5 @@ Do not update it merely because a normal UI feature, label, package, animation, 
 Prefer durable rules and pointers to source-of-truth files over exhaustive inventories. Do not turn this file into a changelog, package manifest, or duplicate of the README/tests.
 
 The goal is simple: give an unfamiliar agent enough verified project context to avoid damaging assumptions, then make it inspect the actual target before it acts.
+
+- Sway native config is staged to `~/.config/sway/awtarchy/config/config`, outputs to `~/.config/sway/awtarchy/config/outputs`, and native adapter scripts to `~/.config/sway/awtarchy/scripts/`. The old `awtarchy-trial` profile must remain intact during upgrades. `sync.py` may copy only verified or personalized old data to the new tree; it must not replace an untracked native include or user-owned output.

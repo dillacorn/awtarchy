@@ -16,7 +16,7 @@ fi
 # its normal tiling behavior; never run Hyprland IPC outside Hyprland.
 case "${XDG_CURRENT_DESKTOP,,}" in
     umbriel*)
-        splitratio="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/steam-layout.sh"
+        splitratio="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/scripts/steam-layout.sh"
         ;;
     hyprland*)
         splitratio="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/splitratio_steam.sh"

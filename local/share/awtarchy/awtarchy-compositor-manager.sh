@@ -167,7 +167,10 @@ if [[ "$operation" == install-sway ]]; then
   for pkg in sway swaybg swayidle nwg-displays xdg-desktop-portal-wlr \
       quickshell qt6-multimedia qt6-multimedia-ffmpeg foot \
       grim slurp satty wl-clipboard cliphist xdg-desktop-portal-gtk \
-      libnotify jq python pipewire lxqt-policykit playerctl; do
+      libnotify jq python pipewire lxqt-policykit playerctl \
+      qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia \
+      qt5-wayland qt6-wayland papirus-icon-theme materia-gtk-theme \
+      pcmanfm-qt; do
     add_pkg "$pkg"
   done
   bash "$repo/compositors/sway/setup.sh" --check
@@ -186,7 +189,7 @@ if [[ "$operation" == install-sway ]]; then
   done
   bash "$repo/compositors/sway/setup.sh" --install
   if [[ "${XDG_CURRENT_DESKTOP:-}" == Hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    config="$HOME/.config/sway/awtarchy-trial/config"
+    config="$HOME/.config/sway/awtarchy/config/config"
     if python3 - "$config" <<'PY'
 from pathlib import Path
 import sys

@@ -603,7 +603,7 @@ local notification_dismiss = "~/.config/hypr/scripts/quickshell_notification_dis
 local notifications_toggle = "~/.config/hypr/scripts/quickshell_notifications_toggle.sh"
 
 -- Themes / wallpaper
-local wallpicker = "~/.config/hypr/scripts/launch_handler.sh wallpicker \"foot --app-id wallpicker awtwall --resume\""
+local wallpicker = "~/.config/hypr/scripts/launch_handler.sh wallpicker \"foot --app-id wallpicker bash ~/.config/awtarchy/scripts/awtwall.sh --resume\""
 local theme_select = "~/.config/hypr/scripts/theme_select.sh"
 
 -- Capture / clipboard / QR
@@ -927,9 +927,9 @@ end, {})
 -- Themes / wallpaper
 for _, bind in ipairs({
     { "SUPER + W", wallpicker },
-    { "SUPER + SHIFT + W", "awtwall --random-current" },
-    { "SUPER + CTRL + W", "awtwall --random-all" },
-    { "SUPER + ALT + W", "awtwall --random-all-different" },
+    { "SUPER + SHIFT + W", "bash ~/.config/awtarchy/scripts/awtwall.sh --random-current" },
+    { "SUPER + CTRL + W", "bash ~/.config/awtarchy/scripts/awtwall.sh --random-all" },
+    { "SUPER + ALT + W", "bash ~/.config/awtarchy/scripts/awtwall.sh --random-all-different" },
     { "SUPER + T", theme_select },
 }) do
     hl.bind(bind[1], hl.dsp.exec_cmd(bind[2]), {})
@@ -1203,9 +1203,9 @@ hl.define_submap("noalt", function()
     -- Themes / wallpaper
     for _, bind in ipairs({
         { "SUPER + W", wallpicker },
-        { "SUPER + SHIFT + W", "awtwall --random-current" },
-        { "SUPER + CTRL + W", "awtwall --random-all" },
-        { "SUPER + ALT + W", "awtwall --random-all-different" },
+        { "SUPER + SHIFT + W", "bash ~/.config/awtarchy/scripts/awtwall.sh --random-current" },
+        { "SUPER + CTRL + W", "bash ~/.config/awtarchy/scripts/awtwall.sh --random-all" },
+        { "SUPER + ALT + W", "bash ~/.config/awtarchy/scripts/awtwall.sh --random-all-different" },
         { "SUPER + T", theme_select },
     }) do
         hl.bind(bind[1], hl.dsp.exec_cmd(bind[2]), {})

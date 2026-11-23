@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
 
     # Screenshot audio is required by Sway capture and Sound Settings.
     # This must be present in the updater inventory, not just setup.sh.
-    screenshot_helper = home / ".config/sway/awtarchy-trial/screenshot_sound.sh"
+    screenshot_helper = home / ".config/sway/awtarchy/scripts/screenshot_sound.sh"
     assert screenshot_helper in desired, "Sway update omitted screenshot_sound.sh"
     assert desired[screenshot_helper] == (
         ROOT / "config/hypr/scripts/screenshot_sound.sh"
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert shared_path in desired
     assert desired[shared_path] == (
         ROOT / "config/awtarchy/scripts/default_applications.py").read_bytes()
-    assert home / ".config/sway/awtarchy-trial/outputs" in desired
+    assert home / ".config/sway/awtarchy/config/outputs" in desired
     assert home / ".config/sway/workspaces" in desired
     tty = home / ".local/bin/sway"
     native = home / ".config/sway/config"
@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert tty in desired
     assert desired[tty] == (ROOT / "compositors/sway/tty-launch.sh").read_bytes()
     # The source stub must remain separate from the user's saved output data.
-    assert desired[home / ".config/sway/awtarchy-trial/outputs"].startswith(b"#")
+    assert desired[home / ".config/sway/awtarchy/config/outputs"].startswith(b"#")
     assert desired[home / ".config/sway/workspaces"].startswith(b"#")
     manager_path = home / ".local/share/awtarchy/awtarchy-compositor-manager.sh"
     assert manager_path in desired
@@ -149,22 +149,20 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert "RESTAGE: " + untracked_key in run("apply")
     assert untracked.read_bytes() == desired[untracked]
     assert json.loads(manifest.read_text())[untracked_key] == digest(desired[untracked])
-    # Unknown missing files must still NOT be staged blindly. The explicit
-    # recovery allowlist must not become a general session reset.
-    unrelated = home / ".config/sway/awtarchy-trial/quicksettings.py"
-    unrelated_key = str(unrelated.relative_to(home))
-    assert unrelated in desired and unrelated.exists()
-    unrelated.unlink()
-    unrelated_baseline = json.loads(manifest.read_text())
-    unrelated_baseline.pop(unrelated_key)
-    manifest.write_text(json.dumps(unrelated_baseline, indent=2) + "\n")
-    assert "MISSING (manual re-stage required): " + unrelated_key in run("review")
-    run("apply")
-    assert not unrelated.exists()
-    unrelated.write_bytes(desired[unrelated])
-    restored_baseline = json.loads(manifest.read_text())
-    restored_baseline[unrelated_key] = digest(desired[unrelated])
-    manifest.write_text(json.dumps(restored_baseline, indent=2) + "\n")
+    # #349: A missing source-listed helper in a verified private Sway tree
+    # is known stock, not an unknown user file. Restage it without adopting
+    # a preexisting customized or linked file.
+    untracked = home / ".config/sway/awtarchy/scripts/quicksettings.py"
+    untracked_key = str(untracked.relative_to(home))
+    untracked.unlink()
+    untracked_baseline = json.loads(manifest.read_text())
+    untracked_baseline.pop(untracked_key)
+    manifest.write_text(json.dumps(untracked_baseline, indent=2) + "\n")
+    assert "WOULD INSTALL: " + untracked_key in run("review")
+    assert not untracked.exists()
+    assert "INSTALL: " + untracked_key in run("apply")
+    assert untracked.read_bytes() == desired[untracked]
+    assert json.loads(manifest.read_text())[untracked_key] == digest(desired[untracked])
     # Isolate the remainder of the existing baseline-recording tests from
     # the deliberately personalized helper used in this regression.
     personalized.write_bytes(desired[personalized])
@@ -174,7 +172,7 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     run("apply")
     assert native.read_text() == "# personal Sway config\\nset $mod Mod4\\n"
     # Saved Sway outputs/workspaces belong to the user after customization.
-    custom_outputs = home / ".config/sway/awtarchy-trial/outputs"
+    custom_outputs = home / ".config/sway/awtarchy/config/outputs"
     custom_workspaces = home / ".config/sway/workspaces"
     custom_outputs.write_text(
         "output DP-1 mode 1920x1080@400.002Hz position 0 1080 scale 1\n")
@@ -197,7 +195,7 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     imported_baseline = json.loads(manifest.read_text())
     assert ".config/sway/workspaces" not in imported_baseline
     assert ".local/bin/sway" not in imported_baseline
-    assert ".config/sway/awtarchy-trial/outputs" not in imported_baseline
+    assert ".config/sway/awtarchy/config/outputs" not in imported_baseline
     assert custom_workspaces.read_text() == "workspace 2 output DP-3\n"
     assert tty.read_bytes().startswith(b"#!/usr/bin/env bash\necho custom")
     assert "PRESERVE modified file" in run("review")
@@ -307,17 +305,158 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert (old_awtarchy / "scripts/screenshot_sound.sh").exists()
 
 
+# Upgrade a legacy flat Sway profile without discarding user monitor
+# geometry or replacing an edited native helper. No user's live Sway is used.
+with tempfile.TemporaryDirectory(prefix="sway-layout-upgrade-") as tmp:
+    home = Path(tmp)
+    legacy_root = home / ".config/sway/awtarchy-trial"
+    legacy_root.mkdir(parents=True)
+    new_config = home / ".config/sway/awtarchy/config/config"
+    new_outputs = home / ".config/sway/awtarchy/config/outputs"
+    new_helper = home / ".config/sway/awtarchy/scripts/awtwall.sh"
+    old_source = (ROOT / "compositors/sway/config").read_bytes()
+    assert old_source.count(b"set $trial $HOME/.config/sway/awtarchy/scripts") == 1
+    old_content = old_source.replace(
+        b"set $trial $HOME/.config/sway/awtarchy/scripts",
+        b"set $trial $HOME/.config/sway/awtarchy-trial")
+    legacy_config = legacy_root / "config"
+    legacy_config.write_bytes(old_content)
+    legacy_outputs = legacy_root / "outputs"
+    saved_output = b"output DP-1 mode 1920x1080@240Hz pos 0 0 scale 1\n"
+    legacy_outputs.write_bytes(saved_output)
+    old_helper = legacy_root / "awtwall.sh"
+    old_helper.write_bytes(b"#!/bin/sh\necho original\n")
+    old_hash = digest(old_helper.read_bytes())
+    old_helper.write_bytes(old_helper.read_bytes() + b"# personal helper\n")
+    old_baseline = {
+        str(legacy_config.relative_to(home)): digest(old_content),
+        str(old_helper.relative_to(home)): old_hash,
+    }
+    with patch.object(sway_sync, "validate_sway_config") as validate:
+        _, previous, migrated, owned = sway_sync.legacy_sway_migration(
+            home, new_config, b"", old_baseline)
+        assert owned and previous == old_content
+        assert b"include ../../workspaces" in migrated
+        assert b"set $trial $HOME/.config/sway/awtarchy/scripts" in migrated
+        validate.assert_called_once()
+        _, previous, migrated, owned = sway_sync.legacy_sway_migration(
+            home, new_outputs, b"", old_baseline)
+        assert migrated == saved_output and not owned
+        _, previous, migrated, owned = sway_sync.legacy_sway_migration(
+            home, new_helper, b"stock new helper", old_baseline)
+        assert not owned and migrated.endswith(b"# personal helper\n")
+    assert legacy_config.read_bytes() == old_content
+    assert legacy_outputs.read_bytes() == saved_output
+    assert old_helper.read_bytes().endswith(b"# personal helper\n")
+    linked = home / "linked-external-helper"
+    linked.write_text("do not touch")
+    old_helper.unlink()
+    old_helper.symlink_to(linked)
+    try:
+        sway_sync.legacy_sway_migration(home, new_helper, b"", old_baseline)
+    except ValueError as error:
+        assert "Unsafe previous Sway" in str(error)
+    else:
+        raise AssertionError("A linked legacy helper was accepted")
+    assert linked.read_text() == "do not touch"
+
+
+# Reproduce a user's Git-testing review of a prior flat Sway installation:
+# the baseline tracks awtarchy-trial/config, while the new organized config
+# does not exist yet. Review must remain read-only and apply must safely
+# migrate the preserved display settings without changing the old file.
+with tempfile.TemporaryDirectory(prefix="sway-old-profile-review-") as tmp:
+    home = Path(tmp) / "home"
+    home.mkdir()
+    state = home / ".local/state/awtarchy"
+    state.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(prefix="sway-old-profile-render-") as stage:
+        desired = sway_sync.expected_files(ROOT, home, Path(stage))
+    manifest = state / "sway-managed-baseline.json"
+    baseline = {}
+    current_config = home / ".config/sway/awtarchy/config/config"
+    native_config = home / ".config/sway/config"
+    old_path = home / ".config/sway/awtarchy-trial/config"
+    old_path.parent.mkdir(parents=True)
+    old_data = (ROOT / "compositors/sway/config").read_bytes().replace(
+        b"set $trial $HOME/.config/sway/awtarchy/scripts",
+        b"set $trial $HOME/.config/sway/awtarchy-trial"
+    ).replace(
+        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\n",
+        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\n"
+        b"output DP-3 mode 1920x1080@144Hz pos 0 0 scale 1\n"
+    )
+    assert old_data.count(b"output DP-3 mode") == 1
+    old_path.write_bytes(old_data)
+    for path, data in desired.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path == current_config:
+            continue
+        if path == native_config:
+            data = data.replace(
+                b"include awtarchy/config/config",
+                b"include awtarchy-trial/config"
+            )
+        path.write_bytes(data)
+        baseline[str(path.relative_to(home))] = digest(data)
+    baseline[str(old_path.relative_to(home))] = digest(old_data)
+    manifest.write_text(json.dumps(baseline) + "\n")
+
+    def review_old_profile(mode):
+        output = io.StringIO()
+        with (patch.dict(os.environ, {"HOME": str(home)}),
+              patch.object(sway_sync.os, "geteuid", return_value=1000),
+              patch.object(sys, "argv", [str(SYNC), mode, "--repo", str(ROOT)]),
+              redirect_stdout(output)):
+            sway_sync.main()
+        return output.getvalue()
+
+    before = manifest.read_bytes()
+    with patch.object(sway_sync, "validate_sway_config") as check:
+        report = review_old_profile("review")
+        assert "WOULD MIGRATE: .config/sway/awtarchy/config/config" in report
+        assert not current_config.exists()
+        assert manifest.read_bytes() == before
+        check.assert_called()
+        report = review_old_profile("apply")
+        assert "MIGRATE: .config/sway/awtarchy/config/config" in report
+        check.assert_called()
+    migrated = current_config.read_bytes()
+    assert b"output DP-3 mode 1920x1080@144Hz" in migrated
+    assert b"include ../../workspaces" in migrated
+    assert b"set $trial $HOME/.config/sway/awtarchy/scripts" in migrated
+    assert old_path.read_bytes() == old_data, "legacy display source was changed"
+    assert native_config.read_bytes() == desired[native_config]
+    assert json.loads(manifest.read_text())[
+        str(current_config.relative_to(home))] == digest(migrated)
+
+    # An interrupted install with no surviving legacy file cannot silently
+    # create a default display profile or partly apply other Sway updates.
+    current_config.unlink()
+    old_path.unlink()
+    before = manifest.read_bytes()
+    report = review_old_profile("review")
+    assert "MISSING: tracked Sway native config" in report
+    assert not current_config.exists() and manifest.read_bytes() == before
+    try:
+        review_old_profile("apply")
+    except ValueError as error:
+        assert "Previously managed Sway config is missing" in str(error)
+    else:
+        raise AssertionError("Missing saved Sway config must block unsafe apply")
+    assert not current_config.exists() and manifest.read_bytes() == before
+
 # Hot activation must target exactly this Awtarchy Sway session. Mock the
 # compositor and Quickshell commands; do not touch any real running session.
 from types import SimpleNamespace
 
 with tempfile.TemporaryDirectory(prefix="sway-live-reload-test-") as tmp:
     home = Path(tmp)
-    manager = home / ".config/sway/awtarchy-trial/quickshell.sh"
+    manager = home / ".config/sway/awtarchy/scripts/quickshell.sh"
     manager.parent.mkdir(parents=True)
     manager.write_bytes(b"#!/bin/bash\n")
     expected = {manager: manager.read_bytes()}
-    config_key = ".config/sway/awtarchy-trial/config"
+    config_key = ".config/sway/awtarchy/config/config"
     shell_key = ".config/quickshell/awtarchy-sway/Bar.qml"
     active = dict(os.environ, XDG_CURRENT_DESKTOP="sway", SWAYSOCK="/tmp/sway.sock",
                   WAYLAND_DISPLAY="wayland-1")
@@ -370,7 +509,7 @@ with tempfile.TemporaryDirectory(prefix="sway-live-reload-test-") as tmp:
         assert proc.call_count == 1
 
     # Sway session.sh update reimports the Qt6 theme and restarts only QS.
-    session_key = ".config/sway/awtarchy-trial/session.sh"
+    session_key = ".config/sway/awtarchy/scripts/session.sh"
     manager.write_bytes(expected[manager])
     def qt_response(argv, **kwargs):
         if argv[-1] == "get_version":

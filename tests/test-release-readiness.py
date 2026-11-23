@@ -44,6 +44,21 @@ assert gate.classify([issue(229, pr=True), issue(295), issue(355),
     [355, 386], [229, 374])
 assert gate.classify([]) == ([], [])
 
+# The maintainer explicitly deferred this exact v4.4.0 backlog to v4.4.1.
+# No extra issues, open PRs, or subsequent stable versions get an exception.
+deferred = frozenset({347, 348, 349, 352, 354, 355,
+                      383, 384, 386, 389, 396, 397})
+assert gate.VERSION_DEFERRED_ISSUES == {"v4.4.0": deferred}
+assert gate.classify([issue(n) for n in sorted(deferred)],
+                     version="v4.4.0") == ([], [])
+assert gate.classify([issue(n) for n in sorted(deferred)],
+                     version="v4.4.1") == (sorted(deferred), [])
+assert gate.classify([issue(n) for n in sorted(deferred)]) == (sorted(deferred), [])
+assert gate.classify([issue(397), issue(398), issue(392, pr=True),
+                      issue(229), issue(295)], version="v4.4.0") == ([398], [392])
+assert gate.classify([issue(397, pr=True)], version="v4.4.0") == ([], [397])
+assert gate.classify([issue(397), issue(400, pr=True)], version="v4.4.0") == ([], [400])
+
 calls = []
 pages = [
     [issue(n) for n in range(1, 101)],

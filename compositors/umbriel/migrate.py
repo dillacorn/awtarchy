@@ -218,31 +218,157 @@ def hypr_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
 
 
 def sway_outputs(home: Path, connected: set[str]) -> dict[str, dict]:
-    paths = [home / ".config/sway/awtarchy-trial/outputs",
-             home / ".config/sway/awtarchy-trial/config"]
+    """Read Sway's current nwg-displays blocks before legacy trial values.
+
+    nwg-displays writes Sway-specific saved output blocks to the native
+    awtarchy/config/outputs include. Preserve older generic and trial
+    output paths only when newer saved state is absent or valid.
+    Older Awtarchy imports sometimes used single-line output commands.
+    Parse both as data, never run Sway directives or inherit keybindings.
+    """
+    paths = [
+        home / ".config/sway/awtarchy-trial/config",
+        home / ".config/sway/awtarchy-trial/outputs",
+        home / ".config/sway/outputs",
+        home / ".config/sway/awtarchy/config/outputs",
+    ]
+    name_pattern = r"[A-Za-z0-9_.-]+"
+    mode_pattern = r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz"
+    header = re.compile(r'\s*output\s+"(' + name_pattern + r')"\s*\{\s*')
+    output_name = re.compile(
+        r'\s*output\s+(?:"([^"]+)"|(' + name_pattern + r'))(?:\s|$)')
+    inline = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+mode\s+' +
+        mode_pattern +
+        r'\s+(?:position|pos)\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*')
+    sync = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+adaptive_sync\s+(on|off)\s*')
+    rotate = re.compile(
+        r'\s*output\s+(' + name_pattern + r')\s+transform\s+([A-Za-z0-9_-]+)\s*')
+    disabled = re.compile(
+        r'\s*output\s+(?:"(' + name_pattern + r')"|(' +
+        name_pattern + r'))\s+disable\s*')
     values: dict[str, dict] = {}
-    for path in paths:
+    for index, path in enumerate(paths):
         text = safe_read(path)
         if text is None:
+            # Never import old values when a newer output file is linked,
+            # unowned or inaccessible. The Umbriel native defaults are safer.
+            if index >= 2 and (path.exists() or path.is_symlink()):
+                return {}
             continue
-        for line in text.splitlines():
-            if line.lstrip().startswith("#"):
+        parsed: dict[str, dict] = {}
+        adaptive: dict[str, bool] = {}
+        rotations: dict[str, str] = {}
+        seen: set[str] = set()
+        invalid: set[str] = set()
+        lines = text.splitlines()
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            i += 1
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            m = re.fullmatch(
-                r"\s*output\s+([A-Za-z0-9_.-]+)\s+mode\s+"
-                r"(\d{3,5}x\d{3,5}@\d+(?:\.\d+)?)Hz\s+"
-                r"position\s+(-?\d+)\s+(-?\d+)\s+scale\s+(\d+(?:\.\d+)?)\s*",
-                line)
-            if m and m.group(1) in connected:
-                value = output(m.group(1), m.group(2),
+            start = header.fullmatch(line)
+            if start:
+                name = start.group(1)
+                fields: dict[str, str] = {}
+                broken = False
+                closed = False
+                while i < len(lines):
+                    entry = lines[i].strip()
+                    i += 1
+                    if entry == "}":
+                        closed = True
+                        break
+                    if not entry or entry.startswith("#"):
+                        continue
+                    key, _, value = entry.partition(" ")
+                    if key in ("mode", "pos", "position", "scale",
+                               "transform", "adaptive_sync"):
+                        if key in fields and fields[key] != value.strip():
+                            broken = True
+                        fields[key] = value.strip()
+                    # scale_filter/dpms and unknown directives are not
+                    # portable output properties; ignore as data.
+                if name not in connected:
+                    continue
+                seen.add(name)
+                pos = fields.get("pos", fields.get("position", ""))
+                position = re.fullmatch(r"(-?\d+)\s+(-?\d+)", pos)
+                mode_text = fields.get("mode", "")
+                mode_match = re.fullmatch(
+                    r"(?:--custom\s+)?" + mode_pattern, mode_text)
+                scale = fields.get("scale", "")
+                transform = fields.get("transform", "normal")
+                value = (output(name, mode_match.group(1),
+                                position.group(1) + "x" + position.group(2),
+                                scale, "0", transform)
+                         if mode_match and position and scale else None)
+                if not closed or broken or value is None:
+                    invalid.add(name)
+                    continue
+                if name in parsed and parsed[name] != value:
+                    invalid.add(name)
+                    continue
+                adaptive_text = fields.get("adaptive_sync")
+                if adaptive_text is not None:
+                    if adaptive_text not in ("on", "off"):
+                        invalid.add(name)
+                        continue
+                    adaptive[name] = adaptive_text == "on"
+                parsed[name] = value
+                continue
+            match = output_name.match(line)
+            if not match:
+                continue
+            name = match.group(1) or match.group(2)
+            if name not in connected:
+                continue
+            seen.add(name)
+            if disabled.fullmatch(line):
+                if name in parsed and parsed[name] != {"enabled": False}:
+                    invalid.add(name)
+                else:
+                    parsed[name] = {"enabled": False}
+                continue
+            m = inline.fullmatch(line)
+            if m:
+                value = output(name, m.group(2),
                                m.group(3) + "x" + m.group(4), m.group(5))
-                if value:
-                    values[m.group(1)] = value
-            v = re.fullmatch(r"\s*output\s+([A-Za-z0-9_.-]+)\s+adaptive_sync\s+on\s*", line)
-            if v and v.group(1) in values:
-                values[v.group(1)]["vrr"] = "always"
+                if value is None or (name in parsed and parsed[name] != value):
+                    invalid.add(name)
+                elif name not in invalid:
+                    parsed[name] = value
+                continue
+            v = sync.fullmatch(line)
+            if v:
+                adaptive[name] = v.group(2) == "on"
+                continue
+            rotate_match = rotate.fullmatch(line)
+            if rotate_match and rotate_match.group(2) in TRANSFORMS:
+                rotations[name] = rotate_match.group(2)
+                continue
+            invalid.add(name)
+        for name in seen:
+            if name in invalid:
+                values.pop(name, None)
+                continue
+            if name in parsed:
+                # Native Sway modes override stale trial settings, including
+                # obsolete adaptive_sync values and transforms.
+                values[name] = parsed[name]
+            if name in adaptive and name in values:
+                if adaptive[name]:
+                    values[name]["vrr"] = "always"
+                else:
+                    values[name].pop("vrr", None)
+            if name in rotations and name in values:
+                if rotations[name] != "normal":
+                    values[name]["transform"] = rotations[name]
+                else:
+                    values[name].pop("transform", None)
     return values
-
 
 def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
     if choice not in ("auto", "hyprland", "sway"):
@@ -261,7 +387,10 @@ def select_source(home: Path, choice: str = "auto") -> tuple[str, str]:
     if value and value.strip().lower() in ("hyprland", "sway"):
         return value.strip().lower(), "recorded last used compositor"
     has_hyprland = safe_read(home / ".config/hypr/hyprland.lua") is not None
-    has_sway = safe_read(home / ".config/sway/awtarchy-trial/config") is not None
+    has_sway = (
+        safe_read(home / ".config/sway/awtarchy/config/config") is not None or
+        safe_read(home / ".config/sway/awtarchy-trial/config") is not None
+    )
     if has_hyprland and has_sway:
         return "none", "multiple source compositors; last use unknown"
     if has_hyprland:
@@ -348,7 +477,15 @@ def migrate(home: Path, source: str = "auto",
     active_source = (selected == "hyprland" and desktop.startswith("hyprland")
                      or selected == "sway" and desktop.startswith("sway"))
     live_scales, vrr_capable = live_umbriel_output_features(names)
-    home_output = workspace_home_output(home, names)
+    # A physically connected but intentionally disabled Sway output must
+    # not become the Umbriel workspace home on initial import.
+    enabled_names = {name for name in names if
+                     displays.get(name, {}).get("enabled") is not False}
+    if names and not enabled_names:
+        # Never import a layout that disables every known physical output.
+        displays = {}
+        enabled_names = names
+    home_output = workspace_home_output(home, enabled_names)
     lines = ["# Generated by Awtarchy from the saved " + selected + " profile.",
              "# Global workspaces 1-10 are persistent named identities, not output-local positions.",
              "# Only the chosen workspace home owns them initially; other outputs stay dynamic.",
@@ -358,6 +495,10 @@ def migrate(home: Path, source: str = "auto",
              ""]
     for name in sorted(names):
         settings = dict(displays.get(name, {}))
+        if settings.get("enabled") is False:
+            lines.extend(["[output." + json.dumps(name) + "]",
+                          "enabled = false", ""])
+            continue
         # DPI is a compositor-specific preference. Hyprland's 1.25 scale
         # must not silently become Umbriel's 1.25 on the next fresh login.
         # A scale queried from a *running Umbriel* session is authoritative

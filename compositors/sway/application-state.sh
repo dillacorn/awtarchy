@@ -3,7 +3,7 @@
 set -euo pipefail
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
 shared="$config/awtarchy/scripts/quickshell_application_state.sh"
-manager="$config/sway/awtarchy-trial/quickshell.sh"
+manager="$config/sway/awtarchy/scripts/quickshell.sh"
 [[ -f "$shared" && ! -L "$shared" && -f "$manager" && ! -L "$manager" ]] || {
     printf 'Sway: shared state backend missing or linked\n' >&2; exit 1;
 }

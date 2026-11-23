@@ -142,7 +142,14 @@ read_preview_status() {
   (( age >= 0 && age <= PREVIEW_MAX_AGE_MS )) || return 1
 
   if read -r _state_cur _state_max state_timestamp < <(read_status_record "$(state_file "$monitor")"); then
-    (( timestamp >= state_timestamp )) || return 1
+    # A prior worker may finish a delayed hardware write just after a wheel
+    # preview was published. Its newer cache stamp must not erase a still-active
+    # scroll burst or a second wheel event will repeat the same target.
+    # Outside a brief gesture window, prefer the newer hardware state so other
+    # brightness controls and external adjustments are never masked long-term.
+    if (( timestamp < state_timestamp )); then
+      (( age <= 1000 )) || return 1
+    fi
   fi
 
   printf '%s %s\n' "$cur" "$max"
@@ -211,6 +218,9 @@ query_status() {
 
 print_status_for_monitor() {
   local monitor="$1" cur max percent tooltip preview=false
+  # A valid live reply means startup succeeded even if the backend has not
+  # published a readable state cache yet.
+  DDC_LAST_STATUS_OK=false
 
   if read -r cur max < <(read_preview_status "$monitor"); then
     preview=true
@@ -251,6 +261,7 @@ Left/right click to toggle Quick Settings"
       percentage:$percentage,
       pending:$pending
     }'
+  DDC_LAST_STATUS_OK=true
 }
 
 print_status() {
@@ -375,7 +386,8 @@ print_startup_status_for_monitor() {
   for ((attempt = 1; attempt <= WATCH_STARTUP_ATTEMPTS; attempt += 1)); do
     print_status_for_monitor "$monitor"
 
-    if read_preview_status "$monitor" >/dev/null \
+    if [[ ${DDC_LAST_STATUS_OK:-false} == true ]] \
+      || read_preview_status "$monitor" >/dev/null \
       || read_cached_status "$monitor" >/dev/null; then
       return 0
     fi

@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix="sway-ddc-") as directory:
 
     (config / "hypr/ddcutil-bus-map.conf").write_text("DP-1=2\n")
     # Stage the repository sources like the installer (0755) before executing.
-    staged_scripts = config / "sway/awtarchy-trial"
+    staged_scripts = config / "sway/awtarchy/scripts"
     staged_scripts.mkdir(parents=True)
     adapter_source = ROOT / "compositors/sway/ddc.sh"
     for source in (CONTROLLER, BAR, adapter_source):

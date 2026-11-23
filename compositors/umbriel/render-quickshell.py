@@ -29,6 +29,10 @@ def render(repo: Path, destination: Path):
     spec = importlib.util.spec_from_file_location("awtarchy_sway_renderer", sway_renderer)
     sway = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sway)
+    capture_spec = importlib.util.spec_from_file_location(
+        "awtarchy_umbriel_capture_renderer", bridge_dir / "capture-flyouts.py")
+    capture = importlib.util.module_from_spec(capture_spec)
+    capture_spec.loader.exec_module(capture)
     with tempfile.TemporaryDirectory(prefix="awtarchy-umbriel-qs-") as temp:
         stage = Path(temp) / "awtarchy-sway"
         sway.render(root / "config/quickshell/awtarchy", stage, root / "compositors/sway")
@@ -53,14 +57,14 @@ def render(repo: Path, destination: Path):
                 if text.count(before) != 1:
                     raise ValueError("Source Screen Share Guard path changed")
                 text = text.replace(before,
-                    "/umbriel/awtarchy/screenshare-guard.sh")
+                    "/umbriel/awtarchy/scripts/screenshare-guard.sh")
                 description = ("Block sensitive windows from screenshots and screen sharing. "
                                "Unlocked changes last for this session; lock a row to remember it.")
                 if text.count(description) != 1:
                     raise ValueError("Screen Share Guard explanatory text changed")
                 text = text.replace(description,
                     "Protect sensitive application windows from screenshots and screen shares. "
-                    "Quickshell flyouts are not protected in Umbriel. "
+                    "Umbriel XDG flyouts have individual capture-protection eyes. "
                     "Unlocked changes last for this session; lock a row to remember it.", 1)
             else:
                 try:
@@ -69,6 +73,54 @@ def render(repo: Path, destination: Path):
                     shutil.copyfile(source, result / target)
                     continue
                 if source.suffix == ".qml":
+                    original = None
+                    if source.name in sway.CAPTURE_SURFACES:
+                        original = (root / "config/quickshell/awtarchy" /
+                                    source.name).read_text(encoding="utf-8")
+                    if source.name in ("CaptureEyeButton.qml", "FlyoutSettings.qml"):
+                        text = (root / "config/quickshell/awtarchy" /
+                                source.name).read_text(encoding="utf-8")
+                        # Sway's disabled eye and settings controls must not
+                        # leak into the capture-capable Umbriel renderer.
+                        for old, new in sway.TRANSLATIONS.items():
+                            text = text.replace(old, new)
+                    if original is not None:
+                        text = capture.restore_capture_ui(
+                            text, original, sway.CAPTURE_SURFACES[source.name])
+                    if source.name == "FlyoutSettings.qml":
+                        # The inline eye for Network/Bluetooth delegates to
+                        # the same owner as the header eye. No second writer
+                        # with stale state can desynchronize the window title.
+                        start = text.index(
+                            "    readonly property bool effectiveCaptureAllowed:")
+                        end = text.index(
+                            "    readonly property bool effectiveShowCaptureControl:", start)
+                        text = (text[:start]
+                                + "    readonly property bool effectiveCaptureAllowed: captureAllowed\n"
+                                + text[end:])
+                        start = text.index("    function toggleCaptureControl() {")
+                        end = text.index("    Process {\n        id: captureWriter", start)
+                        text = (text[:start]
+                                + "    function toggleCaptureControl() {\n"
+                                + "        captureToggleRequested();\n"
+                                + "    }\n\n"
+                                + text[end:])
+                    if source.name in ("NetworkMenu.qml", "BluetoothMenu.qml"):
+                        # Both connectivity settings panels previously had
+                        # their own writer and no parent capture signal.
+                        state = ("                        captureAllowed: false\n"
+                                 "                        showCaptureControl: false")
+                        if text.count(state) != 1:
+                            raise ValueError("Umbriel connectivity eye state drift")
+                        text = text.replace(state,
+                            "                        captureAllowed: root.captureAllowed\n"
+                            "                        showCaptureControl: false", 1)
+                        state = "                        onResetRequested: root.resetDisplaySettings()"
+                        if text.count(state) != 1:
+                            raise ValueError("Umbriel connectivity signal drift")
+                        text = text.replace(state,
+                            state + "\n"
+                            "                        onCaptureToggleRequested: root.toggleCaptureAllowed()", 1)
                     if source.name == "DisplayScaleSettings.qml":
                         # Keep a single saved display state: wdisplays and Quick
                         # Settings use the same Umbriel display-settings helper.
@@ -77,7 +129,7 @@ def render(repo: Path, destination: Path):
                         if text.count(old_script) != 1 or text.count(old_command) != 2:
                             raise ValueError("Umbriel display-scale UI source changed")
                         text = text.replace(
-                            old_script, "/umbriel/awtarchy/display-settings.py", 1)
+                            old_script, "/umbriel/awtarchy/scripts/display-settings.py", 1)
                         text = text.replace(
                             old_command, '["python3", root.displayScaleScript,')
                     if source.name == "Launcher.qml":
@@ -156,11 +208,216 @@ def render(repo: Path, destination: Path):
                     text = text.replace("SwayFocusGrab", "UmbrielFocusGrab")
                     text = text.replace("SwayDragBridge", "UmbrielDragBridge")
                     text = text.replace("SwayFlyoutWindow", "UmbrielFlyoutWindow")
-                    text = text.replace("/sway/awtarchy-trial/", "/umbriel/awtarchy/")
+                    text = text.replace("/sway/awtarchy/scripts/", "/umbriel/awtarchy/scripts/")
                     text = text.replace("/quickshell/awtarchy-sway/", "/quickshell/awtarchy-umbriel/")
                     text = text.replace("awtarchy-sway", "awtarchy-umbriel")
                     text = text.replace("active-theme-sway", "active-theme-umbriel")
                     text = text.replace("Sway", "Umbriel")
+                    if source.name in sway.SWAY_LAYER_FLYOUTS:
+                        text = capture.render_floating(
+                            text, original, source.name, sway)
+                        # Umbriel's translated prepareScript invokes
+                        # position.sh prepare, an explicit no-op. Launching Bash
+                        # here blocks every click on an asynchronous process.
+                        # Preserve the owner's normal cache/state commit but
+                        # complete this no-op preparation in the QML turn.
+                        before = "        prepareProcess.exec(preparation.args);"
+                        callback = ("finishPreparedCenterOpen" if source.name
+                                    == "Notifications.qml"
+                                    else "finishPreparedOpen")
+                        if text.count(before) != 1:
+                            raise ValueError(
+                                "Umbriel flyout preparation drift: " + source.name)
+                        text = text.replace(
+                            before, f"        {callback}(0, false);", 1)
+                    if source.name == "shell.qml":
+                        # Quickshell sets this app id on its XDG toplevels, not
+                        # on layer-shell panels. Umbriel can block capture of
+                        # the former; it cannot yet exclude the latter.
+                        marker = "//@ pragma ShellId awtarchy-umbriel\n"
+                        if text.count(marker) != 1:
+                            raise ValueError("Umbriel shell identity changed")
+                        text = text.replace(
+                            marker, marker + "//@ pragma AppId awtarchy-umbriel-quickshell\n", 1)
+                    if source.name == "NetworkMenu.qml":
+                        # Preserve the existing (unsupported) layer-shell VPN
+                        # section in a permanently unmapped state. Render
+                        # sensitive content in a dedicated XDG toplevel, which
+                        # matches Umbriel's preinstalled block_capture app-id.
+                        old_guard = (
+                            "        if (!vpnLayerCaptureSupported) {\n"
+                            "            // Make the explanation visible even when the user clicked the VPN\n"
+                            "            // shield while the flyout settings panel was expanded.\n"
+                            "            settingsOpen = false;\n"
+                            "            settingsPanel.resetCopySelection();\n"
+                            '            actionMessage = "VPN panel blocked";\n'
+                            '            vpnPrivacyError = "This compositor cannot exclude Quickshell VPN flyouts from screenshots or screen shares. The VPN panel remains closed.";\n'
+                            "            return;\n"
+                            "        }\n"
+                        )
+                        if text.count(old_guard) != 1:
+                            raise ValueError("Umbriel VPN unsupported-layer gate drift")
+                        text = text.replace(old_guard,
+                            "        // The layer-shell VPN section remains permanently hidden.\n"
+                            "        // A verified privacy preflight gates the XDG toplevel instead.\n", 1)
+                        old_show = (
+                            "    function showVpnAfterPrivacyLock() {\n"
+                            "        networkWindow.visible = false;\n"
+                            "        vpnPrivacyOpening = false;\n"
+                            "        vpnOpen = true;\n"
+                            "        Qt.callLater(() => {\n"
+                            '            if (FlyoutManager.activeSurface !== "network" || !root.vpnOpen)\n'
+                            "                return;\n"
+                            "            networkWindow.visible = true;\n"
+                            "            root.positionWindow();\n"
+                            "        });\n"
+                            "    }\n"
+                        )
+                        new_show = (
+                            "    function showVpnAfterPrivacyLock() {\n"
+                            "        // Only the compositor-protected FloatingWindow receives VPN data.\n"
+                            "        networkWindow.visible = false;\n"
+                            "        vpnPrivacyOpening = false;\n"
+                            "        vpnOpen = true;\n"
+                            "    }\n"
+                        )
+                        if text.count(old_show) != 1:
+                            raise ValueError("Umbriel VPN visibility transition drift")
+                        text = text.replace(old_show, new_show, 1)
+                        old_close = ('            if (exceptSurface !== "network"\n'
+                            '                && (networkWindow.visible || root.openPreparing))')
+                        new_close = ('            if (exceptSurface !== "network"\n'
+                            '                && (networkWindow.visible || protectedVpnWindow.visible\n'
+                            '                    || root.openPreparing))')
+                        if text.count(old_close) != 1:
+                            raise ValueError("Umbriel VPN flyout close contract drift")
+                        text = text.replace(old_close, new_close, 1)
+                        old_toggle = "        if ((networkWindow.visible || openPreparing) && currentName === targetName)"
+                        new_toggle = "        if ((networkWindow.visible || protectedVpnWindow.visible || openPreparing) && currentName === targetName)"
+                        if text.count(old_toggle) != 1:
+                            raise ValueError("Umbriel Network toggle contract drift")
+                        text = text.replace(old_toggle, new_toggle, 1)
+                        old_available = "        if (!available && (networkWindow.visible || openPreparing))"
+                        new_available = "        if (!available && (networkWindow.visible || protectedVpnWindow.visible || openPreparing))"
+                        if text.count(old_available) != 1:
+                            raise ValueError("Umbriel Network availability contract drift")
+                        text = text.replace(old_available, new_available, 1)
+                        before_ipc = '    IpcHandler {\n        target: "network"\n'
+                        if text.count(before_ipc) != 1:
+                            raise ValueError("Umbriel Network IPC boundary drift")
+                        private_vpn = """    // Do not expose private data in the layer-shell network menu.
+    // This is an XDG toplevel with a dedicated, capture-protected app id.
+    FloatingWindow {
+        id: protectedVpnWindow
+        visible: root.vpnOpen && !root.vpnPrivacyOpening
+        // Native title-matched default_position places the window before
+        // its first visible buffer. No post-map move or 190 ms delay.
+        property bool vpnPositionReady: false
+        title: "Awtarchy Flyout vpn " + root.placement + " "
+            + (vpnPositionReady
+                ? (root.vpnCaptureAllowed ? "Public" : "Protected") : "Pending")
+        color: "transparent"
+        surfaceFormat.opaque: false
+        implicitWidth: root.configuredPanelWidth
+        implicitHeight: root.configuredPanelHeight
+        screen: root.activeScreen
+        onVisibleChanged: {
+            if (visible) vpnFadeDelay.restart();
+            else {
+                vpnFadeDelay.stop();
+                vpnPositionReady = false;
+            }
+        }
+        onClosed: root.closeVpnView()
+        Timer {
+            id: vpnFadeDelay
+            interval: 0
+            repeat: false
+            onTriggered: {
+                if (protectedVpnWindow.visible)
+                    protectedVpnWindow.vpnPositionReady = true;
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            // Keep the content transparent for the initial event turn.
+            // The native capture and positioning rules own the first frame.
+            opacity: protectedVpnWindow.vpnPositionReady ? 1 : 0
+            Behavior on opacity {
+                enabled: FlyoutManager.animationsEnabled
+                NumberAnimation {
+                    duration: 140
+                    easing.type: Easing.OutCubic
+                }
+            }
+            color: Theme.popupBackground
+            border.color: Theme.active
+            border.width: 1
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.vpnCaptureAllowed
+                            ? "WireGuard VPN · visible in captures"
+                            : "Protected WireGuard VPN"
+                        color: Theme.foreground
+                        font.family: Theme.fontFamily
+                        font.pixelSize: root.scaledText(12)
+                    }
+                    CaptureEyeButton {
+                        captureAllowed: root.vpnCaptureAllowed
+                        textSize: root.scaledIcon(12)
+                        onClicked: root.vpnCaptureAllowed = !root.vpnCaptureAllowed
+                    }
+                    SettingsButton {
+                        label: "Close"
+                        textSize: root.scaledText(10)
+                        onClicked: root.closeVpnView()
+                    }
+                }
+
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    contentWidth: width
+                    contentHeight: vpnPrivateContents.implicitHeight + 12
+                    NetworkVpnSection {
+                        id: vpnPrivateContents
+                        x: 6
+                        y: 6
+                        width: Math.max(1, parent.width - 12)
+                        height: Math.max(1, implicitHeight)
+                        standalone: true
+                        active: protectedVpnWindow.visible
+                        textScale: root.effectiveTextScale
+                        iconScale: root.effectiveIconScale
+                    }
+                }
+            }
+        }
+    }
+
+"""
+                        text = text.replace(before_ipc, private_vpn + before_ipc, 1)
+                        marker = "    property bool vpnOpen: false\n"
+                        if text.count(marker) != 1:
+                            raise ValueError("Umbriel VPN capture state drift")
+                        text = text.replace(marker, marker
+                            + "    property bool vpnCaptureAllowed: false\n", 1)
+                        marker = "    function closeVpnView() {\n"
+                        if text.count(marker) != 1:
+                            raise ValueError("Umbriel VPN capture close drift")
+                        text = text.replace(marker, marker
+                            + "        vpnCaptureAllowed = false;\n", 1)
                     if source.name == "Bar.qml":
                         # Umbriel panel drag feedback starts on Alt+left PRESS,
                         # before the original Sway DragHandler crosses threshold.
@@ -213,8 +470,8 @@ def render(repo: Path, destination: Path):
                             "Toggle Umbriel mouse mode (Alt still required to drag/resize)",
                             "Toggle Umbriel mouse mode (Alt+drag/resize)")
                         text = text.replace(
-                            "/umbriel/awtarchy/mode-control.sh",
-                            "/umbriel/awtarchy/mode-control.py")
+                            "/umbriel/awtarchy/scripts/mode-control.sh",
+                            "/umbriel/awtarchy/scripts/mode-control.py")
                         # The state manager stages .py with 0644, so the
                         # bar must invoke it through the Python interpreter.
                         old = '[bar.mouseSubmapScript, "toggle", "mouse"]'
@@ -256,7 +513,7 @@ def render(repo: Path, destination: Path):
                         if text.count(source_helper) != 1:
                             raise ValueError("Umbriel global floating source helper changed")
                         text = text.replace(source_helper,
-                            "/umbriel/awtarchy/floating-windows.sh")
+                            "/umbriel/awtarchy/scripts/floating-windows.sh")
                         original_state = "/awtarchy-floating-windows-state"
                         if text.count(original_state) != 1:
                             raise ValueError("Umbriel global floating state path changed")
@@ -277,7 +534,7 @@ def render(repo: Path, destination: Path):
                         # must read the same shared file during an Umbriel login.
                         text = text.replace(
                             "/hypr/scripts/screenshot_sound.sh",
-                            "/umbriel/awtarchy/screenshot_sound.sh")
+                            "/umbriel/awtarchy/scripts/screenshot_sound.sh")
                     if "swaymsg " in text or "hyprctl " in text or "import Quickshell.I3" in text:
                         raise ValueError("Unported compositor-specific QML: " + source.name)
             (result / target).write_text(text, encoding="utf-8")

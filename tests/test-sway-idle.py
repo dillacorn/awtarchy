@@ -27,7 +27,7 @@ assert '$config/awtarchy/scripts/idle_inhibitor_global.sh' in ((TRIAL / "idle-ac
 assert '$config/awtarchy/scripts/obs_output_active.sh' in ((TRIAL / "idle-action.sh").read_text())
 assert 'configHome + "/awtarchy/scripts/idle_inhibitor_global.sh"' in (ROOT / "config/quickshell/awtarchy/SystemState.qml").read_text()
 assert (ROOT / "config/awtarchy/scripts/idle_inhibitor_global.sh").read_bytes() == (ROOT / "config/hypr/scripts/idle_inhibitor_global.sh").read_bytes()
-assert '".config/sway/awtarchy-trial/idle-manager.py"' in (TRIAL / "sync.py").read_text()
+assert '".config/sway/awtarchy/scripts/idle-manager.py"' in (TRIAL / "sync.py").read_text()
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
     home = Path(tmp)
@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
                                                  TRIAL / "idle-manager.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    trial = home / "config/sway/awtarchy-trial"
+    trial = home / "config/sway/awtarchy/scripts"
     trial.mkdir(parents=True)
     (trial / "config").write_text("Sway trial\n")
     (trial / "swayidle.conf").write_text(config)

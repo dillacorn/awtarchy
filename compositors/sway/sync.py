@@ -30,10 +30,10 @@ LEGACY_MANUAL_INSTALL_HASHES = {
 # never tracked. The managed Sway profile baseline itself must already exist.
 # Never replace or adopt an existing personalized file.
 MISSING_STOCK_RECOVERY_KEYS = frozenset({
-    ".config/sway/awtarchy-trial/awtwall.sh",
-    ".config/sway/awtarchy-trial/scheduler.sh",
-    ".config/sway/awtarchy-trial/hypr_quicksettings_core.sh",
-    ".config/sway/awtarchy-trial/hypr_quicksettings.sh",
+    ".config/sway/awtarchy/scripts/awtwall.sh",
+    ".config/sway/awtarchy/scripts/scheduler.sh",
+    ".config/sway/awtarchy/scripts/hypr_quicksettings_core.sh",
+    ".config/sway/awtarchy/scripts/hypr_quicksettings.sh",
 })
 
 LEGACY_MANAGER_GIT_BLOBS = frozenset({
@@ -65,15 +65,22 @@ def expected_files(repo, home, temporary):
         if "/" in name or not re.fullmatch(r"[a-zA-Z0-9._-]+", name):
             raise ValueError("Unsafe Sway source name")
         target = (
-            home / ".config/sway/awtarchy-trial/config" if name == "config" else
+            home / ".config/sway/awtarchy/config/config" if name == "config" else
+            home / ".config/sway/awtarchy/config/outputs" if name == "outputs" else
             home / ".config/xdg-desktop-portal/sway-portals.conf" if name == "sway-portals.conf" else
             home / ".config/xdg-desktop-portal-wlr/sway" if name == "screencast-chooser.conf" else
-            home / ".config/sway/awtarchy-trial" / name
+            home / ".config/sway/awtarchy/scripts" / name
         )
         source = trial / name
         if source.is_symlink() or not source.is_file():
             raise ValueError("Unsafe Sway source file: " + str(source))
-        result[target] = source.read_bytes()
+        content = source.read_bytes()
+        if name == "config":
+            marker = b"include ../workspaces"
+            if content.count(marker) != 1:
+                raise ValueError("Sway workspace include changed; cannot stage nested profile")
+            content = content.replace(marker, b"include ../../workspaces")
+        result[target] = content
     # The same default-applications helper serves Hyprland, Sway and Umbriel.
     shared_app = repo / "config/awtarchy/scripts/default_applications.py"
     if shared_app.is_symlink() or not shared_app.is_file():
@@ -83,6 +90,10 @@ def expected_files(repo, home, temporary):
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")
     result[home / ".config/awtarchy/scripts/screenshot_sound.sh"] = shared_sound.read_bytes()
+    shared_login = repo / "config/awtarchy/scripts/login_sound.sh"
+    if shared_login.is_symlink() or not shared_login.is_file():
+        raise ValueError("Missing or unsafe shared login sound helper")
+    result[home / ".config/awtarchy/scripts/login_sound.sh"] = shared_login.read_bytes()
     shared_foot = repo / "config/awtarchy/scripts/foot_theme_live.py"
     if shared_foot.is_symlink() or not shared_foot.is_file():
         raise ValueError("Missing or unsafe shared Foot theme helper")
@@ -107,6 +118,16 @@ def expected_files(repo, home, temporary):
     if shared_volume.is_symlink() or not shared_volume.is_file():
         raise ValueError("Missing or unsafe shared volume helper")
     result[home / ".config/awtarchy/scripts/quickshell_volume.sh"] = shared_volume.read_bytes()
+    shared_awtwall = repo / "config/awtarchy/scripts/awtwall.sh"
+    if shared_awtwall.is_symlink() or not shared_awtwall.is_file():
+        raise ValueError("Missing or unsafe shared Awtwall launcher")
+    result[home / ".config/awtarchy/scripts/awtwall.sh"] = shared_awtwall.read_bytes()
+    # The WireGuard profiles/privileged backend are compositor-neutral.
+    # The VPN layer stays fail-closed until screenshot protection is verified.
+    shared_wireguard = repo / "config/awtarchy/scripts/quickshell_wireguard.sh"
+    if shared_wireguard.is_symlink() or not shared_wireguard.is_file():
+        raise ValueError("Missing or unsafe shared WireGuard helper")
+    result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
@@ -132,12 +153,12 @@ def expected_files(repo, home, temporary):
         source = repo / "config/hypr/scripts" / name
         if source.is_symlink() or not source.is_file():
             raise ValueError("Unsafe shared helper source: " + str(source))
-        result[home / ".config/sway/awtarchy-trial" / name] = source.read_bytes()
+        result[home / ".config/sway/awtarchy/scripts" / name] = source.read_bytes()
     # Preserve the exact Awtarchy login MP3 in the isolated Sway profile.
     login_audio = repo / "config/hypr/sounds/awtarchy-login.mp3"
     if not login_audio.is_file() or login_audio.is_symlink():
         raise ValueError("Missing or unsafe Awtarchy login audio")
-    result[home / ".config/sway/awtarchy-trial/awtarchy-login.mp3"] = login_audio.read_bytes()
+    result[home / ".config/sway/awtarchy/assets/awtarchy-login.mp3"] = login_audio.read_bytes()
     shell = temporary / "awtarchy-sway"
     subprocess.run(
         ["python3", str(trial / "render-quickshell.py"),
@@ -156,7 +177,7 @@ def expected_files(repo, home, temporary):
          "--dest", str(generated)],
         check=True, timeout=30
     )
-    result[home / ".config/sway/awtarchy-trial/quickshell.sh"] = generated.read_bytes()
+    result[home / ".config/sway/awtarchy/scripts/quickshell.sh"] = generated.read_bytes()
     # The installed menu runs this user-owned helper directly. Keep it in the
     # managed Sway update set, but only migrate known unmodified stock versions.
     source_manager = repo / "local/share/awtarchy/awtarchy-compositor-manager.sh"
@@ -191,7 +212,7 @@ def validate_sway_config(target: Path, content: bytes):
     Initial trial upgrades may not yet have nwg-displays' outputs/workspaces
     stubs. A private staging tree provides empty includes only for that case.
     """
-    sway_dir = target.parent.parent
+    sway_dir = target.parent.parent.parent
     candidates = (target.parent / "outputs", sway_dir / "workspaces")
     overrides = []
     for path in candidates:
@@ -200,7 +221,7 @@ def validate_sway_config(target: Path, content: bytes):
         overrides.append(path.read_bytes() if path.exists() else b"")
     with tempfile.TemporaryDirectory(prefix="sway-config-validate-") as temporary:
         parent = Path(temporary) / "sway"
-        staged = parent / "awtarchy-trial"
+        staged = parent / "awtarchy/config"
         staged.mkdir(parents=True)
         (staged / "config").write_bytes(content)
         (staged / "outputs").write_bytes(overrides[0])
@@ -284,12 +305,12 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
         running_config = json.loads(version.stdout)["loaded_config_file_name"]
     except (ValueError, KeyError, TypeError):
         raise ValueError("Files updated; Sway did not report its loaded config")
-    target_config = str(home / ".config/sway/awtarchy-trial/config")
+    target_config = str(home / ".config/sway/awtarchy/config/config")
     if running_config != target_config:
         print("Active Sway is not the Awtarchy trial; skipping unrelated session reload.")
         return
 
-    config_key = ".config/sway/awtarchy-trial/config"
+    config_key = ".config/sway/awtarchy/config/config"
     if config_key in changed_keys:
         reply = subprocess.run(
             ["swaymsg", "-r", "-t", "command", "reload"],
@@ -308,12 +329,12 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
     # Activate the newly installed daemon without a logout. The manager
     # checks the exact Sway socket and rejects unrelated compositor sessions.
     idle_keys = {
-        '.config/sway/awtarchy-trial/idle-manager.py',
-        '.config/sway/awtarchy-trial/idle-action.sh',
-        '.config/sway/awtarchy-trial/swayidle.conf',
+        '.config/sway/awtarchy/scripts/idle-manager.py',
+        '.config/sway/awtarchy/scripts/idle-action.sh',
+        '.config/sway/awtarchy/scripts/swayidle.conf',
     }
     if changed_keys & idle_keys:
-        idle = home / '.config/sway/awtarchy-trial/idle-manager.py'
+        idle = home / '.config/sway/awtarchy/scripts/idle-manager.py'
         if (idle.is_symlink() or not idle.is_file()
                 or expected.get(idle) != idle.read_bytes()):
             print('Sway idle manager is customized/missing; automatic startup skipped.',
@@ -332,7 +353,7 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
 
     # The compositor's own environment is immutable until next login, but
     # D-Bus-activated apps and the Quickshell launcher can refresh in place.
-    qt_changed = ".config/sway/awtarchy-trial/session.sh" in changed_keys
+    qt_changed = ".config/sway/awtarchy/scripts/session.sh" in changed_keys
     if qt_changed:
         themed_env = dict(os.environ, QT_QPA_PLATFORMTHEME="qt5ct:qt6ct")
         for command in (
@@ -352,12 +373,12 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
 
     needs_shell_restart = qt_changed or any(
         key.startswith(".config/quickshell/awtarchy-sway/")
-        or key == ".config/sway/awtarchy-trial/quickshell.sh"
+        or key == ".config/sway/awtarchy/scripts/quickshell.sh"
         for key in changed_keys
     )
     if not needs_shell_restart:
         return
-    manager = home / ".config/sway/awtarchy-trial/quickshell.sh"
+    manager = home / ".config/sway/awtarchy/scripts/quickshell.sh"
     if (manager.is_symlink() or not manager.is_file()
             or expected.get(manager) != manager.read_bytes()):
         print("Sway shell update installed; custom/missing Quickshell manager not "
@@ -408,6 +429,74 @@ def atomic_replace(target, body):
         if os.path.exists(name):
             os.unlink(name)
 
+def ensure_organized_sway_directories(home: Path):
+    """Only create the named Sway tree under real-user-owned, non-linked parents."""
+    for relative in (".config", ".config/sway", ".config/sway/awtarchy",
+                     ".config/sway/awtarchy/config",
+                     ".config/sway/awtarchy/scripts",
+                     ".config/sway/awtarchy/assets"):
+        directory = home / relative
+        if (directory.is_symlink() or directory.exists() and (
+                not directory.is_dir() or
+                directory.stat().st_uid != os.getuid())):
+            raise ValueError("Unsafe Sway organized directory: " + str(directory))
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+def legacy_sway_migration(home: Path, target: Path, proposed: bytes, baseline: dict):
+    """Return (original, migration, managed) without touching legacy files.
+
+    Unknown linked/unowned sources never become authority for a new profile.
+    A personalized Sway config keeps all user directives, changing only
+    the required native include and $trial path. Old files stay in place.
+    """
+    key = str(target.relative_to(home))
+    root = ".config/sway/awtarchy/"
+    if not key.startswith(root):
+        return None
+    suffix = key[len(root):]
+    if suffix in ("config/config", "config/outputs"):
+        legacy_name = suffix.rsplit("/", 1)[1]
+    elif suffix.startswith("scripts/") and "/" not in suffix[len("scripts/"):]:
+        legacy_name = suffix[len("scripts/"):]
+    else:
+        return None
+    legacy = home / ".config/sway/awtarchy-trial" / legacy_name
+    previous_dir = legacy.parent
+    if previous_dir.is_symlink() or (previous_dir.exists() and (
+            not previous_dir.is_dir() or
+            previous_dir.stat().st_uid != os.getuid())):
+        raise ValueError("Unsafe previous Sway managed directory")
+    if legacy.is_symlink() or (legacy.exists() and (
+            not legacy.is_file() or legacy.stat().st_uid != os.getuid()
+            or legacy.stat().st_nlink != 1)):
+        raise ValueError("Unsafe previous Sway managed file: " + str(legacy))
+    if not legacy.is_file():
+        return None
+    original = legacy.read_bytes()
+    old_key = str(legacy.relative_to(home))
+    managed = baseline.get(old_key) == sha(original)
+    if suffix == "config/config":
+        # Do not accept a foreign profile as Awtarchy's native launcher.
+        if (original.count(b"# AWTARCHY-SWAY-OUTPUTS-BEGIN") != 1 or
+                original.count(b"# AWTARCHY-SWAY-OUTPUTS-END") != 1 or
+                original.count(b"include ../workspaces") != 1 or
+                original.count(b"set $trial $HOME/.config/sway/awtarchy-trial") != 1):
+            raise ValueError("Unknown old Sway config; preserve and review manually")
+        migrated = original.replace(
+            b"include ../workspaces", b"include ../../workspaces").replace(
+            b"set $trial $HOME/.config/sway/awtarchy-trial",
+            b"set $trial $HOME/.config/sway/awtarchy/scripts")
+        validate_sway_config(target, migrated)
+    elif suffix == "config/outputs":
+        # Display editor output is user data, even with stock-looking bytes.
+        migrated = original
+        managed = managed and original == proposed
+    else:
+        migrated = proposed if managed else original
+    return legacy, original, migrated, managed
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("record", "review", "apply"))
@@ -444,12 +533,12 @@ def main():
         baseline = dict(actual)
         for path, body in desired.items():
             key = str(path.relative_to(home))
-            if key == ".config/sway/awtarchy-trial/config":
+            if key == ".config/sway/awtarchy/config/config":
                 # Includes the one-time imported monitor profile, not base defaults.
                 if key not in actual:
                     raise ValueError("No installed Sway configuration")
             elif key in (".config/sway/workspaces",
-                         ".config/sway/awtarchy-trial/outputs") and actual.get(key) != sha(body):
+                         ".config/sway/awtarchy/config/outputs") and actual.get(key) != sha(body):
                 if key not in actual:
                     raise ValueError("Missing initial Sway display/workspace file: " + key)
                 baseline.pop(key, None)
@@ -480,6 +569,22 @@ def main():
     original = json.loads(manifest.read_text(encoding="utf-8"))
     if not isinstance(original, dict):
         raise ValueError("Invalid Sway baseline")
+    # A previous installed Sway may still keep its config under
+    # awtarchy-trial/. Validate that migration before touching any files.
+    # Missing known state must not silently become a fresh stock profile.
+    config_key = ".config/sway/awtarchy/config/config"
+    previous_config_key = ".config/sway/awtarchy-trial/config"
+    pending_config_migration = None
+    if config_key not in actual and (
+            config_key in original or previous_config_key in original):
+        pending_config_migration = legacy_sway_migration(
+            home, home / config_key, desired[home / config_key], original)
+        if pending_config_migration is None and args.mode == "apply":
+            raise ValueError(
+                "Previously managed Sway config is missing, with no safe "
+                "legacy file to migrate. Refusing to replace saved display "
+                "state or apply a partial update; review Sway backups.")
+
     updated = dict(original)
     changed_keys = set()
     counts = dict(unchanged=0, update=0, preserve=0, missing=0)
@@ -502,7 +607,7 @@ def main():
                     updated[key] = target
             counts["unchanged"] += 1
             continue
-        if key == ".config/sway/awtarchy-trial/config":
+        if key == config_key and current is not None:
             # Awtarchy's original installer records the installed config
             # *after* one-time monitor import. Honor that exact hash as proof
             # the user has not edited it. Preserve every personal change.
@@ -526,6 +631,31 @@ def main():
                 changed_keys.add(key)
             continue
         if current is None:
+            legacy = (pending_config_migration if key == config_key and
+                      (config_key in original or previous_config_key in original)
+                      else legacy_sway_migration(home, path, body, original))
+            if key == config_key and legacy is None and (
+                    config_key in original or previous_config_key in original):
+                counts["missing"] += 1
+                print("MISSING: tracked Sway native config has no safe legacy "
+                      "source; inspect saved Sway backups before applying.")
+                continue
+            if legacy is not None:
+                old_path, old_bytes, migration, managed = legacy
+                counts["update"] += 1
+                print(("MIGRATE: " if args.mode == "apply" else "WOULD MIGRATE: ")
+                      + key + (" (verified stock)" if managed
+                               else " (personalized; old file retained)"))
+                if args.mode == "apply":
+                    ensure_organized_sway_directories(home)
+                    if (path.exists() or path.is_symlink()
+                            or old_path.read_bytes() != old_bytes):
+                        raise ValueError("Sway migration source/destination changed; refusing")
+                    atomic_replace(path, migration)
+                    if managed:
+                        updated[key] = sha(migration)
+                    changed_keys.add(key)
+                continue
             # New QML emitted by our strict Sway renderer is managed source,
             # not an unknown user file. This was previously skipped, leaving
             # the shell unable to start when SwayFlyoutWindow.qml was added.
@@ -535,35 +665,37 @@ def main():
                 and path.suffix == ".qml"
                 and re.fullmatch(r"[A-Za-z0-9_-]+[.]qml", path.name) is not None
             )
-            new_helper = key in (
+            new_helper = key.startswith(".config/sway/awtarchy/") or key in (
                 ".config/awtarchy/scripts/default_applications.py",
                 ".config/awtarchy/scripts/screenshot_sound.sh",
+                ".config/awtarchy/scripts/login_sound.sh",
                 ".config/awtarchy/scripts/foot_theme_live.py",
                 ".config/awtarchy/scripts/quickshell_theme_restore.sh",
                 ".config/awtarchy/scripts/quickshell_application_state.sh",
                 ".config/awtarchy/scripts/idle_inhibitor_global.sh",
                 ".config/awtarchy/scripts/obs_output_active.sh",
                 ".config/awtarchy/scripts/quickshell_volume.sh",
+                ".config/awtarchy/scripts/awtwall.sh",
                 ".config/sway/workspaces",
                 ".local/bin/sway",
                 ".config/sway/config",
-                ".config/sway/awtarchy-trial/outputs",
-                ".config/sway/awtarchy-trial/awtarchy-login.mp3",
-                ".config/sway/awtarchy-trial/login-sound.sh",
-                ".config/sway/awtarchy-trial/screenshot_sound.sh",
-                ".config/sway/awtarchy-trial/ddc_brightness.sh",
-                ".config/sway/awtarchy-trial/hypr-ddc-brightness.sh",
-                ".config/sway/awtarchy-trial/ddc.sh",
-                ".config/sway/awtarchy-trial/theme-colors.sh",
-                ".config/sway/awtarchy-trial/toggle-utility.py",
-                ".config/sway/awtarchy-trial/lock-manager.sh",
-                ".config/sway/awtarchy-trial/mime-parity.py",
-                ".config/sway/awtarchy-trial/focus-cycle.py",
-                ".config/sway/awtarchy-trial/mode-control.sh",
-                ".config/sway/awtarchy-trial/portal-chooser.py",
-                ".config/sway/awtarchy-trial/idle-manager.py",
-                ".config/sway/awtarchy-trial/idle-action.sh",
-                ".config/sway/awtarchy-trial/swayidle.conf",
+                ".config/sway/awtarchy/config/outputs",
+                ".config/sway/awtarchy/assets/awtarchy-login.mp3",
+                ".config/sway/awtarchy/scripts/login-sound.sh",
+                ".config/sway/awtarchy/scripts/screenshot_sound.sh",
+                ".config/sway/awtarchy/scripts/ddc_brightness.sh",
+                ".config/sway/awtarchy/scripts/hypr-ddc-brightness.sh",
+                ".config/sway/awtarchy/scripts/ddc.sh",
+                ".config/sway/awtarchy/scripts/theme-colors.sh",
+                ".config/sway/awtarchy/scripts/toggle-utility.py",
+                ".config/sway/awtarchy/scripts/lock-manager.sh",
+                ".config/sway/awtarchy/scripts/mime-parity.py",
+                ".config/sway/awtarchy/scripts/focus-cycle.py",
+                ".config/sway/awtarchy/scripts/mode-control.sh",
+                ".config/sway/awtarchy/scripts/portal-chooser.py",
+                ".config/sway/awtarchy/scripts/idle-manager.py",
+                ".config/sway/awtarchy/scripts/idle-action.sh",
+                ".config/sway/awtarchy/scripts/swayidle.conf",
                 ".config/xdg-desktop-portal-wlr/sway",
                 ".local/share/awtarchy/awtarchy-compositor-manager.sh",
             )
@@ -584,6 +716,22 @@ def main():
                    else "INSTALL: " if args.mode == "apply" else "WOULD INSTALL: ")
                   + key + " (" + label + ")")
             if args.mode == "apply":
+                if key.startswith(".config/sway/awtarchy/"):
+                    ensure_organized_sway_directories(home)
+                if key == ".config/sway/awtarchy/assets/awtarchy-login.mp3":
+                    # Install the verified asset only into user-owned,
+                    # non-linked Sway directories. Preserve the old MP3.
+                    for directory in (
+                            home / ".config",
+                            home / ".config/sway",
+                            home / ".config/sway/awtarchy",
+                            home / ".config/sway/awtarchy/assets"):
+                        if (directory.is_symlink() or
+                                directory.exists() and (
+                                    not directory.is_dir() or
+                                    directory.stat().st_uid != os.getuid())):
+                            raise ValueError("Unsafe Sway asset directory")
+                        directory.mkdir(mode=0o700, exist_ok=True)
                 if key == ".config/xdg-desktop-portal-wlr/sway":
                     # Only create the Sway-specific portal configuration
                     # directory; preserve all existing files and symlinks.
@@ -595,12 +743,14 @@ def main():
                     directory.mkdir(mode=0o700, exist_ok=True)
                 if key in (".config/awtarchy/scripts/default_applications.py",
                            ".config/awtarchy/scripts/screenshot_sound.sh",
+                           ".config/awtarchy/scripts/login_sound.sh",
                            ".config/awtarchy/scripts/foot_theme_live.py",
                            ".config/awtarchy/scripts/quickshell_theme_restore.sh",
                            ".config/awtarchy/scripts/quickshell_application_state.sh",
                            ".config/awtarchy/scripts/idle_inhibitor_global.sh",
                            ".config/awtarchy/scripts/obs_output_active.sh",
-                           ".config/awtarchy/scripts/quickshell_volume.sh"):
+                           ".config/awtarchy/scripts/quickshell_volume.sh",
+                           ".config/awtarchy/scripts/awtwall.sh"):
                     # Older installs may lack the shared folder. Guard every
                     # parent: a linked ~/.config/awtarchy is not permission
                     # to write into another user's customized config tree.

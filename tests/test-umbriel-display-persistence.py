@@ -46,10 +46,10 @@ else:
 
 with tempfile.TemporaryDirectory() as temporary:
     home = Path(temporary)
-    directory = home / ".config/umbriel/awtarchy"
+    directory = home / ".config/umbriel/awtarchy/config"
     directory.mkdir(parents=True)
     root = home / ".config/umbriel/config.toml"
-    root.write_text('[include.optional]\nfiles = ["awtarchy/display-settings.toml"]\n')
+    root.write_text('[include.optional]\nfiles = ["awtarchy/config/display-settings.toml"]\n')
     saved = directory / "display-settings.toml"
     original = {"HDMI-A-1": {"enabled": False}, "DP-3": {"mode": "1920x1080@144"}}
     saved.write_text(mod.render(original))

@@ -63,7 +63,7 @@ output * max_render_time off
 # ───────────────────────────────────────────────────────────────────────────────
 
 # Native Sway runtime path; defined before startup commands use it.
-set $trial $HOME/.config/sway/awtarchy-trial
+set $trial $HOME/.config/sway/awtarchy/scripts
 
 # Spawn the separate Sway shell once; never invoke Hyprland autostart.
 exec bash $trial/session.sh

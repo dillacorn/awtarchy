@@ -10,7 +10,7 @@ For a new machine:
 2. **Alternatively:** install [CachyOS](https://cachyos.org/) using its official installer. A minimal setup is preferable, but an existing working CachyOS desktop can be used.
 3. Boot into your installed system and log in before running Awtarchy.
 
-Awtarchy maintains Quickshell desktop profiles for **Umbriel, Sway, and Hyprland**, with no project-preferred compositor. The initial installer currently preselects Hyprland; Umbriel can be installed through the compositor manager after the first installation. CachyOS-specific safeguards preserve existing driver/network/display-manager state where practical, but installed desktop configuration may still be updated by Awtarchy. See [CachyOS compatibility notes](docs/cachyos-compatibility.md).
+Awtarchy maintains Quickshell desktop profiles for **Umbriel, Sway, and Hyprland**. The initial installer currently preselects Hyprland; Umbriel can be installed through the compositor manager afterward. CachyOS-specific safeguards preserve existing driver/network/display-manager state where practical, but installed desktop configuration may still be updated by Awtarchy. See [CachyOS compatibility notes](docs/cachyos-compatibility.md).
 
 ## Install Awtarchy
 
@@ -23,7 +23,7 @@ cd awtarchy
 sudo ./awtarchy-install.sh
 ```
 
-The current initial installer offers **Hyprland** (preselected in its menu), **Sway**, or **Hyprland + Sway**. That menu preselection is not a project recommendation.
+The initial installer offers **Hyprland** (preselected), **Sway**, or **Hyprland + Sway**.
 Selecting Both provides independently selectable Ly sessions and separate
 compositor/Quickshell profiles, while sharing desktop applications.
 Sway uses `nwg-displays` (`Super+Ctrl+M`) for monitor settings; Hyprland

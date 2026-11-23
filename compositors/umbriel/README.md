@@ -1,6 +1,6 @@
 # Umbriel in Awtarchy
 
-[Umbriel](https://github.com/noctalia-dev/umbriel) is one of Awtarchy's three maintained compositors: **Umbriel, Sway, and Hyprland**. The project has no preferred default compositor.
+[Umbriel](https://github.com/noctalia-dev/umbriel) is one of Awtarchy's three maintained compositors: **Umbriel, Sway, and Hyprland**.
 
 ## Install and start
 
@@ -16,7 +16,7 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 
 ## Managed paths
 
-- `~/.config/umbriel/config.toml` includes the native Awtarchy Umbriel profile, its independent `awtarchy/display.toml` and separate theme/window-rule includes.
+- `~/.config/umbriel/config.toml` includes the native fragments in `~/.config/umbriel/awtarchy/config/`; Umbriel-only helpers live in `awtarchy/scripts/` and static files in `awtarchy/assets/`. Old managed root files are retained on migration.
 - `~/.config/quickshell/awtarchy-umbriel/` holds the separate Quickshell shell.
 - `~/.local/state/awtarchy/umbriel-managed-baseline.json` records managed hashes.
 
@@ -24,10 +24,10 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 
 | Setting | Where to edit |
 | --- | --- |
-| Native keybindings, submaps, layout, window rules and animations | `~/.config/umbriel/awtarchy/config.toml` |
-| Umbriel display profile | `~/.config/umbriel/awtarchy/display.toml` (one-time guarded initial import; existing saved state wins) |
-| Saved `wdisplays` changes | `~/.config/umbriel/awtarchy/display-settings.toml` (user-owned; optional late include) |
-| Border and appearance theme | `~/.config/umbriel/awtarchy/theme.toml` |
+| Native keybindings, submaps, layout, window rules and animations | `~/.config/umbriel/awtarchy/config/config.toml` |
+| Umbriel display profile | `~/.config/umbriel/awtarchy/config/display.toml` (historical filename; display-only transition tracked in #347) |
+| Saved `wdisplays` changes | `~/.config/umbriel/awtarchy/config/display-settings.toml` (user-owned; optional late include) |
+| Border and appearance theme | `~/.config/umbriel/awtarchy/config/theme.toml` |
 | Quickshell layout | Shared Awtarchy Quickshell state, not a source compositor config |
 
 `~/.config/umbriel/config.toml` is the native entrypoint. The future
@@ -36,13 +36,32 @@ only makes the current configuration easier to navigate.
 
 `awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
 
-The older `awtarchy/migrated.toml` may contain imported keybindings and window rules. It is preserved as historical data, **not** loaded as a live include. Only its compatible `[output]` values are eligible for guarded extraction into the new display profile. Hyprland/Sway keybindings, window rules, input and appearance are never imported; native Umbriel settings remain authoritative.
-
 ## Differences
 
 Umbriel has native window animations, multi-GPU support, VRR/tearing options and a distinct workspace/output API. Awtarchy maps the supported Hyprland shortcuts, sound preferences, themes, floating utilities, and Quickshell controls into Umbriel-native equivalents. Incompatible compositor features are documented in [COMPOSITOR_PARITY.md](../COMPOSITOR_PARITY.md).
 
-When launched through **Super+Ctrl+M**, `wdisplays` now saves successfully applied output changes on normal close into `awtarchy/display-settings.toml`, without rewriting workspace rules or other compositor settings. The native config loads this user-owned file after the initial display profile. Changes made using an independently launched `wdisplays` process are temporary unless explicitly saved with `python3 ~/.config/umbriel/awtarchy/display-settings.py save`. If you customized the native Umbriel config, include the optional display file yourself; Awtarchy will not overwrite that config. Disconnected monitors, custom saved files, and configuration validation failures are protected. Quickshell layer-shell flyouts are anchored to the bar and are not ordinary movable windows. GPU performance, sched-ext activation and sound playback can vary by host.
+When launched through **Super+Ctrl+M**, `wdisplays` now saves successfully applied output changes on normal close into `awtarchy/config/display-settings.toml`, without rewriting workspace rules or other compositor settings. The native config loads this user-owned file after the initial display profile. Changes made using an independently launched `wdisplays` process are temporary unless explicitly saved with `python3 ~/.config/umbriel/awtarchy/scripts/display-settings.py save`. If you customized the native Umbriel config, include the optional display file yourself; Awtarchy will not overwrite that config. Disconnected monitors, custom saved files, and configuration validation failures are protected. Quickshell layer-shell flyouts are anchored to the bar and are not ordinary movable windows. GPU performance, sched-ext activation and sound playback can vary by host.
+
+## WireGuard and privacy
+
+Sway and Umbriel stage the shared WireGuard backend at
+`~/.config/awtarchy/scripts/quickshell_wireguard.sh` for the existing
+`~/vpn/*.conf` / `wg-quick` profile workflow. Umbriel's normal Quickshell
+network flyout remains capture-visible because it is a layer-shell surface;
+its original layer-shell VPN section remains *permanently unmapped*. The VPN
+shield instead opens a dedicated Quickshell `FloatingWindow` with pinned app ID
+`awtarchy-umbriel-quickshell`. A native Umbriel `block_capture = true`
+window rule protects that **XDG toplevel**, not the Network layer. Before any
+VPN profile is rendered, the privacy gate verifies the rule and generated
+Quickshell app ID, then requires a successful compositor configuration reload.
+Missing or invalid protection leaves the private window closed with an
+explanation. This requires on-device screenshot/OBS verification before the
+protected VPN window can be treated as runtime-confirmed.
+
+The separate `awtarchy-vpn-editor` Foot window has its own capture rule.
+**Other Quickshell layer-shell flyouts and bar elements remain visible to
+capture**; their eye toggles must remain disabled until independently safe.
+Sway keeps its VPN layer-shell panel disabled.
 
 ## Lock, power and idle
 

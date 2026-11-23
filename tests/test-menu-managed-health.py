@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Offline regression for conservative bare-menu recovery of missing stock files."""
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "local/bin/awtarchy"
+source = LAUNCHER.read_text(encoding="utf-8")
+marker = 'menu_managed_file_health() {'
+assert source.count(marker) == 1
+start = source.index(marker)
+end = source.index('\n}\n\nmaintenance_menu() {', start)
+body = source[start:end]
+match = re.search(r"python3 - \"\$TARGET_HOME\" \"\$STATE_HOME\" \"\$hyprland_installed\" \"\$sway_installed\" \"\$umbriel_installed\" <<'PY'\n(.*?)\nPY$", body, re.S)
+assert match, "health code must remain a single isolated Python function"
+health = match.group(1)
+compile(health, str(LAUNCHER) + ":menu_managed_file_health", "exec")
+assert source.count('      menu_managed_file_health\n') == 1
+assert source.index('      menu_managed_file_health\n') > source.index('    "")\n')
+assert source.index('      menu_managed_file_health\n') < source.index('      maintenance_menu\n')
+# No health check on read-only command paths (help/version/status).
+assert source.index('      menu_managed_file_health\n') > source.index('    check-update)\n')
+assert 'sudo' not in health and 'subprocess' not in health
+assert 'os.link(name, target, follow_symlinks=False)' in health
+assert '".config/awtarchy/scripts/awtwall.sh"' in health
+assert '".config/awtarchy/scripts/login_sound.sh"' in health
+
+with tempfile.TemporaryDirectory(prefix="awtarchy-menu-health-") as d:
+    home = Path(d) / "home"
+    home.mkdir()
+    state = home / ".local/state"
+    baseline = state / "awtarchy/baseline"
+    backup = baseline / "home"
+    backup.mkdir(parents=True)
+    live = home / ".config/awtarchy/scripts"
+    live.mkdir(parents=True)
+    stock = backup / ".config/awtarchy/scripts"
+    stock.mkdir(parents=True)
+    name = "quickshell_volume.sh"
+    rel = ".config/awtarchy/scripts/" + name
+    original = b"#!/usr/bin/env bash\nprintf '%s\\n' stock\n"
+    (stock / name).write_bytes(original)
+    (stock / name).chmod(0o755)
+    (baseline / "manifest.paths").write_text(rel + "\n")
+    target = live / name
+    # The new shared Awtwall backend is part of the same verified managed
+    # baseline and must be recovered without modifying the native adapters.
+    awtwall_rel = ".config/awtarchy/scripts/awtwall.sh"
+    awtwall_source = stock / "awtwall.sh"
+    awtwall_original = b"#!/usr/bin/env bash\nprintf 'stock awtwall\\n'\n"
+    awtwall_source.write_bytes(awtwall_original)
+    awtwall_source.chmod(0o755)
+    (baseline / "manifest.paths").write_text(rel + "\n" + awtwall_rel + "\n")
+    awtwall_target = live / "awtwall.sh"
+    # A missing shared login-sound implementation has the same restricted
+    # stock recovery path as the existing sound and wallpaper adapters.
+    login_rel = ".config/awtarchy/scripts/login_sound.sh"
+    login_source = stock / "login_sound.sh"
+    login_original = b"#!/usr/bin/env bash\nprintf 'stock login sound\\n'\n"
+    login_source.write_bytes(login_original)
+    login_source.chmod(0o755)
+    (baseline / "manifest.paths").write_text(
+        rel + "\n" + awtwall_rel + "\n" + login_rel + "\n")
+    login_target = live / "login_sound.sh"
+
+    def run(candidate_home=home, candidate_state=state, hyprland=0, sway=0, umbriel=0, code=health):
+        return subprocess.run(
+            [sys.executable, "-", str(candidate_home), str(candidate_state),
+             str(hyprland), str(sway), str(umbriel)],
+            input=code, text=True, capture_output=True, timeout=8,
+        )
+
+    result = run()
+    assert result.returncode == 0, result.stderr
+    assert target.read_bytes() == original
+    assert awtwall_target.read_bytes() == awtwall_original
+    assert not login_target.exists(), "Hyprland-only startup must not require a Sway/Umbriel login backend"
+    assert stat.S_IMODE(awtwall_target.stat().st_mode) == 0o755
+    assert stat.S_IMODE(target.stat().st_mode) == 0o755
+    assert "restored missing managed file" in result.stdout
+    assert not list(live.glob(".awtarchy-health-*"))
+    mtime = target.stat().st_mtime_ns
+    assert run().returncode == 0
+    assert target.stat().st_mtime_ns == mtime, "healthy menu must never write"
+
+    # Modified live files, including a symlink, are never replaced.
+    custom = b"#!/usr/bin/env bash\nprintf 'custom\\n'\n"
+    target.write_bytes(custom)
+    assert run().returncode == 0
+    assert target.read_bytes() == custom
+    target.unlink()
+    external = home / "outside-user-file"
+    external.write_bytes(custom)
+    target.symlink_to(external)
+    assert run().returncode == 0
+    assert target.is_symlink() and external.read_bytes() == custom
+    target.unlink()
+
+    # If a stock file was not recorded in the installed release manifest,
+    # an otherwise plausible baseline file may not be copied into live config.
+    (baseline / "manifest.paths").write_text("")
+    result = run()
+    assert result.returncode == 0
+    assert not target.exists()
+    assert "missing unverified file" in result.stdout
+    (baseline / "manifest.paths").write_text(rel + "\n")
+
+    # A linked baseline or linked destination parent is never followed.
+    original_manifest = baseline / "manifest.paths"
+    original_manifest.unlink()
+    original_manifest.symlink_to(external)
+    assert run().returncode == 0 and not target.exists()
+    original_manifest.unlink()
+    original_manifest.write_text(rel + "\n")
+    live.rename(home / ".config/awtarchy/scripts-real")
+    live.symlink_to(home / ".config/awtarchy/scripts-real")
+    result = run()
+    assert result.returncode == 0 and not target.exists()
+    live.unlink()
+    (home / ".config/awtarchy/scripts-real").rename(live)
+
+    # A preexisting untracked/user-owned target directory is preserved.
+    target.mkdir()
+    assert run().returncode == 0 and target.is_dir()
+    target.rmdir()
+
+    # Unusual externally mounted state homes are not automatically touched.
+    other_state = Path(d) / "elsewhere"
+    other_state.mkdir()
+    assert run(candidate_state=other_state).returncode == 0
+    assert not target.exists()
+
+    # No verified previous stock baseline means no silent repair or adoption.
+    original_manifest.unlink()
+    assert run().returncode == 0 and not target.exists()
+
+
+    # Optional compositor recovery needs three independent proofs:
+    # installed package, an existing tracked Awtarchy-native profile marker,
+    # and missing stock bytes in the previously recorded home baseline.
+    hypr_marker = ".config/hypr/hyprland.lua"
+    hypr_shell = ".config/hypr/scripts/quickshell.sh"
+    sway_audio = ".config/sway/awtarchy/assets/awtarchy-login.mp3"
+    umbriel_audio = ".config/umbriel/awtarchy/assets/awtarchy-login.mp3"
+    sway_marker = ".config/sway/awtarchy/config/config"
+    sway_session = ".config/sway/awtarchy/scripts/session.sh"
+    umbriel_marker = ".config/umbriel/awtarchy/config/config.toml"
+    umbriel_session = ".config/umbriel/awtarchy/scripts/session.sh"
+    optional = (hypr_marker, hypr_shell, sway_marker, sway_session,
+                sway_audio, umbriel_marker, umbriel_session, umbriel_audio)
+    for name in optional:
+        backed = backup / name
+        backed.parent.mkdir(parents=True, exist_ok=True)
+        backed.write_bytes(("# stock " + name + "\n").encode())
+        backed.chmod(0o755 if name.endswith(".sh") else 0o644)
+        live_marker = home / name
+        live_marker.parent.mkdir(parents=True, exist_ok=True)
+    (home / hypr_marker).write_bytes((backup / hypr_marker).read_bytes())
+    (home / sway_marker).write_bytes((backup / sway_marker).read_bytes())
+    (home / umbriel_marker).write_bytes((backup / umbriel_marker).read_bytes())
+    (baseline / "manifest.paths").write_text(
+        "\n".join(optional + (login_rel,)) + "\n")
+    # Mock the root-owned native session descriptor read-only. TTY
+    # installations do not require Ly or session-file modification.
+    hypr_desktop = home / "fake-hyprland.desktop"
+    hypr_probe = health.replace(
+        'Path("/usr/share/wayland-sessions/hyprland.desktop")',
+        "Path(" + repr(str(hypr_desktop)) + ")")
+    assert hypr_probe != health
+    absent_hypr = run(hyprland=1, code=hypr_probe)
+    assert absent_hypr.returncode == 0, absent_hypr.stderr
+    assert "Hyprland package login session entry missing or unsafe" in absent_hypr.stdout
+    hypr_desktop.write_text("[Desktop Entry]\\nName=Hyprland\\n")
+    healthy_hypr = run(hyprland=1, code=hypr_probe)
+    assert "Hyprland package login session entry missing" not in healthy_hypr.stdout
+    hypr_desktop.unlink()
+    uninstalled_hypr = run(code=hypr_probe)
+    assert "Hyprland package login session entry missing" not in uninstalled_hypr.stdout
+    # The simulated installed compositor legitimately restored its managed
+    # shell above. Reset this isolated fixture before testing fresh recovery.
+    assert (home / hypr_shell).read_bytes() == (backup / hypr_shell).read_bytes()
+    (home / hypr_shell).unlink()
+    assert run().returncode == 0
+    assert not (home / hypr_shell).exists()
+    assert run(hyprland=1).returncode == 0
+    assert (home / hypr_shell).read_bytes() == (backup / hypr_shell).read_bytes()
+    (home / hypr_shell).unlink()
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
+    assert run(sway=1).returncode == 0
+    assert (home / sway_session).read_bytes() == (backup / sway_session).read_bytes()
+    assert login_target.read_bytes() == login_original
+    assert stat.S_IMODE(login_target.stat().st_mode) == 0o755
+    assert (home / sway_audio).read_bytes() == (backup / sway_audio).read_bytes()
+    assert stat.S_IMODE((home / sway_session).stat().st_mode) == 0o755
+    assert not (home / umbriel_session).exists()
+    assert run(umbriel=1).returncode == 0
+    assert (home / umbriel_session).read_bytes() == (backup / umbriel_session).read_bytes()
+    assert (home / umbriel_audio).read_bytes() == (backup / umbriel_audio).read_bytes()
+
+    # A compositor-specific baseline has hashes, not a recovery copy.
+    # If the core stock snapshot is missing, surface an actionable warning
+    # without treating an arbitrary checkout as trusted repair material.
+    sway_baseline = state / "awtarchy/sway-managed-baseline.json"
+    umbriel_baseline = state / "awtarchy/umbriel-managed-baseline.json"
+    sway_baseline.write_text(json.dumps({
+        sway_session: hashlib.sha256((backup / sway_session).read_bytes()).hexdigest()
+    }))
+    umbriel_baseline.write_text(json.dumps({"version": 1, "hashes": {
+        umbriel_session: hashlib.sha256((backup / umbriel_session).read_bytes()).hexdigest()
+    }}))
+    # Missing package session entries are diagnosed without requiring Ly
+    # or writing under /usr/share; simulate those locations in a sandbox.
+    sway_desktop = home / "fake-sway.desktop"
+    umbriel_desktop = home / "fake-umbriel.desktop"
+    session_probe = health.replace(
+        'Path("/usr/share/wayland-sessions/sway.desktop")',
+        "Path(" + repr(str(sway_desktop)) + ")").replace(
+        'Path("/usr/share/wayland-sessions/umbriel.desktop")',
+        "Path(" + repr(str(umbriel_desktop)) + ")")
+    assert session_probe != health
+    probed = run(sway=1, umbriel=1, code=session_probe)
+    assert probed.returncode == 0, probed.stderr
+    assert "Sway package login session entry missing or unsafe" in probed.stdout
+    assert "Umbriel package login session entry missing or unsafe" in probed.stdout
+    sway_desktop.write_text("[Desktop Entry]\nName=Sway\n")
+    umbriel_desktop.write_text("[Desktop Entry]\nName=Umbriel\n")
+    clean = run(sway=1, umbriel=1, code=session_probe)
+    assert "package login session entry missing or unsafe" not in clean.stdout
+    sway_desktop.unlink()
+    umbriel_desktop.unlink()
+    absent = run(code=session_probe)
+    assert "package login session entry missing or unsafe" not in absent.stdout
+
+    (home / sway_session).unlink()
+    (home / umbriel_session).unlink()
+    (backup / sway_session).unlink()
+    (backup / umbriel_session).unlink()
+    warnings = run(sway=1, umbriel=1)
+    assert warnings.returncode == 0, warnings.stderr
+    assert "Sway has missing tracked session files" in warnings.stdout
+    assert "Umbriel has missing tracked session files" in warnings.stdout
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
+    # Even if the core backup manifest is absent, an independently tracked
+    # optional session should be diagnosed, but never rebuilt from guesses.
+    (baseline / "manifest.paths").unlink()
+    warnings = run(sway=1, umbriel=1)
+    assert "Sway has missing tracked session files" in warnings.stdout
+    assert "Umbriel has missing tracked session files" in warnings.stdout
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
+    (baseline / "manifest.paths").write_text("\n".join(optional) + "\n")
+    # Malformed or linked baseline files cannot authorize a repair or warning.
+    sway_baseline.write_text("{bad")
+    umbriel_baseline.unlink()
+    umbriel_baseline.symlink_to(external)
+    warnings = run(sway=1, umbriel=1)
+    assert "Sway has missing tracked" not in warnings.stdout
+    assert "Umbriel has missing tracked" not in warnings.stdout
+    umbriel_baseline.unlink()
+    sway_baseline.unlink()
+    (backup / sway_session).write_bytes(("# stock " + sway_session + "\n").encode())
+    (backup / sway_session).chmod(0o755)
+    (backup / umbriel_session).write_bytes(("# stock " + umbriel_session + "\n").encode())
+    (backup / umbriel_session).chmod(0o755)
+    assert run(sway=1, umbriel=1).returncode == 0
+    assert (home / sway_session).exists() and (home / umbriel_session).exists()
+
+    # Existing customized session code and linked files must survive.
+    (home / sway_session).write_text("custom session\n")
+    (home / umbriel_session).unlink()
+    (home / umbriel_session).symlink_to(external)
+    assert run(sway=1, umbriel=1).returncode == 0
+    assert (home / sway_session).read_text() == "custom session\n"
+    assert (home / umbriel_session).is_symlink()
+    (home / umbriel_session).unlink()
+
+    # A stale package or an orphaned file alone must not create a profile.
+    (home / hypr_marker).unlink()
+    (home / sway_marker).unlink()
+    (home / umbriel_marker).unlink()
+    (home / sway_session).unlink()
+    (home / sway_audio).unlink()
+    (home / umbriel_audio).unlink()
+    assert run(hyprland=1, sway=1, umbriel=1).returncode == 0
+    assert not (home / hypr_shell).exists()
+    assert not (home / sway_session).exists()
+    assert not (home / umbriel_session).exists()
+    assert not (home / sway_audio).exists()
+    assert not (home / umbriel_audio).exists()
+
+print("PASS: menu health only restores verified missing stock files, never custom state")

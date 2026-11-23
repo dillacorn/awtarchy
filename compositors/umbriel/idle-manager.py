@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-TRIAL = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "umbriel/awtarchy"
+TRIAL = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "umbriel/awtarchy/scripts"
 CONFIG = TRIAL / "swayidle.conf"
 
 

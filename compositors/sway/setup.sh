@@ -11,13 +11,23 @@ tty_source="$src/tty-launch.sh"
 tty_dir="$HOME/.local/bin"
 tty_launcher="$tty_dir/sway"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-trial="$config/sway/awtarchy-trial"
+profile="$config/sway/awtarchy"
+trial="$profile/scripts"
+config_dir="$profile/config"
+# Never seed a fresh stock profile over an older Sway installation that
+# contains saved monitor output and personalized scripts. Update-sway's
+# manifest-aware path performs that migration; install remains create-only.
+if [[ -e "$config/sway/awtarchy-trial/config" &&
+      ! -e "$config_dir/config" ]]; then
+    fail "Previous Sway profile detected; use the preserve-first update-sway workflow"
+    exit 1
+fi
 native_source="$src/native-config"
 native_config="$config/sway/config"
 shell_dir="$config/quickshell/awtarchy-sway"
 portal="$config/xdg-desktop-portal/sway-portals.conf"
 screencast_chooser="$config/xdg-desktop-portal-wlr/sway"
-for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$profile" "$config_dir" "$trial" "$profile/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] || { fail "Unsafe directory: $directory"; exit 1; }
 done
 [[ -f "$native_source" && ! -L "$native_source" ]] ||
@@ -40,12 +50,15 @@ trap 'rm -rf -- "$temp"' EXIT
 python3 "$src/render-quickshell.py" --source "$repo/config/quickshell/awtarchy" --dest "$temp/awtarchy-sway" --bridge-dir "$src" || { fail 'Quickshell render failed'; exit 1; }
 python3 "$src/render-manager.py" --source "$repo/config/hypr/scripts/quickshell.sh" --dest "$temp/quickshell.sh" || { fail 'Quickshell manager render failed'; exit 1; }
 bash -n "$temp/quickshell.sh" || { fail 'Rendered manager syntax invalid'; exit 1; }
+# Validate the source config with the source-tree relative include first.
 sway -C -c "$src/config" || { fail 'Sway configuration rejected; nothing changed'; exit 1; }
 sources=(config awtwall.sh session.sh ipc.sh launcher.sh power.sh clipboard.sh notifications.sh quick-settings.sh application-state.sh cursor-theme.sh default-apps.sh mode-state.sh mode-help.sh mode-control.sh portal-chooser.py idle-manager.py idle-action.sh swayidle.conf lock.sh lock-manager.sh lock-capture.sh sensitive-capture.sh runtime-rules.sh position.sh capture.sh keyboard-state.py mime-parity.py login-sound.sh scheduler.sh quicksettings.sh quicksettings.py monitor-info.py workspace-state.py theme-apply.sh theme-colors.sh toggle-utility.py diagnose.sh ddc.sh sway-portals.conf focus-cycle.py screencast-chooser.conf outputs)
 targets=()
 for name in "${sources[@]}"; do
     [[ -f "$src/$name" && ! -L "$src/$name" ]] || { fail "Missing source $name"; exit 1; }
     case "$name" in
+        config) target="$config_dir/config" ;;
+        outputs) target="$config_dir/outputs" ;;
         sway-portals.conf) target="$portal" ;;
         screencast-chooser.conf) target="$screencast_chooser" ;;
         *) target="$trial/$name" ;;
@@ -73,6 +86,8 @@ shared_app_source="$repo/config/awtarchy/scripts/default_applications.py"
 shared_app_target="$config/awtarchy/scripts/default_applications.py"
 shared_sound_source="$repo/config/awtarchy/scripts/screenshot_sound.sh"
 shared_sound_target="$config/awtarchy/scripts/screenshot_sound.sh"
+shared_login_source="$repo/config/awtarchy/scripts/login_sound.sh"
+shared_login_target="$config/awtarchy/scripts/login_sound.sh"
 shared_foot_source="$repo/config/awtarchy/scripts/foot_theme_live.py"
 shared_foot_target="$config/awtarchy/scripts/foot_theme_live.py"
 shared_restore_source="$repo/config/awtarchy/scripts/quickshell_theme_restore.sh"
@@ -85,6 +100,10 @@ shared_obs_source="$repo/config/awtarchy/scripts/obs_output_active.sh"
 shared_obs_target="$config/awtarchy/scripts/obs_output_active.sh"
 shared_volume_source="$repo/config/awtarchy/scripts/quickshell_volume.sh"
 shared_volume_target="$config/awtarchy/scripts/quickshell_volume.sh"
+shared_awtwall_source="$repo/config/awtarchy/scripts/awtwall.sh"
+shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
+shared_wireguard_source="$repo/config/awtarchy/scripts/quickshell_wireguard.sh"
+shared_wireguard_target="$config/awtarchy/scripts/quickshell_wireguard.sh"
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
 [[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
@@ -95,6 +114,11 @@ shared_volume_target="$config/awtarchy/scripts/quickshell_volume.sh"
 [[ ! -e "$shared_sound_target" && ! -L "$shared_sound_target" ||
    ( -f "$shared_sound_target" && ! -L "$shared_sound_target" ) ]] ||
     { fail "Unsafe shared screenshot sound destination"; exit 1; }
+[[ -f "$shared_login_source" && ! -L "$shared_login_source" ]] ||
+    { fail "Missing safe shared login sound source"; exit 1; }
+[[ ! -e "$shared_login_target" && ! -L "$shared_login_target" ||
+   ( -f "$shared_login_target" && ! -L "$shared_login_target" ) ]] ||
+    { fail "Unsafe shared login sound destination"; exit 1; }
 [[ -f "$shared_foot_source" && ! -L "$shared_foot_source" ]] ||
     { fail "Missing safe shared Foot theme helper"; exit 1; }
 [[ ! -e "$shared_foot_target" && ! -L "$shared_foot_target" ||
@@ -125,10 +149,20 @@ shared_volume_target="$config/awtarchy/scripts/quickshell_volume.sh"
 [[ ! -e "$shared_volume_target" && ! -L "$shared_volume_target" ||
    ( -f "$shared_volume_target" && ! -L "$shared_volume_target" ) ]] ||
     { fail "Unsafe shared volume helper destination"; exit 1; }
+[[ -f "$shared_awtwall_source" && ! -L "$shared_awtwall_source" ]] ||
+    { fail "Missing safe shared Awtwall helper source"; exit 1; }
+[[ ! -e "$shared_awtwall_target" && ! -L "$shared_awtwall_target" ||
+   ( -f "$shared_awtwall_target" && ! -L "$shared_awtwall_target" ) ]] ||
+    { fail "Unsafe shared Awtwall helper destination"; exit 1; }
+[[ -f "$shared_wireguard_source" && ! -L "$shared_wireguard_source" ]] ||
+    { fail "Missing safe shared WireGuard helper source"; exit 1; }
+[[ ! -e "$shared_wireguard_target" && ! -L "$shared_wireguard_target" ||
+   ( -f "$shared_wireguard_target" && ! -L "$shared_wireguard_target" ) ]] ||
+    { fail "Unsafe shared WireGuard helper destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
-login_audio_target="$trial/awtarchy-login.mp3"
+login_audio_target="$config/sway/awtarchy/assets/awtarchy-login.mp3"
 [[ -f "$login_audio_source" && ! -L "$login_audio_source" ]] || {
     fail "Missing exact Awtarchy login audio source"; exit 1;
 }
@@ -155,15 +189,22 @@ if [[ "$action" == --check ]]; then
     printf 'PASS: Sway config accepted, isolated UI generated, paths checked\n'
     exit 0
 fi
-for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$trial" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
+for directory in "$config" "$config/awtarchy" "$config/awtarchy/scripts" "$config/sway" "$profile" "$config_dir" "$trial" "$profile/assets" "$config/quickshell" "$shell_dir" "$config/xdg-desktop-portal" "$config/xdg-desktop-portal-wlr"; do
     [[ -d "$directory" ]] || mkdir -m 0700 -- "$directory"
 done
+# An installed config lives one directory deeper than the checkout's
+# isolated source. Only adjust the known native workspace include.
+[[ $(grep -Fxc 'include ../workspaces' "$src/config") -eq 1 ]] ||
+    { fail "Unknown Sway workspace include; refusing relocation"; exit 1; }
+sed 's|^include ../workspaces$|include ../../workspaces|' "$src/config" >"$temp/installed-config"
 for i in "${!sources[@]}"; do
     name="${sources[$i]}"
     target="${targets[$i]}"
     [[ ! -e "$target" ]] || continue
     case "$name" in *.sh) perms=0755 ;; *) perms=0644 ;; esac
-    install -m "$perms" -- "$src/$name" "$target"
+    source_file="$src/$name"
+    [[ "$name" == config ]] && source_file="$temp/installed-config"
+    install -m "$perms" -- "$source_file" "$target"
 done
 [[ -e "$workspace_target" ]] || install -m 0644 -- "$workspace_source" "$workspace_target"
 # Preserve a customized shared helper; do not adopt a user-owned replacement.
@@ -171,6 +212,8 @@ done
     install -m 0644 -- "$shared_app_source" "$shared_app_target"
 [[ -e "$shared_sound_target" ]] ||
     install -m 0755 -- "$shared_sound_source" "$shared_sound_target"
+[[ -e "$shared_login_target" ]] ||
+    install -m 0755 -- "$shared_login_source" "$shared_login_target"
 [[ -e "$shared_foot_target" ]] ||
     install -m 0755 -- "$shared_foot_source" "$shared_foot_target"
 [[ -e "$shared_restore_target" ]] ||
@@ -183,6 +226,10 @@ done
     install -m 0755 -- "$shared_obs_source" "$shared_obs_target"
 [[ -e "$shared_volume_target" ]] ||
     install -m 0755 -- "$shared_volume_source" "$shared_volume_target"
+[[ -e "$shared_awtwall_target" ]] ||
+    install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"
+[[ -e "$shared_wireguard_target" ]] ||
+    install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then

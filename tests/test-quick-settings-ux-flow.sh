@@ -57,6 +57,49 @@ save_body = function_body(quick, "saveDisplaySettings")
 if "save-quick-settings-layout" in save_body:
     fail("header Save still owns Quick Settings layout persistence")
 
+# The Reset control lives in compact Settings mode, but it resets the main
+# flyout dimensions. A reset preview survives toggling the cog and remains
+# unsaved until the explicit header Save; closing the flyout discards it.
+size_reset = function_body(quick, "resetDisplaySettings")
+toggle = function_body(quick, "toggleSettings")
+discard = function_body(quick, "discardDraft")
+close = function_body(quick, "close")
+load = function_body(quick, "loadSavedView")
+snapshot = function_body(quick, "acceptDraftAsSaved")
+required = {
+    "reset computes defaults for the active display":
+        "BarState.quickSettingsDefaultSizeFor(activeMonitorName)" in size_reset,
+    "reset marks the main size as an unsaved draft":
+        "resetSizeDraftPending = true;" in size_reset,
+    "reset requests both dimensions of the main flyout":
+        "applyWindowSize(defaults.width, defaults.height);" in size_reset,
+    "reset does not immediately persist a flyout size":
+        '"save-flyout"' not in size_reset and '"reset-flyout"' not in size_reset,
+    "cog retains reset draft but discards ordinary unsaved changes":
+        "if (settingsOpen && settingsDirty && !resetSizeDraftPending)" in toggle
+        and "discardDraft();" in toggle,
+    "closing the flyout discards the reset preview":
+        "if (settingsDirty)" in close and "discardDraft();" in close,
+    "reset keeps the header Save control active":
+        "readonly property bool settingsDirty: resetSizeDraftPending" in quick,
+    "saving the reset uses requested full-sized width and height":
+        "resetSizeDraftPending ? configuredPanelWidth : livePanelWidth" in save_body
+        and "resetSizeDraftPending ? configuredPanelHeight : livePanelHeight" in save_body
+        and "String(width), String(height)" in save_body,
+    "saved snapshot matches persisted dimensions":
+        "acceptDraftAsSaved(width, height);" in save_body
+        and "width: width" in snapshot and "height: height" in snapshot,
+    "save clears the reset draft":
+        "resetSizeDraftPending = false;" in save_body,
+    "discard clears the reset draft":
+        "resetSizeDraftPending = false;" in discard,
+    "monitor change clears the old reset draft":
+        "resetSizeDraftPending = false;" in load,
+}
+for description, correct in required.items():
+    if not correct:
+        fail("Quick Settings Reset regression: " + description)
+
 settings_dirty_start = quick.find("readonly property bool settingsDirty:")
 settings_dirty_end = quick.find("readonly property var brightnessStatus:", settings_dirty_start)
 if settings_dirty_start < 0 or settings_dirty_end < 0:

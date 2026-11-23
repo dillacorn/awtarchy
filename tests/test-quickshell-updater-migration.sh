@@ -673,9 +673,9 @@ conflict_parent="${TMP}/conflict-archive"
 conflict_root="${conflict_parent}/awtarchy-${TEST_COMMIT}"
 mkdir -p "$conflict_parent"
 cp -a -- "$archive_root" "$conflict_root"
-launcher_default_line='        settingsMessage = "Launcher defaults loaded for " + monitor;'
-launcher_local_line='        settingsMessage = "Launcher local defaults loaded for " + monitor;'
-launcher_release_line='        settingsMessage = "Launcher release defaults loaded for " + monitor;'
+launcher_default_line='        settingsMessage = "Launcher defaults previewed; use Save to keep them";'
+launcher_local_line='        settingsMessage = "Launcher local defaults previewed; use Save to keep them";'
+launcher_release_line='        settingsMessage = "Launcher release defaults previewed; use Save to keep them";'
 replace_once \
   "$conflict_root/config/quickshell/awtarchy/Launcher.qml" \
   "$launcher_default_line" \

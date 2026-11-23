@@ -119,12 +119,60 @@ for chord, action in expected_parity.items():
     assert bindings.get(chord) == [action], (chord, bindings.get(chord))
 assert "exec fuzzel" not in CONFIG
 setup = (TRIAL / "setup.sh").read_text(encoding="utf-8")
+# WireGuard is compositor-neutral even though the protected Quickshell VPN
+# panel remains closed until layer-shell capture exclusion is available.
+shared_wireguard = ROOT / "config/awtarchy/scripts/quickshell_wireguard.sh"
+assert shared_wireguard.is_file() and not shared_wireguard.is_symlink()
+assert shared_wireguard.read_bytes() == (ROOT / "config/hypr/scripts/quickshell_wireguard.sh").read_bytes()
+for entry in ("shared_wireguard_source", "shared_wireguard_target",
+              'install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"'):
+    assert entry in setup
+assert 'result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"]' in (TRIAL / "sync.py").read_text()
+assert '"/hypr/scripts/quickshell_wireguard.sh": "/awtarchy/scripts/quickshell_wireguard.sh"' in (TRIAL / "render-quickshell.py").read_text()
 assert "foot fuzzel" not in setup
 assert "sources=(config awtwall.sh session.sh" in setup
+assert 'login_audio_target="$config/sway/awtarchy/assets/awtarchy-login.mp3"' in setup
+assert '".config/sway/awtarchy/assets/awtarchy-login.mp3"' in (TRIAL / "sync.py").read_text()
+for entry in ("shared_awtwall_source", "shared_awtwall_target",
+              'install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"'):
+    assert entry in setup
+sync_source = (TRIAL / "sync.py").read_text()
+assert 'result[home / ".config/awtarchy/scripts/awtwall.sh"]' in sync_source
+assert sync_source.count('".config/awtarchy/scripts/awtwall.sh"') == 3
+shared_awtwall = ROOT / "config/awtarchy/scripts/awtwall.sh"
+assert shared_awtwall.is_file() and not shared_awtwall.is_symlink()
+assert '/usr/bin/awtwall' in shared_awtwall.read_text()
+# All three compositors now use the same packaged-first executable resolver.
+hyprland = (ROOT / "config/hypr/hyprland.lua").read_text()
+hypr_init = (ROOT / "config/hypr/scripts/awtwall-awtarchy-init.sh").read_text()
+for action in ("--random-current", "--random-all", "--random-all-different"):
+    assert hyprland.count('"bash ~/.config/awtarchy/scripts/awtwall.sh ' + action + '"') == 2
+assert 'wallpicker awtwall --resume' not in hyprland
+assert 'foot --app-id wallpicker bash ~/.config/awtarchy/scripts/awtwall.sh --resume' in hyprland
+assert 'exec bash "$helper" --restore' in hypr_init
+assert 'exec awtwall --restore' not in hypr_init
+for native in (TRIAL / "awtwall.sh", ROOT / "compositors/umbriel/awtwall.sh"):
+    assert 'awtarchy/scripts/awtwall.sh' in native.read_text()
+    with tempfile.TemporaryDirectory(prefix="awtarchy-awtwall-adapter-") as temp:
+        cfg = Path(temp) / ".config/awtarchy/scripts"
+        cfg.mkdir(parents=True)
+        helper = cfg / "awtwall.sh"
+        helper.write_text(r"""#!/usr/bin/env bash
+printf 'called: %s\n' "$1"
+""")
+        env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(Path(temp) / ".config"))
+        called = subprocess.run(["bash", str(native), "--random-current"],
+                                env=env, capture_output=True, text=True, timeout=8)
+        assert called.returncode == 0, (native, called.stderr)
+        assert called.stdout.strip() == "called: --random-current"
+        helper.unlink()
+        refused = subprocess.run(["bash", str(native), "--random-current"],
+                                 env=env, capture_output=True, text=True, timeout=8)
+        assert refused.returncode != 0 and "unsafe shared Awtwall" in refused.stderr
 assert "foot fuzzel" not in RUNTIME.split(
     "install_sway_repo_dependencies_stage() {", 1)[1].split(
         "\n}", 1)[0]
-assert 'str(CONFIG / "sway/awtarchy-trial/awtwall.sh"), "--resume"' in (
+assert 'str(CONFIG / "sway/awtarchy/scripts/awtwall.sh"), "--resume"' in (
     TRIAL / "toggle-utility.py").read_text(encoding="utf-8")
 assert "control:toggleLockscreenEditor" in (TRIAL / "ipc.sh").read_text()
 assert "toggleLockscreenEditor" in (
@@ -224,7 +272,7 @@ assert "awtarchy/scripts/default_applications.py" in (TRIAL / "setup.sh").read_t
 # installed. The managed Sway wrapper points to a separately staged source.
 app_state = (TRIAL / "application-state.sh").read_text()
 assert 'shared="$config/awtarchy/scripts/quickshell_application_state.sh"' in app_state
-assert 'manager="$config/sway/awtarchy-trial/quickshell.sh"' in app_state
+assert 'manager="$config/sway/awtarchy/scripts/quickshell.sh"' in app_state
 assert "/hypr/scripts/quickshell_application_state.sh" not in app_state
 for manifest in ("sync.py", "setup.sh"):
     assert "awtarchy/scripts/quickshell_application_state.sh" in (TRIAL / manifest).read_text(), manifest
@@ -244,9 +292,9 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-appstate-parity-") as tmp:
         '#!/usr/bin/env bash\n'
         'printf "%s|%s|%s\n" "$HYPR_QUICKSHELL_SCRIPT" "$1" "$2"\n')
     for wm, path_to_manager, wrapper in (
-        ("sway", "sway/awtarchy-trial/quickshell.sh",
+        ("sway", "sway/awtarchy/scripts/quickshell.sh",
          TRIAL / "application-state.sh"),
-        ("umbriel", "umbriel/awtarchy/quickshell.sh",
+        ("umbriel", "umbriel/awtarchy/scripts/quickshell.sh",
          ROOT / "compositors/umbriel/application-state.sh"),
     ):
         manager = cfg / path_to_manager
@@ -365,7 +413,10 @@ assert "mako >/dev/null" not in session
 assert re.search(r'(?m)^\\s*output\\s+[^#\\n]*\\s+(?:bg|background)\\s+', CONFIG) is None, (
     "Sway's output background must not compete with Awtwall")
 assert 'awww-daemon' in session
-assert 'awtwall --restore' in session
+assert 'awtwall_launcher="$trial/awtwall.sh"' in session
+assert 'bash "$awtwall_launcher" --restore' in session
+assert 'awtwall --restore' not in session
+assert '[[ -f "$awtwall_launcher" && ! -L "$awtwall_launcher" &&' in session
 assert "swaybg_command -" in CONFIG
 
 
@@ -390,6 +441,11 @@ for marker in (
     block = MANAGER.split(marker, 1)[1].split('; do', 1)[0]
     packages = block.replace("\\\n", " ").split()
     assert "quickshell" in packages and "foot" in packages, packages
+    if "install-sway" in marker:
+        for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
+                    "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
+                    "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt"):
+            assert pkg in packages, (pkg, packages)
     assert "fuzzel" not in packages, packages
 
 for phrase in ("pacman -R --print", "pacman -R --noconfirm",
@@ -412,7 +468,7 @@ assert "toggle-utility.py" in names and "theme-colors.sh" in names
 for name in names:
     assert name and "/" not in name and (TRIAL / name).is_file(), name
 sync = (TRIAL / "sync.py").read_text(encoding="utf-8")
-assert ".config/sway/awtarchy-trial/config" in sync
+assert ".config/sway/awtarchy/config/config" in sync
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
     temporary = Path(directory)
@@ -432,6 +488,22 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
     assert "onClicked: {}" in capture_eye
     assert "onClicked: root.clicked()" not in capture_eye
     assert "opacity: 0.4" in capture_eye
+
+    # Capture exclusion is unsupported on layer-shell windows. A saved false
+    # preference must not make the otherwise unchanged launcher/flyout dirty.
+    for flyout_name, role in (
+        ("Launcher.qml", "launcher"),
+        ("ClipboardMenu.qml", "clipboard"),
+        ("Notifications.qml", "notifications"),
+        ("NetworkMenu.qml", "network"),
+        ("QuickSettings.qml", "quick_settings"),
+        ("BluetoothMenu.qml", "bluetooth"),
+        ("BatteryMenu.qml", "battery"),
+    ):
+        flyout = (shell / flyout_name).read_text()
+        assert "savedView.captureAllowed !== captureAllowed" not in flyout, flyout_name
+        assert 'readonly property bool captureAllowed: true' in flyout, flyout_name
+        assert f'BarState.captureAllowedFor("{role}") ? "true" : "false"' in flyout, flyout_name
 
     for path in shell.glob("*.qml"):
         data = path.read_text(encoding="utf-8")

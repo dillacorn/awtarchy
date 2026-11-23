@@ -10,7 +10,7 @@ set -euo pipefail
 }
 
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-manager="$config_home/umbriel/awtarchy/lock-manager.sh"
+manager="$config_home/umbriel/awtarchy/scripts/lock-manager.sh"
 
 if [[ -L "$manager" || ( -e "$manager" && ! -f "$manager" ) ]]; then
     printf 'Unsafe Awtarchy Quickshell lock manager path\n' >&2
