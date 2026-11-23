@@ -19,6 +19,8 @@ spec.loader.exec_module(chooser)
 config = (TRIAL / "screencast-chooser.conf").read_text()
 assert "chooser_type=dmenu" in config
 assert "portal-chooser.py" in config
+assert "/sway/awtarchy/scripts/portal-chooser.py" in config
+assert "/sway/awtarchy-trial/" not in config
 assert "chooser_cmd=fuzzel" not in config
 assert "portal-chooser.py" in (TRIAL / "setup.sh").read_text()
 assert '".config/sway/awtarchy/scripts/portal-chooser.py"' in (
