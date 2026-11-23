@@ -188,30 +188,21 @@ if [[ "$operation" == install-sway ]]; then
     fi
   done
   bash "$repo/compositors/sway/setup.sh" --install
-  if [[ "${XDG_CURRENT_DESKTOP:-}" == Hyprland && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    config="$HOME/.config/sway/awtarchy/config/config"
-    if python3 - "$config" <<'PY'
-from pathlib import Path
-import sys
-body = Path(sys.argv[1]).read_text(encoding="utf-8")
-start, end = "# AWTARCHY-SWAY-OUTPUTS-BEGIN", "# AWTARCHY-SWAY-OUTPUTS-END"
-assert body.count(start) == 1 and body.count(end) == 1
-between = body.split(start, 1)[1].split(end, 1)[0]
-sys.exit(0 if not any(line.strip() and not line.lstrip().startswith("#")
-                      for line in between.splitlines()) else 2)
-PY
-    then
-      python3 "$repo/compositors/sway/import-hypr-monitors.py" --preview
-      python3 "$repo/compositors/sway/import-hypr-monitors.py" --apply
-    fi
+  # #352: A fresh Sway profile can import a verified Hyprland layout once.
+  # No usable source, saved Sway outputs/workspaces or unsafe source state
+  # is a normal skip, not a fatal failure after the native profile is staged.
+  import_flags=()
+  if [[ "${XDG_CURRENT_DESKTOP:-}" != Hyprland ||
+        -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    import_flags=(--from-saved)
+  fi
+  if python3 "$repo/compositors/sway/import-hypr-monitors.py" "${import_flags[@]}" --preview; then
+    # Unlike an unavailable source, an apply-time failure may indicate an
+    # interrupted write. Report it rather than silently accepting partial
+    # display state or proceeding with a misleading success message.
+    python3 "$repo/compositors/sway/import-hypr-monitors.py" "${import_flags[@]}" --apply
   else
-    # Outside an active Hyprland session, import only explicit saved Lua
-    # monitor values. Dynamic/auto rules are never evaluated or guessed.
-    if python3 "$repo/compositors/sway/import-hypr-monitors.py" --from-saved --preview; then
-      python3 "$repo/compositors/sway/import-hypr-monitors.py" --from-saved --apply
-    else
-      printf 'No safe saved Hyprland output profile; keeping Sway display settings.\n'
-    fi
+    printf '%s\n' 'SKIP: No safe one-time Sway display import; keeping native defaults or saved Sway settings.'
   fi
   sudo install -d -m 0755 /usr/local/bin /usr/share/wayland-sessions
   [[ -e /usr/local/bin/awtarchy-sway-session ]] ||

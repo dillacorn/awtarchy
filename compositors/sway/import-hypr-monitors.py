@@ -254,6 +254,37 @@ def insert_profile(original, lines):
         raise ValueError("Existing Sway output profile; refusing to overwrite")
     return before + START + "\n" + "\n".join(lines) + "\n" + END + after
 
+def require_unconfigured_sway_displays(cfg: Path) -> None:
+    """Only import into Sway when its own saved output/workspace state is empty.
+
+    A managed inline stub alone is insufficient: nwg-displays can already own
+    a separate output or workspace include. Never replace another compositor's
+    persisted state or use untrusted linked/unowned configuration as authority.
+    """
+    sway_dir = cfg.parent.parent.parent
+    if any(path.is_symlink() for path in
+           (cfg.parent.parent, sway_dir, sway_dir.parent)):
+        raise ValueError("Linked Sway configuration directory; refusing import")
+    candidates = (
+        cfg.parent / "outputs",              # organized nwg-displays include
+        sway_dir / "outputs",                # older native Sway include
+        sway_dir / "workspaces",             # Sway workspace-to-output state
+        sway_dir / "awtarchy-trial/outputs", # historical trial display state
+    )
+    for path in candidates:
+        if path.parent.is_symlink() or path.is_symlink():
+            raise ValueError("Linked Sway display state; refusing import: " + str(path))
+        if not path.exists():
+            continue
+        info = path.stat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or info.st_size > 1024 * 1024):
+            raise ValueError("Unsafe saved Sway display state: " + str(path))
+        if any(line.strip() and not line.lstrip().startswith("#")
+               for line in path.read_text(encoding="utf-8").splitlines()):
+            raise ValueError("Saved Sway display state exists; import skipped: " + str(path))
+
+
 def main():
     ap = argparse.ArgumentParser()
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -275,6 +306,9 @@ def main():
     previous = cfg.read_text(encoding="utf-8")
     if "# Awtarchy Sway dual-compositor trial. Does not touch Hyprland." not in previous:
         raise ValueError("Unknown Sway profile")
+    # First-install only: reject existing target output/workspace settings
+    # before probing any source compositor or preparing a write.
+    require_unconfigured_sway_displays(cfg)
     if args.from_saved:
         lines = outputs_from_saved_hyprland()
         workspace_lines = []
