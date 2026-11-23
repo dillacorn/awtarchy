@@ -535,10 +535,65 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-native-entry-health-") as dire
         for rel in (cfg, session, shell, tty):
             (home / rel).unlink()
 
-# Installed Hyprland forks must be recognized in the interactive selector
-# rather than wrongly offered as an absent compositor. Do not advertise an
-# unsupported removal operation for a differently named package.
-assert 'elif pacman -Qq hyprland-git >/dev/null 2>&1; then' in source
-assert 'hyprland_state="Installed (hyprland-git)"' in source
+# Exercise the real selector under mocked pacman status, without starting
+# the installed maintenance CLI, opening a TTY, or applying any operations.
+menu_start = source.index("compositor_menu() {")
+menu_end = source.index("\n}\n\ncompositor_offer_once() {", menu_start) + len("\n}")
+selector = source[menu_start:menu_end]
+probe = selector + r'''
+pacman() {
+    [[ "$1" == -Qq ]] || return 1
+    case " $MENU_PACKAGES " in
+      *" $2 "*) return 0 ;;
+    esac
+    return 1
+}
+single_select_menu() {
+    printf 'TITLE:%s\n' "$1" >>"$MENU_TRACE"
+    shift 2
+    for option in "$@"; do
+        printf 'OPTION:%s\n' "$option" >>"$MENU_TRACE"
+    done
+    printf '%s\n' "$(( $# - 1 ))"
+}
+run_compositor_manager() {
+    printf 'UNEXPECTED WRITE\n' >&2
+    return 99
+}
+compositor_menu
+'''
+with tempfile.TemporaryDirectory(prefix="awtarchy-package-status-") as d:
+    trace = Path(d) / "menu.txt"
+    fixtures = [
+        ("", "Not installed", {"Install Hyprland", "Install Sway", "Install Umbriel"}),
+        ("hyprland", "Installed", {"Install Sway", "Install Umbriel"}),
+        ("hyprland-git", "Installed (hyprland-git)",
+         {"Install Sway", "Install Umbriel"}),
+        ("sway", "Not installed", {"Install Hyprland", "Install Umbriel"}),
+        ("umbriel", "Not installed", {"Install Hyprland", "Install Sway"}),
+        ("hyprland sway", "Installed", {"Remove Hyprland", "Remove Sway",
+                                       "Install Umbriel"}),
+        ("sway umbriel", "Not installed", {"Install Hyprland", "Remove Umbriel"}),
+        ("hyprland umbriel", "Installed", {"Install Sway", "Remove Umbriel"}),
+    ]
+    for packages, hypr_state, expected_options in fixtures:
+        trace.write_text("")
+        env = dict(os.environ, MENU_PACKAGES=packages, MENU_TRACE=str(trace))
+        result = subprocess.run(["bash", "-c", probe], env=env,
+                                capture_output=True, text=True, timeout=8)
+        assert result.returncode == 0, (packages, result.stderr)
+        lines = trace.read_text().splitlines()
+        options = {line[len("OPTION:"):] for line in lines
+                   if line.startswith("OPTION:")}
+        assert expected_options.issubset(options), (packages, options)
+        assert "Back" in options
+        assert not any("Repair " in option for option in options)
+        assert "Hyprland: " + hypr_state in trace.read_text(), packages
+        if "hyprland-git" in packages:
+            assert "Install Hyprland" not in options
+            assert "Remove Hyprland" not in options
+        assert "UNEXPECTED WRITE" not in result.stderr
+
+
 
 print("PASS: menu health only restores verified missing stock files, never custom state")
