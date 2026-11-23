@@ -29,13 +29,13 @@ assert 'home / ".config/sway/awtarchy/config/config"' in sync
 assert 'home / ".config/sway/awtarchy/config/outputs"' in sync
 assert 'home / ".config/sway/awtarchy/assets/awtarchy-login.mp3"' in sync
 
-source_manifest = re.search(r"^sources=\\(([^)]*)\\)$", setup, re.M)
-ddc_manifest = re.search(r"^ddc_sources=\\(([^)]*)\\)$", setup, re.M)
+source_manifest = re.search(r"^sources=\(([^)]*)\)$", setup, re.M)
+ddc_manifest = re.search(r"^ddc_sources=\(([^)]*)\)$", setup, re.M)
 assert source_manifest and ddc_manifest, "Sway setup inventory changed"
 available = set(shlex.split(source_manifest.group(1)))
 available.update(shlex.split(ddc_manifest.group(1)))
 available.add("quickshell.sh")  # Rendered by the managed Quickshell generator.
-native_calls = set(re.findall(r"\\$trial/([a-zA-Z0-9_-]+\\.(?:sh|py))", sway_config))
+native_calls = set(re.findall(r"\$trial/([a-zA-Z0-9_-]+\.(?:sh|py))", sway_config))
 assert native_calls <= available, sorted(native_calls - available)
 for name in native_calls:
     if name != "quickshell.sh":
