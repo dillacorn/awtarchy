@@ -100,7 +100,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-theme-test-") as temporary:
     numlock = (rendered_dir / "NumlockSessionTweak.qml").read_text()
     quick_settings = (rendered_dir / "QuickSettings.qml").read_text()
     assert 'visible: root.quickSettingsSectionVisible("numlock")' in quick_settings
-    assert '["umbriel", "config", "set", "input.keyboard.numlock_toggle", "false"]' in numlock
+    assert 'offProcess.exec(["umbriel", "config", "set",' in numlock
+    assert '"input.keyboard.numlock_toggle", "false"]' in numlock
     assert 'Quickshell.statePath("quick-settings-tweaks.json")' in numlock
     assert "hyprctl" not in numlock and "swaymsg" not in numlock
     assert "onFileChanged: reload()" in numlock
