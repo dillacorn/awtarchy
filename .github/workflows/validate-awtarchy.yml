@@ -411,6 +411,7 @@ jobs:
           bash tests/test-aur-helper-policy.sh
           bash tests/test-aur-scanner-docs.sh
           bash tests/test-awtarchy-tips-content.sh
+          python3 tests/test-yazi-custom-extension.py
           bash tests/test-yazi-clipboard.sh
           bash tests/test-yazi-installation.sh
           lua5.4 tests/test-yazi-tab-workspaces.lua
