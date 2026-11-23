@@ -25,7 +25,7 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 | Setting | Where to edit |
 | --- | --- |
 | Native keybindings, submaps, layout, window rules and animations | `~/.config/umbriel/awtarchy/config/config.toml` |
-| Umbriel display profile | `~/.config/umbriel/awtarchy/config/display.toml` (historical filename; display-only transition tracked in #347) |
+| Guarded initial display-only import | `~/.config/umbriel/awtarchy/config/display.toml` (preserved once created) |
 | Saved `wdisplays` changes | `~/.config/umbriel/awtarchy/config/display-settings.toml` (user-owned; optional late include) |
 | Border and appearance theme | `~/.config/umbriel/awtarchy/config/theme.toml` |
 | Quickshell layout | Shared Awtarchy Quickshell state, not a source compositor config |
@@ -34,6 +34,16 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 `awtarchy/config/`, `awtarchy/scripts/`, and `awtarchy/assets/` directories
 hold native includes, executable adapters, and static assets, respectively.
 Upgrades preserve historical flat files for customized entrypoints.
+
+Only the initial installation with no existing Umbriel display state can
+read another compositor's verified connected modes, positions and compatible
+transforms. Source-compositor disabled outputs, workspace assignments, input,
+shortcuts and window rules are never copied. Fractional scale remains
+Umbriel-owned (default 1.0 unless verified live); source VRR preferences are
+used only when Umbriel confirms support for that physical output. Duplicate
+Hyprland output declarations or ambiguous saved layouts fall back to native
+safe defaults. An existing `display.toml`, older imported profile or user-owned
+`display-settings.toml` is retained through managed updates, not reimported.
 
 `awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
 
