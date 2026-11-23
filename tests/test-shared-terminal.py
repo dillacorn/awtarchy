@@ -114,4 +114,10 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-shared-foot-") as directory:
             assert "hypr/scripts" not in argv[0]
             assert argv[-1] == ("-O" if action == "smtty-O" else "smtty")
 
-print("PASS: shared terminal, Hyprland adapter, optional compositor and Yazi paths")
+# The update notification launcher uses the same shared implementation by
+# default; caller-specific overrides remain available for tests and users.
+notifier = (ROOT / "config/hypr/scripts/quickshell_update_notifications.sh").read_text()
+assert 'DEFAULT_TERMINAL="${AWTARCHY_DEFAULT_TERMINAL:-${CONFIG_HOME}/awtarchy/scripts/default_terminal.sh}"' in notifier
+assert "/hypr/scripts/default_terminal.sh" not in notifier
+
+print("PASS: shared terminal, update notifier, Hyprland adapter, optional compositor and Yazi paths")

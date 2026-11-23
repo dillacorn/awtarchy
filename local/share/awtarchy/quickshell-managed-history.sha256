@@ -1772,3 +1772,8 @@ e3d58254c30b88fcfe60880276677c368947f6815f6cf1ca0a20031162dc7853	.config/awtarch
 # Organized Sway paths and shared sound settings (issue #354).
 e24c4a34536f74f22624fc64da199492307e286b2fd92c02827167be1b2f185a	.config/hypr/scripts/ddc_brightness.sh
 50a0d07347cbde9bd1af79b84bf88833a877f118e54e5f25440aefe8d8ba39b1	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
+
+# 2026-11-23 #355: Hyprland active callers use shared helpers; legacy stock remains preserved.
+989b7c977aabb9e8d85908ac1ed4c66df420b59730871d97d3c082097f84dda4	.config/hypr/scripts/quickshell_ready_sound.sh
+8289cd19ded6ebfe0fc7ce17cd87c77920098f5992d1ec22e37b149f9aac8799	.config/hypr/scripts/quickshell_bar_idle_hide.sh
+9fab70bbaf5ab148ef63a8701f3a755fff472bded7bca26995deb86ba472fa5a	.config/hypr/scripts/quickshell_update_notifications.sh

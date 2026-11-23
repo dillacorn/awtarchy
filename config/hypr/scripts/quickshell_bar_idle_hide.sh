@@ -4,7 +4,7 @@
 
 set -euo pipefail
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
-INHIBITOR_SH="$CONF/hypr/scripts/idle_inhibitor_global.sh"
+INHIBITOR_SH="$CONF/awtarchy/scripts/idle_inhibitor_global.sh"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 IDLE_STATE="${IDLE_STATE:-$RUNTIME_DIR/awtarchy-quickshell-idle-hidden}"
 TRANSITION_LOCK="${TRANSITION_LOCK:-$RUNTIME_DIR/quickshell.idle_transition.lock}"

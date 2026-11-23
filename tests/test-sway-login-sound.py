@@ -11,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFS = ROOT / "config/awtarchy/scripts/screenshot_sound.sh"
 LEGACY = ROOT / "config/hypr/scripts/screenshot_sound.sh"
 HYPR = ROOT / "config/hypr/scripts/quickshell_ready_sound.sh"
+hypr_source = HYPR.read_text()
+assert 'LOGIN_SOUND_PREFS="${LOGIN_SOUND_PREFS:-${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/screenshot_sound.sh}"' in hypr_source
+assert "/hypr/scripts/screenshot_sound.sh" not in hypr_source
 SWAY = ROOT / "compositors/sway/login-sound.sh"
 UMBRIEL = ROOT / "compositors/umbriel/login-sound.sh"
 SHARED_LOGIN = ROOT / "config/awtarchy/scripts/login_sound.sh"
