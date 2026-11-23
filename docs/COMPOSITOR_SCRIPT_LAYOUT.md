@@ -13,6 +13,8 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Compositor-aware theme restoration | `~/.config/awtarchy/scripts/quickshell_theme_restore.sh` |
 | Shared Quickshell application state implementation | `~/.config/awtarchy/scripts/quickshell_application_state.sh` |
 | Shared Keep Awake / Always Awake inhibitor backend | `~/.config/awtarchy/scripts/idle_inhibitor_global.sh` |
+| Shared CPU/system temperatures and memory topology | `~/.config/awtarchy/scripts/{cpu_temp.sh,system_temperatures.sh,memory_topology.sh}` |
+| Shared battery health and Battery Care telemetry | `~/.config/awtarchy/scripts/{quickshell_battery_health.sh,quickshell_battery_care.sh}` |
 | Shared OBS output idle guard for Sway/Umbriel | `~/.config/awtarchy/scripts/obs_output_active.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
@@ -21,6 +23,11 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared Quickshell bar/flyout preferences | `~/.cache/awtarchy/quickshell-state.json` or XDG_CACHE_HOME equivalent |
 
 Only truly compositor-neutral helpers belong in the shared directory.
+Quickshell reads the shared telemetry paths for CPU/system temperatures,
+memory topology, battery health, and Battery Care on every compositor.
+Native Sway and Umbriel installers supply these from the same source, even
+when Hyprland configuration is absent. Historical Hyprland copies remain
+intact for personalized scripts and existing callers.
 The historical `hypr/scripts/screenshot_sound.sh`, Sway and Umbriel
 private screenshot-sound entrypoints are compatibility dispatchers to the
 single shared implementation. The historical
