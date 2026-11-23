@@ -25,6 +25,7 @@ SHARED = (
     "screenshot_sound.sh", "quickshell_volume.sh", "quickshell_wireguard.sh",
     "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh",
     "quickshell_battery_health.sh", "quickshell_battery_care.sh",
+    "awtwall.sh",
 )
 ALLOWED = {
     ("umbriel", "outputs", "--json"),
