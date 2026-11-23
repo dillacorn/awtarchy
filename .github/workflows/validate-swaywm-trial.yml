@@ -120,10 +120,13 @@ jobs:
           install -m 0755 "$(command -v sway)" "$XDG_RUNTIME_DIR/sway-validator"
           "$XDG_RUNTIME_DIR/sway-validator" -C -c compositors/sway/config
           # The one native Ly session must resolve the same Awtarchy profile.
-          mkdir -p "$XDG_RUNTIME_DIR/sway/awtarchy-trial"
+          mkdir -p "$XDG_RUNTIME_DIR/sway/awtarchy/config"
           cp compositors/sway/native-config "$XDG_RUNTIME_DIR/sway/config"
-          cp compositors/sway/config "$XDG_RUNTIME_DIR/sway/awtarchy-trial/config"
-          : >"$XDG_RUNTIME_DIR/sway/awtarchy-trial/outputs"
+          # The installed profile is nested one level deeper than the source.
+          # Validate the same exact include path used by Ly and TTY.
+          sed 's|^include ../workspaces$|include ../../workspaces|' \
+            compositors/sway/config >"$XDG_RUNTIME_DIR/sway/awtarchy/config/config"
+          cp compositors/sway/outputs "$XDG_RUNTIME_DIR/sway/awtarchy/config/outputs"
           : >"$XDG_RUNTIME_DIR/sway/workspaces"
           "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/config"
           # Validate the precise two-monitor profile with the real compositor.
