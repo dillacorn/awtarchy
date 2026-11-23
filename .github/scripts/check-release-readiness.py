@@ -86,7 +86,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--version", default=None,
-                        help="Exact requested release; only explicitly named versions have deferrals"
+                        help="Exact requested release; only explicitly named versions have deferrals")
     args = parser.parse_args()
     if args.version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+",
                                                      args.version):
