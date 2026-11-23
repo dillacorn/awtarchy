@@ -77,4 +77,20 @@ profile = read(ROOT / "bash_profile")
 assert "/sway/awtarchy/config/config" in profile
 assert "/sway/awtarchy-trial/config" in profile
 
+# Keep the published parity inventory aligned with the real native
+# Umbriel renderer and include order. Static contract only; privacy pixels
+# still require actual screenshot and portal/OBS validation.
+parity = read(ROOT / "compositors/COMPOSITOR_PARITY.md")
+umbriel_renderer = read(UMBRIEL / "render-quickshell.py")
+umbriel_capture = read(UMBRIEL / "capture-flyouts.py")
+assert "capture.restore_capture_ui(" in umbriel_renderer
+assert "capture.render_floating(" in umbriel_renderer
+assert "block_capture" in read(UMBRIEL / "config.toml")
+assert "migrated.toml" not in str(native_umbriel["include"]["files"])
+assert "Functional independent persisted eyes restored on converted XDG flyout windows" in parity
+assert "actual screenshot/OBS/portal privacy requires live verification" in parity
+assert "Umbriel's `migrated.toml` is read AFTER" not in parity
+assert "protected Quickshell" in parity and "fail-closed" in parity
+assert "Umbriel XDG flyout rendering" in umbriel_capture
+
 print("PASS: native Sway/Umbriel entrypoints and installed helper paths are organized")
