@@ -11,6 +11,7 @@ import time
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 SCRIPTS = CONFIG / "hypr/scripts"
+SHARED_SCRIPTS = CONFIG / "awtarchy/scripts"
 UTILITIES = {
     "btop": (("btop",), ("foot", "--app-id", "btop", "--title", "btop", "btop"), True),
     "maccel": (("maccel",), ("foot", "--app-id", "maccel", "maccel", "tui"), False),
@@ -21,9 +22,9 @@ UTILITIES = {
     "default-apps": (("awtarchy-default-apps",),
         ("foot", "--app-id", "awtarchy-default-apps", "--title",
          "awtarchy-default-apps", "python3", str(CONFIG / "awtarchy/scripts/default_applications.py"), "tui"), True),
-    "smtty": (("smtty",), (str(SCRIPTS / "default_terminal.sh"),
+    "smtty": (("smtty",), (str(SHARED_SCRIPTS / "default_terminal.sh"),
         "--class", "smtty", "--", "smtty"), False),
-    "smtty-O": (("smtty-O",), (str(SCRIPTS / "default_terminal.sh"),
+    "smtty-O": (("smtty-O",), (str(SHARED_SCRIPTS / "default_terminal.sh"),
         "--class", "smtty-O", "--hold", "--", "smtty", "-O"), False),
     "wallpicker": (("wallpicker",),
         ("foot", "--app-id", "wallpicker", "bash",
