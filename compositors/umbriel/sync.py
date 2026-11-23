@@ -249,6 +249,11 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_app.is_symlink() or not shared_app.is_file():
         raise ValueError("Missing or unsafe shared default-applications helper")
     result[home / ".config/awtarchy/scripts/default_applications.py"] = shared_app.read_bytes()
+    # Native smtty uses the shared Foot helper, not optional Hyprland dots.
+    shared_terminal = repo / "config/awtarchy/scripts/default_terminal.sh"
+    if shared_terminal.is_symlink() or not shared_terminal.is_file():
+        raise ValueError("Missing or unsafe shared terminal helper")
+    result[home / ".config/awtarchy/scripts/default_terminal.sh"] = shared_terminal.read_bytes()
     shared_sound = repo / "config/awtarchy/scripts/screenshot_sound.sh"
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")

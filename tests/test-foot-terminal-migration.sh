@@ -6,6 +6,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIME="$ROOT/local/share/awtarchy/awtarchy-runtime.sh"
 HYPR="$ROOT/config/hypr/hyprland.lua"
 HELPER="$ROOT/config/hypr/scripts/default_terminal.sh"
+SHARED_TERMINAL="$ROOT/config/awtarchy/scripts/default_terminal.sh"
 LAUNCHER="$ROOT/config/quickshell/awtarchy/Launcher.qml"
 CONFIG="$ROOT/config/foot/foot.ini"
 
@@ -30,7 +31,8 @@ if command -v lua >/dev/null 2>&1; then
     HYPR_TO_CHECK="$HYPR" lua -e 'assert(loadfile(os.getenv("HYPR_TO_CHECK")))'
     printf 'PASS: Hyprland Lua syntax validated\n'
 fi
-require "$HELPER" 'exec foot --app-id="$window_class"'
+require "$SHARED_TERMINAL" 'exec foot --app-id="$window_class"'
+require "$HELPER" '/awtarchy/scripts/default_terminal.sh'
 require "$LAUNCHER" 'command: ["foot", ...entry.command]'
 require "$CONFIG" 'font=NotoSansM Nerd Font Mono:size=12'
 require "$CONFIG" 'pad=22x22'

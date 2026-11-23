@@ -12,6 +12,7 @@ import sys
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
 HYPR_SCRIPTS = CONFIG / "hypr/scripts"
+SHARED_SCRIPTS = CONFIG / "awtarchy/scripts"
 
 # Identity, executable argv and whether a manually tiled instance blocks launch.
 UTILITIES = {
@@ -28,10 +29,10 @@ UTILITIES = {
         ("nwg-displays", "--outputs_path",
          str(CONFIG / "sway/awtarchy/config/outputs"), "--num_ws", "10"), True),
     "smtty": (
-        ("smtty",), (str(HYPR_SCRIPTS / "default_terminal.sh"),
+        ("smtty",), (str(SHARED_SCRIPTS / "default_terminal.sh"),
                     "--class", "smtty", "--", "smtty"), False),
     "smtty-O": (
-        ("smtty-O",), (str(HYPR_SCRIPTS / "default_terminal.sh"),
+        ("smtty-O",), (str(SHARED_SCRIPTS / "default_terminal.sh"),
                       "--class", "smtty-O", "--hold", "--", "smtty", "-O"), False),
     "wallpicker": (
         ("wallpicker",), ("foot", "--app-id", "wallpicker", "bash",

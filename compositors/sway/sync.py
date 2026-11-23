@@ -88,6 +88,12 @@ def expected_files(repo, home, temporary):
     if shared_app.is_symlink() or not shared_app.is_file():
         raise ValueError("Missing or unsafe shared default-applications helper")
     result[home / ".config/awtarchy/scripts/default_applications.py"] = shared_app.read_bytes()
+    # Foot invocation is compositor-neutral: smtty must not depend on the
+    # presence of a Hyprland script tree on Sway-only installations.
+    shared_terminal = repo / "config/awtarchy/scripts/default_terminal.sh"
+    if shared_terminal.is_symlink() or not shared_terminal.is_file():
+        raise ValueError("Missing or unsafe shared terminal helper")
+    result[home / ".config/awtarchy/scripts/default_terminal.sh"] = shared_terminal.read_bytes()
     shared_sound = repo / "config/awtarchy/scripts/screenshot_sound.sh"
     if shared_sound.is_symlink() or not shared_sound.is_file():
         raise ValueError("Missing or unsafe shared screenshot sound helper")

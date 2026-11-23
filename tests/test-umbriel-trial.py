@@ -918,6 +918,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert restore_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/quickshell_theme_restore.sh").read_bytes()
         foot_shared = home / ".config/awtarchy/scripts/foot_theme_live.py"
         assert foot_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/foot_theme_live.py").read_bytes()
+        terminal_shared = home / ".config/awtarchy/scripts/default_terminal.sh"
+        assert terminal_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/default_terminal.sh").read_bytes()
+        assert os.access(terminal_shared, os.X_OK)
         sound_shared = home / ".config/awtarchy/scripts/screenshot_sound.sh"
         assert sound_shared.read_bytes() == (ROOT / "config/awtarchy/scripts/screenshot_sound.sh").read_bytes()
         shared = home / ".config/awtarchy/scripts/default_applications.py"

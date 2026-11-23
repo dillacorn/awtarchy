@@ -46,7 +46,7 @@ for name in NAMES:
     assert '"' + rel + '"' in runtime, "Missing preserve-mode guard: " + name
     assert '"' + rel + '"' in launcher, "Missing menu health inventory: " + name
     assert rel in history, "Missing managed-stock history: " + name
-assert runtime.count("for helper in default_applications.py screenshot_sound.sh") == 1
-assert runtime.count("for shared_helper in default_applications.py screenshot_sound.sh") == 1
+assert runtime.count("for helper in default_applications.py default_terminal.sh screenshot_sound.sh") == 1
+assert runtime.count("for shared_helper in default_applications.py default_terminal.sh screenshot_sound.sh") == 1
 
 print("PASS: Quickshell telemetry uses shared backends and safe install/update inventories")

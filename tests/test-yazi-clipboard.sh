@@ -110,7 +110,7 @@ expected = {
     ("c", "z"): 'lua "AwtarchyYaziCompressSelection()"',
     ("e", "h"): 'lua "AwtarchyYaziExtractZipHere()"',
     ("e", "f"): 'lua "AwtarchyYaziExtractZipFolder()"',
-    ("t", "e"): 'shell --orphan -- "$HOME/.config/hypr/scripts/default_terminal.sh" -- bash',
+    ("t", "e"): 'shell --orphan -- "$HOME/.config/awtarchy/scripts/default_terminal.sh" -- bash',
     ("t", "n"): 'lua "AwtarchyYaziOpenHoveredTab()"',
     ("t", "t"): 'lua "AwtarchyYaziCreateCurrentTab()"',
     ("t", "g"): 'lua "AwtarchyYaziGoTabGroups()"',
@@ -605,7 +605,7 @@ if ! grep -Fq '"Terminal Apps:' "$RUNTIME" \
 fi
 # This assertion intentionally searches for the literal managed $HOME path.
 # shellcheck disable=SC2016
-grep -Fq '"$HOME/.config/hypr/scripts/default_terminal.sh" -- bash' "$YAZI_INIT" \
+grep -Fq '"$HOME/.config/awtarchy/scripts/default_terminal.sh" -- bash' "$YAZI_INIT" \
   || fail 'Yazi Terminal here does not use Awtarchy default terminal resolution'
 grep -Fq 'function Entity:click(event, up)' "$YAZI_INIT" \
   || fail 'Yazi custom entity click handler is missing'
@@ -1142,7 +1142,7 @@ needles = [
     '{ label = "Open terminal here", action = "preview_terminal" }',
     'action == "preview_terminal" and preview_target and preview_is_dir',
     'cd " .. AwtarchyYaziShellQuote(preview_target)',
-    '&& "$HOME/.config/hypr/scripts/default_terminal.sh" -- bash',
+    '&& "$HOME/.config/awtarchy/scripts/default_terminal.sh" -- bash',
     "function AwtarchyYaziDragOut()",
     'ya.emit("plugin", { "drag" })',
     'run = "micro " .. AwtarchyYaziShellQuote(preview_target)',

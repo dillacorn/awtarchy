@@ -39,6 +39,11 @@ assert mod.UTILITIES["wiremix"][1][-5:] == (
     "wiremix", "-p", "auto", "-f", "30")
 assert mod.UTILITIES["btop"][2] is True
 assert mod.UTILITIES["wiremix"][2] is True
+for command in ("smtty", "smtty-O"):
+    args = mod.UTILITIES[command][1]
+    assert args[0] == str(mod.CONFIG / "awtarchy/scripts/default_terminal.sh")
+    assert "hypr/scripts" not in args[0]
+assert mod.UTILITIES["smtty-O"][1][-4:] == ("--hold", "--", "smtty", "-O")
 assert mod.UTILITIES["displays"] == (
     ("wdisplays", "network.cycles.wdisplays"),
     ("python3", str(mod.CONFIG / "umbriel/awtarchy/scripts/display-settings.py"), "run"), True)

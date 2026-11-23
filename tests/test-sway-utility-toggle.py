@@ -36,6 +36,11 @@ assert "hyprmoncfg" not in module.UTILITIES
 assert module.UTILITIES["displays"][1][0] == "nwg-displays"
 assert module.UTILITIES["displays"][1][-2:] == ("--num_ws", "10")
 assert module.UTILITIES["displays"][1][-3].endswith("sway/awtarchy/config/outputs")
+for command in ("smtty", "smtty-O"):
+    args = module.UTILITIES[command][1]
+    assert args[0] == str(module.CONFIG / "awtarchy/scripts/default_terminal.sh")
+    assert "hypr/scripts" not in args[0]
+assert module.UTILITIES["smtty-O"][1][-4:] == ("--hold", "--", "smtty", "-O")
 hidden_scratchpad = {"type": "root", "nodes": [ws("1"), ws("__i3_scratch", floating_nodes=[
     window("maccel", 999)])]}
 assert module.classify(hidden_scratchpad, focused, ("maccel",), False) == ((), True)

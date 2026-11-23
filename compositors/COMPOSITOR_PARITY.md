@@ -30,6 +30,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Per-monitor bar/flyout state | Shared Quickshell manager | Shared Quickshell manager |
 | Screenshot sounds and login audio | Private helper and exact managed MP3; runtime verify | Private helper and exact managed MP3; runtime verify |
 | Bar volume and audio limit | Shared `~/.config/awtarchy/scripts/quickshell_volume.sh` (also used by Hyprland); runtime verify | Same shared helper; runtime verify |
+| Foot terminal utility / smtty | Shared `~/.config/awtarchy/scripts/default_terminal.sh` (avoids Hyprland-only files); runtime verify | Same shared helper; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
 | Window placement preview tint | Native Sway behavior | `colors.insert_hint` follows selected active border, 50% alpha; runtime verify |
 | Personal file/config preservation | Managed | Managed checksum |
