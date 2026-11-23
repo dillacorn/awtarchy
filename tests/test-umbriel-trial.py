@@ -733,6 +733,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
             assert 'captureRestoringGeometry ? configuredPanelHeight :' in qml, surface
             assert '.captureRestoringGeometry = true;' in qml, surface
         if surface == "QuickSettings.qml":
+            assert 'if (settingsOpen && settingsDirty)\n            discardDraft();' in source_flyout
             assert ('implicitHeight: root.settingsOpen ? root.settingsModePanelHeight'
                     ' : root.configuredPanelHeight') in qml
             assert 'readonly property bool captureCompactMode: root.settingsOpen' in qml
