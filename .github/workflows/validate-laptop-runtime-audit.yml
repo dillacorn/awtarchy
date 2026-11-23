@@ -6,11 +6,15 @@ on:
     paths:
       - "tests/laptop-runtime-audit.py"
       - "tests/test-laptop-runtime-audit.py"
+      - "tests/test-compositor-organized-paths.py"
+      - "compositors/COMPOSITOR_PARITY.md"
       - ".github/workflows/validate-laptop-runtime-audit.yml"
   pull_request:
     paths:
       - "tests/laptop-runtime-audit.py"
       - "tests/test-laptop-runtime-audit.py"
+      - "tests/test-compositor-organized-paths.py"
+      - "compositors/COMPOSITOR_PARITY.md"
       - ".github/workflows/validate-laptop-runtime-audit.yml"
   workflow_dispatch:
 
@@ -29,3 +33,5 @@ jobs:
         run: python3 -m py_compile tests/laptop-runtime-audit.py tests/test-laptop-runtime-audit.py
       - name: Test privacy redaction, no-write behavior and missing session
         run: python3 tests/test-laptop-runtime-audit.py
+      - name: Validate installed compositor path and parity documentation contract
+        run: python3 tests/test-compositor-organized-paths.py
