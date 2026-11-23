@@ -833,7 +833,6 @@ Singleton {
     function saveDisplaySettings() {
         if (activeMonitorName.length === 0)
             return;
-        privacyRemapPending = privacyRemapPending || savedView.captureAllowed !== captureAllowed;
         queueStateCommand([
             "save-flyout", "quick-settings", activeMonitorName,
             String(livePanelWidth), String(livePanelHeight),
