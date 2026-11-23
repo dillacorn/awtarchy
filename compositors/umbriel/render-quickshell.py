@@ -529,12 +529,6 @@ def render(repo: Path, destination: Path):
                         text = text.replace(
                             logout,
                             'command: "umbriel msg session-quit skip-confirmation"', 1)
-                    if source.name == "ScreenshotSoundSettings.qml":
-                        # Both the inherited Sway and Hyprland preference paths
-                        # must read the same shared file during an Umbriel login.
-                        text = text.replace(
-                            "/hypr/scripts/screenshot_sound.sh",
-                            "/umbriel/awtarchy/scripts/screenshot_sound.sh")
                     if "swaymsg " in text or "hyprctl " in text or "import Quickshell.I3" in text:
                         raise ValueError("Unported compositor-specific QML: " + source.name)
             (result / target).write_text(text, encoding="utf-8")
