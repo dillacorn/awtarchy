@@ -176,8 +176,20 @@ die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 eval "$repair_definition"
 
 repair_v353_update_notifier_target "$v353_target_home" v3.5.3
-cmp -s "${v353_target_home}/.config/hypr/scripts/quickshell_update_notifications.sh" "$NOTIFIER" \
-  || { printf '%s\n' 'FAIL: v3.5.3 post-release repair does not produce the current fixed notifier' >&2; exit 1; }
+# The v3.5.3 repair must still reproduce the fixed historical source.
+# Current main intentionally uses the shared Foot helper rather than the old
+# Hyprland compatibility path; tolerate only that one approved difference.
+python3 - "$NOTIFIER" "${v353_target_home}/.config/hypr/scripts/quickshell_update_notifications.sh" <<'PY'
+from pathlib import Path
+import sys
+
+current = Path(sys.argv[1]).read_text(encoding="utf-8")
+repaired = Path(sys.argv[2]).read_text(encoding="utf-8")
+shared = 'DEFAULT_TERMINAL="${AWTARCHY_DEFAULT_TERMINAL:-${CONFIG_HOME}/awtarchy/scripts/default_terminal.sh}"'
+legacy = 'DEFAULT_TERMINAL="${AWTARCHY_DEFAULT_TERMINAL:-${CONFIG_HOME}/hypr/scripts/default_terminal.sh}"'
+if current.count(shared) != 1 or repaired != current.replace(shared, legacy, 1):
+    raise SystemExit("FAIL: v3.5.3 post-release repair differs beyond shared-terminal migration")
+PY
 
 repair_v353_update_notifier_target "$control_target_home" v3.5.2
 cmp -s "${control_target_home}/.config/hypr/scripts/quickshell_update_notifications.sh" "$original_notifier" \
