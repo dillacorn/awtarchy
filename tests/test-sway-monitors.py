@@ -107,24 +107,27 @@ with TemporaryDirectory(prefix="hyprmoncfg-import-test-") as temp:
         stdout=json.dumps({"active_profile": {"name": "Desktop"}}), stderr="")
     with patch.dict(os.environ, {"XDG_CONFIG_HOME": temp}):
         with patch.object(module.subprocess, "run", return_value=active):
-            extra, rules = module.active_hyprmoncfg_additions(lines)
+            extra = module.active_hyprmoncfg_display_additions(lines)
             assert extra == [
                 "output DP-1 adaptive_sync on",
                 "output DP-3 transform 90",
-                "output HDMI-A-1 disable",
             ], extra
-            assert rules == [
-                "workspace 1 output DP-1",
-                "workspace 2 output DP-3",
-            ], rules
+            # A disabled or disconnected source output is not a Sway policy.
+            assert not any("HDMI-A-1" in line for line in extra)
+            assert not any(line.startswith("workspace ") for line in extra)
             saved["outputs"][0]["name"] = "DP-5"
             file.write_text(json.dumps(saved), encoding="utf-8")
-            assert module.active_hyprmoncfg_additions(lines) == ([], [])
+            assert module.active_hyprmoncfg_display_additions(lines) == []
             saved["outputs"][0]["name"] = "DP-1"
+            # Hyprmoncfg's workspace rules, even invalid/ambiguous ones, are
+            # deliberately irrelevant to Sway's independent workspace policy.
             saved["workspaces"]["rules"].append(
                 {"workspace": "1", "output_name": "DP-3"})
             file.write_text(json.dumps(saved), encoding="utf-8")
-            assert module.active_hyprmoncfg_additions(lines)[1] == []
+            assert module.active_hyprmoncfg_display_additions(lines) == extra
+            saved["outputs"][1]["enabled"] = False
+            file.write_text(json.dumps(saved), encoding="utf-8")
+            assert module.active_hyprmoncfg_display_additions(lines) == []
 
 # Hyprland's actual active transform and VRR also import without hyprmoncfg.
 with patch.dict(os.environ, {
@@ -173,4 +176,14 @@ with TemporaryDirectory(prefix="sway-saved-monitors-") as temp:
         else:
             raise AssertionError("Guessed an automatic saved Hyprland monitor mode")
 
-print("PASS: safe live/offline Hyprland monitor import without overwrites")
+# Main must not even prepare a target for Hyprmoncfg workspace assignments.
+# The empty Sway workspaces stub and personalized nwg-displays changes are owned
+# solely by Sway, both on initial import and on later managed updates.
+import_source = (TRIAL / "import-hypr-monitors.py").read_text(encoding="utf-8")
+main_source = import_source.split("def main():", 1)[1]
+assert "workspace_target" not in main_source
+assert "workspace_lines" not in main_source
+assert "workspaces.backup" not in main_source
+assert "active_hyprmoncfg_display_additions(lines)" in main_source
+
+print("PASS: safe live/offline Hyprland display-only import; Sway workspace policy independent")
