@@ -368,10 +368,12 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
     # dimension is unchanged (for example, Reset after native mouse resizing).
     if filename == "Launcher.qml":
         setter = "        settingWindowSize = true;\n"
-        target = setter + "        launcherWindow.captureRestoringGeometry = true;\n"
+        target = (setter + "        launcherWindow.captureRestoringGeometry = true;\n"
+                  + "        Qt.callLater(() => launcherWindow.settleCapturedGeometry());\n")
     else:
         setter = "        panelHeightOverride = clampHeight(height);\n"
-        target = setter + f"        {window}.captureRestoringGeometry = true;\n"
+        target = (setter + f"        {window}.captureRestoringGeometry = true;\n"
+                  + f"        Qt.callLater(() => {window}.settleCapturedGeometry());\n")
     if text.count(setter) != 1:
         raise ValueError("Umbriel draft resize entrypoint drift: " + filename)
     text = text.replace(setter, target, 1)
