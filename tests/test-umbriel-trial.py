@@ -47,12 +47,65 @@ with patch.object(position_module, "require_session"), patch.object(
         position_module, "place_title") as placed:
     position_module.place_flyout("DP-1", "bottom", "quick-settings", -1, 1920)
     placed.assert_called_once_with(
-        "DP-1", "Awtarchy Flyout quick-settings bottom Pending", "bottom", 0, 0)
+        "DP-1",
+        ("Awtarchy Flyout quick-settings bottom Pending",
+         "Awtarchy Flyout quick-settings bottom Protected",
+         "Awtarchy Flyout quick-settings bottom Public"), "bottom", 0, 0)
 with patch.object(position_module, "require_session"), patch.object(
         position_module, "place_title") as placed:
     position_module.place_flyout("DP-1", "top", "notifications", 1850, 1920)
     placed.assert_called_once_with(
-        "DP-1", "Awtarchy Flyout notifications top Pending", "top_right", 70, 0)
+        "DP-1",
+        ("Awtarchy Flyout notifications top Pending",
+         "Awtarchy Flyout notifications top Protected",
+         "Awtarchy Flyout notifications top Public"), "top_right", 70, 0)
+# A mapped flyout is no longer named Pending. Dynamic re-anchoring must
+# resolve its exact Protected/Public title on the correct output immediately,
+# and must never move another client or any ambiguous competing state.
+for state in ("Protected", "Public"):
+    candidate = {**valid_vpn, "title": f"Awtarchy Flyout quick-settings top {state}"}
+    inventory = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=json.dumps([candidate]))
+    moved = subprocess.CompletedProcess(args=[], returncode=0, stdout="")
+    titles = tuple(f"Awtarchy Flyout quick-settings top {s}"
+                   for s in ("Pending", "Protected", "Public"))
+    with patch.object(position_module.subprocess, "run",
+                      side_effect=[inventory, moved]) as invoked:
+        with patch.object(position_module.time, "sleep") as slept:
+            position_module.place_title("DP-1", titles, "top", 0, 0)
+            slept.assert_not_called()
+        assert invoked.call_count == 2
+        assert invoked.call_args_list[1].args[0] == [
+            "umbriel", "msg", "window-move-to", "top", "0", "0",
+            "--window", "vpn-13"
+        ]
+    with patch.object(position_module.subprocess, "run",
+                      return_value=inventory) as invoked:
+        try:
+            position_module.place_title("HDMI-A-1", titles, "top", 0, 0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Off-output window must not be moved")
+        assert all(call.args[0][:2] != ["umbriel", "msg"]
+                   for call in invoked.call_args_list)
+ambiguous = subprocess.CompletedProcess(
+    args=[], returncode=0, stdout=json.dumps([
+        {**valid_vpn, "title": "Awtarchy Flyout quick-settings top Pending"},
+        {**valid_vpn, "title": "Awtarchy Flyout quick-settings top Protected"}
+    ]))
+with patch.object(position_module.subprocess, "run",
+                  return_value=ambiguous) as invoked:
+    try:
+        position_module.place_title(
+            "DP-1", tuple(f"Awtarchy Flyout quick-settings top {s}"
+                          for s in ("Pending", "Protected", "Public")),
+            "top", 0, 0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Competing capture states must never be moved")
+    assert invoked.call_count == 1
 valid_pending = {**valid_vpn, "title": "Awtarchy Flyout vpn Pending"}
 assert position_module.find_window([valid_pending], "DP-1",
                                    "Awtarchy Flyout vpn Pending") == "vpn-13"
