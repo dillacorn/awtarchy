@@ -389,10 +389,14 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-native-stock-") as directory:
         assert not (home / session).exists()
         saved.unlink()
 
+        # Restock the fixture from a real installed managed leaf; a missing
+        # source must not be fabricated by the snapshot helper itself.
+        (home / session).write_bytes(stock)
+        stock_module.snapshot_menu_stock(home, comp, hashes)
+        (home / session).unlink()
+        assert saved.read_bytes() == stock
         # The checksum cache is not authority without surviving stock
         # from the same installed Awtarchy compositor profile.
-        stock_module.snapshot_menu_stock(home, comp, hashes)
-        assert saved.read_bytes() == stock
         (home / cfg).write_bytes(b"personal config\n")
         (home / shell).write_bytes(b"personal shell\n")
         assert check(True).returncode == 0
