@@ -1756,3 +1756,12 @@ e634b05670ae06a8166673cad046fa88e17f7efc9c5b88a3c25e3022eadcb239	.config/quicksh
 
 # 2026-11-22 Quick Settings full-size Reset draft restored through compact cog.
 10186e1ce666d3e57bfb80858d2f8dc14c082ba9ec8f925dee31d893abc7d41e	.config/quickshell/awtarchy/QuickSettings.qml
+
+# Shared hardware telemetry and Quickshell consumers (issue #355).
+159ac8727b8e060ff9af47418e4f7af0e6b378117c3db1ca65a8f2da0aad482a	.config/awtarchy/scripts/cpu_temp.sh
+11bcf4b9eeddf7fdf72a93950478d98c73cf2aa59a3558a3c7b2ba04df1f2ab0	.config/awtarchy/scripts/system_temperatures.sh
+2ddf8a79bc9836e292a5109fcbcd52506d189f3f013f613be00962da0c40f799	.config/awtarchy/scripts/memory_topology.sh
+1b76cc179a1f3aa13a98fad6abc566bf88dbde3b26e905fbc86196d0d8a1b93a	.config/awtarchy/scripts/quickshell_battery_care.sh
+e3d58254c30b88fcfe60880276677c368947f6815f6cf1ca0a20031162dc7853	.config/awtarchy/scripts/quickshell_battery_health.sh
+50876e5d3b8ed1ee415688357d4a5d68a16a365ade61bc12d94e3893f1365afd	.config/quickshell/awtarchy/SystemState.qml
+9e206600c1a7d07d3039ab30f364df61762235e3acdf2517c3e54d733615efe2	.config/quickshell/awtarchy/BatteryCareCard.qml

@@ -291,6 +291,12 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     if shared_wireguard.is_symlink() or not shared_wireguard.is_file():
         raise ValueError("Missing or unsafe shared WireGuard helper")
     result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
+    # Umbriel-only installation must not depend on Hyprland dotfiles.
+    for name in ("cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
+        source = repo / "config/awtarchy/scripts" / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("Missing or unsafe shared hardware helper: " + name)
+        result[home / ".config/awtarchy/scripts" / name] = source.read_bytes()
     # Screenshot preferences are shared; stage the known-good helper without
     # writing into any source compositor's installed configuration.
     sources[target_scripts / "screenshot_sound.sh"] = repo / "config/hypr/scripts/screenshot_sound.sh"

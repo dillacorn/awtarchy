@@ -382,6 +382,8 @@ jobs:
         run: python3 tests/test-qalc-replacement.py
       - name: Conservative menu session health recovery
         run: python3 tests/test-menu-managed-health.py
+      - name: Shared hardware telemetry paths and staging
+        run: python3 tests/test-shared-hardware-telemetry.py
       - name: Umbriel Git-testing preview guard
         run: python3 tests/test-umbriel-review-guard.py
       - name: Command and updater integration tests

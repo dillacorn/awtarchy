@@ -26,8 +26,8 @@ Rectangle {
 
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")
-    readonly property string batteryCareScript: configHome + "/hypr/scripts/quickshell_battery_care.sh"
-    readonly property string batteryHealthScript: configHome + "/hypr/scripts/quickshell_battery_health.sh"
+    readonly property string batteryCareScript: configHome + "/awtarchy/scripts/quickshell_battery_care.sh"
+    readonly property string batteryHealthScript: configHome + "/awtarchy/scripts/quickshell_battery_health.sh"
     readonly property string batteryCareHelper: "/usr/local/libexec/awtarchy/power-profile-helper"
     readonly property bool mixedStopThresholds: Boolean(statusData.mixed_stop_thresholds)
     readonly property bool limitEnabled: mixedStopThresholds || statusData.enabled === true

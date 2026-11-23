@@ -104,6 +104,14 @@ shared_awtwall_source="$repo/config/awtarchy/scripts/awtwall.sh"
 shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
 shared_wireguard_source="$repo/config/awtarchy/scripts/quickshell_wireguard.sh"
 shared_wireguard_target="$config/awtarchy/scripts/quickshell_wireguard.sh"
+# Hardware telemetry is compositor-neutral and must exist without Hyprland.
+for helper in cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+    src="$repo/config/awtarchy/scripts/$helper"
+    dest="$config/awtarchy/scripts/$helper"
+    [[ -f "$src" && ! -L "$src" ]] || { fail "Missing safe shared hardware helper: $helper"; exit 1; }
+    [[ ! -L "$dest" && ( ! -e "$dest" || -f "$dest" ) ]] ||
+        { fail "Unsafe shared hardware helper destination: $helper"; exit 1; }
+done
 [[ -f "$shared_app_source" && ! -L "$shared_app_source" ]] ||
     { fail "Missing shared default-applications helper"; exit 1; }
 [[ ! -e "$shared_app_target" && ! -L "$shared_app_target" ||
@@ -230,6 +238,11 @@ done
     install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"
 [[ -e "$shared_wireguard_target" ]] ||
     install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"
+for helper in cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+    src="$repo/config/awtarchy/scripts/$helper"
+    dest="$config/awtarchy/scripts/$helper"
+    [[ -e "$dest" ]] || install -m 0755 -- "$src" "$dest"
+done
 # The Arch-provided Sway Ly entry reads ~/.config/sway/config. Link only
 # through a plain, managed include, without replacing a personal Sway config.
 if [[ ! -e "$native_config" && ! -L "$native_config" ]]; then

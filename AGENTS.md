@@ -200,6 +200,12 @@ The compositor-neutral `idle_inhibitor_global.sh` is likewise staged under
 actions must use that shared backend. Keep the legacy Hyprland copy for
 existing entrypoints. Never claim manual idle inhibition works from a stock
 config that assumes an optional compositor has Hyprland scripts installed.
+Shared hardware telemetry (`cpu_temp.sh`, `system_temperatures.sh`,
+`memory_topology.sh`, `quickshell_battery_health.sh`, and
+`quickshell_battery_care.sh`) is staged under `~/.config/awtarchy/scripts/`.
+Quickshell on Hyprland, Sway and Umbriel refers to those shared paths.
+Keep the historical Hyprland copies for compatibility; native optional
+compositor installs and preserve-mode updates must not require them.
 Hyprland, Sway and Umbriel call the same installed implementations through
 native entrypoints where required. The historical Hyprland
 source copy is retired. A successful, accepted managed update removes the

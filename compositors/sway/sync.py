@@ -130,6 +130,12 @@ def expected_files(repo, home, temporary):
     if shared_wireguard.is_symlink() or not shared_wireguard.is_file():
         raise ValueError("Missing or unsafe shared WireGuard helper")
     result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
+    # Quickshell telemetry uses shared paths, never a foreign compositor's dots.
+    for name in ("cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
+        source = repo / "config/awtarchy/scripts" / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("Missing or unsafe shared hardware helper: " + name)
+        result[home / ".config/awtarchy/scripts" / name] = source.read_bytes()
     # The TTY command is managed as an ordinary user-local Sway file.
     tty_source = trial / "tty-launch.sh"
     if tty_source.is_symlink() or not tty_source.is_file():
@@ -679,6 +685,11 @@ def main():
                 ".config/awtarchy/scripts/obs_output_active.sh",
                 ".config/awtarchy/scripts/quickshell_volume.sh",
                 ".config/awtarchy/scripts/awtwall.sh",
+                ".config/awtarchy/scripts/cpu_temp.sh",
+                ".config/awtarchy/scripts/system_temperatures.sh",
+                ".config/awtarchy/scripts/memory_topology.sh",
+                ".config/awtarchy/scripts/quickshell_battery_care.sh",
+                ".config/awtarchy/scripts/quickshell_battery_health.sh",
                 ".config/sway/workspaces",
                 ".local/bin/sway",
                 ".config/sway/config",
@@ -753,7 +764,12 @@ def main():
                            ".config/awtarchy/scripts/idle_inhibitor_global.sh",
                            ".config/awtarchy/scripts/obs_output_active.sh",
                            ".config/awtarchy/scripts/quickshell_volume.sh",
-                           ".config/awtarchy/scripts/awtwall.sh"):
+                           ".config/awtarchy/scripts/awtwall.sh",
+                           ".config/awtarchy/scripts/cpu_temp.sh",
+                           ".config/awtarchy/scripts/system_temperatures.sh",
+                           ".config/awtarchy/scripts/memory_topology.sh",
+                           ".config/awtarchy/scripts/quickshell_battery_care.sh",
+                           ".config/awtarchy/scripts/quickshell_battery_health.sh"):
                     # Older installs may lack the shared folder. Guard every
                     # parent: a linked ~/.config/awtarchy is not permission
                     # to write into another user's customized config tree.
