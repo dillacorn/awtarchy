@@ -2144,13 +2144,22 @@ pacman_mirror_known_repo() {
 
 # In failure mode match the exact missing archive; in probe mode sample at
 # most six package signatures to keep startup bounded (not exhaustive).
-pacman_mirror_find_404_repo() {
+pacman_mirror_find_failed_repo() {
   local errors="$1" mode="$2" file="" line repo url code index=0
   shift 2
   local -a urls=()
-  if [[ $mode == failure ]]; then
+  if [[ $mode == failure || $mode == slow ]]; then
     while IFS= read -r line; do
-      if [[ $line =~ ^error:\ failed\ retrieving\ file\ \'([^\']+)\'\ from\ .*:\ The\ requested\ URL\ returned\ error:\ 404$ ]]; then
+      if [[ $mode == failure &&
+            $line =~ ^error:\ failed\ retrieving\ file\ \'([^\']+)\'\ from\ .*:\ The\ requested\ URL\ returned\ error:\ 404$ ]]; then
+        file="${BASH_REMATCH[1]}"
+        break
+      fi
+      # Only the exact libalpm low-speed error authorizes this recovery.
+      # An unrelated DNS/TLS/signature failure never changes mirrors.
+      if [[ $mode == slow &&
+            $line == *'Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds'* &&
+            $line =~ ^error:\ failed\ retrieving\ file\ \'([^\']+)\'\ from\  ]]; then
         file="${BASH_REMATCH[1]}"
         break
       fi
@@ -2168,7 +2177,7 @@ pacman_mirror_find_404_repo() {
     IFS=$'\t' read -r repo url <<<"${urls[index]}"
     pacman_mirror_known_repo "$repo" || continue
     [[ $url == http://* || $url == https://* ]] || continue
-    if [[ $mode == failure ]]; then
+    if [[ $mode == failure || $mode == slow ]]; then
       [[ $url == */"$file" || $url == */"${file%.sig}" ]] || continue
     else
       [[ $url == *.pkg.tar.* ]] || continue
@@ -2187,7 +2196,8 @@ pacman_mirror_find_404_repo() {
 }
 
 pacman_mirror_repair_404() {
-  local repo="$1" manual="${2:-0}" answer="" backup=""
+  local repo="$1" manual="${2:-0}" reason="${3:-404}" answer="" backup=""
+  [[ $reason == 404 || $reason == slow ]] || return 1
   pacman_mirror_known_repo "$repo" || return 1
   if [[ ${AWTARCHY_PACMAN_RECOVERY_TEST_MODE:-0} == 1 ]]; then
     [[ ${AWTARCHY_ASSUME_PACMAN_REPAIR:-no} == yes ]] || return 1
@@ -2195,6 +2205,8 @@ pacman_mirror_repair_404() {
     [[ -r /dev/tty && -w /dev/tty ]] || return 1
     if [[ $manual == 1 ]]; then
       printf '\nAwtarchy manual mirror recovery requested (%s).\n' "$repo" >/dev/tty
+    elif [[ $reason == slow ]]; then
+      printf '\nAwtarchy detected a stalled pacman mirror download (%s).\n' "$repo" >/dev/tty
     else
       printf '\nAwtarchy detected a package mirror HTTP 404 (%s).\n' "$repo" >/dev/tty
     fi
@@ -2285,7 +2297,7 @@ pacman_mirror_report() {
   fi
   printf 'Pending upgrade URLs: %s\n' "$(printf '%s\n' "$pending_urls" | wc -l)"
   printf '%s\n' 'Testing up to six pending package signatures:'
-  if repo="$(PACMAN_MIRROR_REPORT_VERBOSE=1 pacman_mirror_find_404_repo "" probe)"; then
+  if repo="$(PACMAN_MIRROR_REPORT_VERBOSE=1 pacman_mirror_find_failed_repo "" probe)"; then
     printf 'DETECTED: HTTP 404 for repository %s\n' "$repo"
   else
     printf '%s\n' 'NO CONFIRMED 404 in sample (does not guarantee all mirrors are healthy)'
@@ -2297,7 +2309,7 @@ pacman_mirror_menu_check() {
   pacman_recovery_supported_runtime || return 0
   pacman_recovery_configure || return 0
   local repo=""
-  repo="$(pacman_mirror_find_404_repo "" probe)" || return 0
+  repo="$(pacman_mirror_find_failed_repo "" probe)" || return 0
   pacman_mirror_repair_404 "$repo" || true
   return 0
 }
@@ -2322,13 +2334,24 @@ pacman_recovery_run_command() {
   fi
 
   mapfile -t repos < <(pacman_recovery_parse_repos "$error_file" || true)
-  if (( ${#repos[@]} == 0 )) && grep -Fq 'The requested URL returned error: 404' "$error_file"; then
-    mirror_repo="$(pacman_mirror_find_404_repo "$error_file" failure "${args[@]}" || true)"
+  local mirror_failure=""
+  if (( ${#repos[@]} == 0 )); then
+    if grep -Fq 'The requested URL returned error: 404' "$error_file"; then
+      mirror_failure=404
+      mirror_repo="$(pacman_mirror_find_failed_repo "$error_file" failure "${args[@]}" || true)"
+    elif grep -Fq 'Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds' "$error_file"; then
+      mirror_failure=slow
+      mirror_repo="$(pacman_mirror_find_failed_repo "$error_file" slow "${args[@]}" || true)"
+    fi
   fi
   rm -f -- "$error_file"
   if (( ${#repos[@]} == 0 )); then
-    [[ -n $mirror_repo ]] || return "$rc"
-    pacman_mirror_repair_404 "$mirror_repo" || return "$rc"
+    if [[ -z $mirror_repo ]]; then
+      [[ $mirror_failure != slow ]] ||
+        warn "Pacman download stalled, but its repository could not be verified. No mirrors were changed."
+      return "$rc"
+    fi
+    pacman_mirror_repair_404 "$mirror_repo" 0 "$mirror_failure" || return "$rc"
   elif ! pacman_recovery_repair "${repos[@]}"; then
     return "$rc"
   fi

@@ -289,6 +289,13 @@ if [[ " $* " == *' -Syu '* ]]; then
     printf '%s\n' 'error: failed to commit transaction (failed to retrieve some files)' >&2
     exit 44
   fi
+  if [[ $mode == mirror-slow || $mode == mirror-slow-unmatched ]]; then
+    local_file='example-1-1-x86_64.pkg.tar.zst.sig'
+    [[ $mode != mirror-slow-unmatched ]] || local_file='untracked-package-1-x86_64.pkg.tar.zst.sig'
+    printf "error: failed retrieving file '%s' from mirror.example.invalid : Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds\n" "$local_file" >&2
+    printf '%s\n' 'error: failed to commit transaction (failed to retrieve some files)' >&2
+    exit 45
+  fi
   if [[ $mode == package-signature ]]; then
     printf '%s\n' 'error: /var/cache/pacman/pkg/example.pkg.tar.zst is corrupted (invalid or corrupted package (PGP signature))' >&2
     exit 41
@@ -572,6 +579,35 @@ grep -Fq $'reflector\t--protocol https --age 12 --latest 20 --sort rate --save /
 grep -Fq -- '-Syyu' "$recovery_log" || fail "HTTP 404 recovery did not upgrade the system"
 [[ $(grep -F $'pacman\t-Syu' "$recovery_log" | grep -Fvc -- '--print' || true) -eq 2 ]] \
   || fail "original failed package command was not retried once"
+
+# A verified low-speed download failure should use the same guarded,
+# backed-up mirror refresh as 404 and retry the original command once.
+reset_recovery_case extra mirror-slow
+if AWTARCHY_ASSUME_PACMAN_REPAIR=no run_recovery_pacman -Syu --needed --noconfirm quickshell >/dev/null 2>&1; then
+  fail "declined stalled-mirror repair unexpectedly succeeded"
+fi
+if grep -Eq 'reflector|-Syyu' "$recovery_log"; then
+  fail "declined stalled-mirror recovery changed mirrors or upgraded packages"
+fi
+
+reset_recovery_case extra mirror-slow
+AWTARCHY_ASSUME_PACMAN_REPAIR=yes run_recovery_pacman -Syu --needed --noconfirm quickshell \
+  || fail "stalled mirror was not recovered and retried"
+grep -Fq $'reflector\t--protocol https --age 12 --latest 20 --sort rate --save /etc/pacman.d/mirrorlist' "$recovery_log" \
+  || fail "verified stalled mirror did not refresh Arch mirrors"
+grep -Fq -- '-Syyu' "$recovery_log" || fail "stalled mirror repair did not synchronize and upgrade"
+[[ $(grep -F $'pacman\t-Syu' "$recovery_log" | grep -Fvc -- '--print' || true) -eq 2 ]] \
+  || fail "stalled pacman command was not retried exactly once"
+
+# A recognizable timeout with no matching pending package cannot authorize
+# modifying a mirrorlist: it might come from a custom or unrelated repo.
+reset_recovery_case extra mirror-slow-unmatched
+if AWTARCHY_ASSUME_PACMAN_REPAIR=yes run_recovery_pacman -Syu --needed --noconfirm quickshell >/dev/null 2>&1; then
+  fail "unverified timeout unexpectedly recovered"
+fi
+if grep -Eq 'reflector|-Syyu' "$recovery_log"; then
+  fail "unmatched stalled package caused unsafe mirror changes"
+fi
 
 reset_recovery_case extra explicit-404
 AWTARCHY_ASSUME_PACMAN_REPAIR=yes run_recovery_pacman -Syu --needed --noconfirm quickshell \
