@@ -81,12 +81,13 @@ for state in ("Protected", "Public"):
         ]
     with patch.object(position_module.subprocess, "run",
                       return_value=inventory) as invoked:
-        try:
-            position_module.place_title("HDMI-A-1", titles, "top", 0, 0)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Off-output window must not be moved")
+        with patch.object(position_module.time, "sleep"):
+            try:
+                position_module.place_title("HDMI-A-1", titles, "top", 0, 0)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Off-output window must not be moved")
         assert all(call.args[0][:2] != ["umbriel", "msg"]
                    for call in invoked.call_args_list)
 ambiguous = subprocess.CompletedProcess(
