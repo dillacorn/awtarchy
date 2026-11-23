@@ -60,6 +60,41 @@ ensure_yazi_application_for_target "$tmp/home" || fail 'unmanaged target should 
 [[ $(wc -l <"$tmp/calls") == 1 ]] || fail 'unmanaged target should not install Yazi'
 printf '%s\n' 'PASS: fresh install/default catalog and existing Git/stable update Yazi repair.'
 
+# The source custom.lua is a one-time starter, excluded from release baselines.
+# shellcheck disable=SC2016 # literal pattern must not expand in this test
+grep -Fq '[[ "${yazi_source##*/}" == custom.lua ]] && continue' "$RUNTIME" ||
+  fail 'fresh install must exclude custom.lua from bulk managed copy'
+# shellcheck disable=SC2016 # literal source-code contract
+grep -Fq 'rm -f -- "${target_home}/.config/yazi/custom.lua"' "$RUNTIME" ||
+  fail 'managed release target must exclude custom.lua'
+awk '/^seed_user_yazi_custom_lua\(\) \{/ { show=1 } show { print } show && /^}$/ { show=0 }' \
+  "$RUNTIME" >"$tmp/seed-yazi.sh"
+[[ -s "$tmp/seed-yazi.sh" ]] || fail 'Missing Yazi starter seeding helper'
+bash -n "$tmp/seed-yazi.sh"
+(
+  # shellcheck source=/dev/null
+  source "$tmp/seed-yazi.sh"
+  HOME_DIR="$tmp/starter-home"
+  mkdir -p -- "$HOME_DIR/.config/yazi"
+  # shellcheck disable=SC2329 # called indirectly by the extracted helper
+  run_as_target() { "$@"; }
+  template="$ROOT/config/yazi/custom.lua"
+  live="$HOME_DIR/.config/yazi/custom.lua"
+  seed_user_yazi_custom_lua "$template" || fail 'First install did not create starter'
+  cmp -s -- "$template" "$live" || fail 'First install starter differs from source'
+  printf '%s\n' '-- user modifications survive install and update' >"$live"
+  seed_user_yazi_custom_lua "$template" || fail 'Repeat install failed'
+  grep -Fqx -- '-- user modifications survive install and update' "$live" ||
+    fail 'Repeat install overwrote personalized starter'
+  mv -- "$live" "$tmp/user-owned-custom"
+  ln -s -- "$tmp/user-owned-custom" "$live"
+  seed_user_yazi_custom_lua "$template" || fail 'Linked personal starter must be preserved'
+  [[ -L "$live" ]] || fail 'Starter seeding replaced a personal symlink'
+  grep -Fqx -- '-- user modifications survive install and update' "$tmp/user-owned-custom" ||
+    fail 'Starter seeding modified linked personal code'
+)
+printf '%s\n' 'PASS: Yazi custom.lua first-install seeding, no-clobber and symlink preservation.'
+
 # #396: exercise the real apply_plan function against disposable managed
 # Yazi files. A backup is not enough: personalized live code must survive.
 awk '/^apply_plan\(\) \{/ { show=1 } show { print } show && /^}$/ { show=0 }' \
@@ -130,11 +165,14 @@ bash -n "$tmp/apply-plan.sh"
   # User-owned Lua and plugins are intentionally absent from the managed
   # manifest. Validate that nearby stock updates cannot damage them.
   custom="$HOME_DIR/.config/yazi/custom.lua"
+  custom_module="$HOME_DIR/.config/yazi/custom/plugins.lua"
   user_plugin="$HOME_DIR/.config/yazi/plugins/private-custom.yazi/main.lua"
-  mkdir -p -- "$(dirname -- "$user_plugin")"
+  mkdir -p -- "$(dirname -- "$user_plugin")" "$(dirname -- "$custom_module")"
   printf '%s\n' '-- personal Yazi code, never a managed file' >"$custom"
+  printf '%s\n' '-- personal module, never a managed file' >"$custom_module"
   printf '%s\n' '-- private plugin, never a managed file' >"$user_plugin"
   cp -- "$custom" "$tmp/personal-custom-expected"
+  cp -- "$custom_module" "$tmp/personal-custom-module-expected"
   cp -- "$user_plugin" "$tmp/personal-plugin-expected"
   apply_plan "$plan" || fail 'Yazi preserve-mode apply_plan failed'
   for rel in \
@@ -155,6 +193,8 @@ bash -n "$tmp/apply-plan.sh"
 
   cmp -s -- "$tmp/personal-custom-expected" "$custom" ||
     fail "Unmanaged Yazi custom.lua was altered by preserve update"
+  cmp -s -- "$tmp/personal-custom-module-expected" "$custom_module" ||
+    fail "Unmanaged Yazi custom/plugins.lua was altered by preserve update"
   cmp -s -- "$tmp/personal-plugin-expected" "$user_plugin" ||
     fail "Unmanaged Yazi private plugin was altered by preserve update"
 
@@ -190,6 +230,8 @@ bash -n "$tmp/apply-plan.sh"
     fail 'Repeated update did not install a new stock Yazi plugin'
   cmp -s -- "$tmp/personal-custom-expected" "$custom" ||
     fail "Repeated update altered untracked Yazi custom.lua"
+  cmp -s -- "$tmp/personal-custom-module-expected" "$custom_module" ||
+    fail "Repeated update altered untracked Yazi custom/plugins.lua"
   cmp -s -- "$tmp/personal-plugin-expected" "$user_plugin" ||
     fail "Repeated update altered untracked Yazi private plugin"
 
@@ -202,5 +244,9 @@ bash -n "$tmp/apply-plan.sh"
   apply_plan "$plan" || fail 'Yazi clean-mode apply_plan failed'
   grep -Fqx 'release:.config/yazi/init.lua' "$HOME_DIR/.config/yazi/init.lua" ||
     fail 'Yazi clean mode did not apply the explicitly chosen release'
+  cmp -s -- "$tmp/personal-custom-expected" "$custom" ||
+    fail 'Clean reset altered user-owned custom.lua'
+  cmp -s -- "$tmp/personal-custom-module-expected" "$custom_module" ||
+    fail 'Clean reset altered user-owned Lua module'
 )
 printf '%s\n' 'PASS: Yazi customized Lua, plugin, theme and keymap preservation; stock updates and explicit clean mode.'

@@ -549,6 +549,16 @@ When recovery behavior is requested, preserve a safe rollback/fallback path wher
 
 ## Yazi
 
+The commented `config/yazi/custom.lua` lives in GitHub as a starter
+template, **not** a release-managed file. The fresh installer copies it
+only if `~/.config/yazi/custom.lua` is absent. The update target/baseline
+explicitly omits it, then seeds it only if absent after a successful update.
+Preserve mode, clean reset and repeated updates must never overwrite it or
+user-owned `~/.config/yazi/custom/*.lua` modules. The single custom.lua
+can explicitly load any number of named Lua modules via `dofile`; do not
+introduce automatic discovery or unchecked execution. Keep coverage in
+`tests/test-yazi-custom-extension.py` and `tests/test-yazi-installation.sh`.
+
 The managed Git/stable updater's `--mode preserve` must retain personalized
 `~/.config/yazi/` files **in place**. Yazi users customize Awtarchy-managed
 Lua, keymaps, theme files and plugin sources; a sibling `.backup` alone does

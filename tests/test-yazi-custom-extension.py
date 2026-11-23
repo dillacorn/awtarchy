@@ -16,8 +16,12 @@ assert source.index(start_marker) > source.index(
     "Status:children_add(function(self)\n    return self:modified_time()")
 loader = source.split(start_marker, 1)[1].split(end_marker, 1)[0]
 assert "dofile(custom)" in loader and 'io.open(custom, "r")' in loader
-assert not (SOURCE.parent / "custom.lua").exists(), (
-    "User-owned custom.lua must not become a managed repository file")
+TEMPLATE = SOURCE.parent / "custom.lua"
+assert TEMPLATE.is_file(), "GitHub should show the commented custom.lua starter"
+template = TEMPLATE.read_text(encoding="utf-8")
+assert "ADD YOUR CUSTOM LUA BELOW THIS LINE" in template
+assert template.lstrip().startswith("--"), "The starter must be safe to load unchanged"
+assert "custom/plugins.lua" in template and "custom/appearance.lua" in template
 
 lua = shutil.which("lua5.4") or shutil.which("lua")
 luac = shutil.which("luac5.4") or shutil.which("luac")
@@ -57,6 +61,33 @@ with tempfile.TemporaryDirectory(prefix="yazi-user-extension-") as name:
     assert state.read_text() == "custom-loaded"
     assert custom.is_file(), "Extension must remain user-owned and intact"
 
+    # One custom.lua can explicitly load multiple independent modules in order.
+    extra = config / "custom"
+    extra.mkdir()
+    (extra / "plugins.lua").write_text(
+        'local f = assert(io.open(os.getenv("CUSTOM_LOAD_RESULT"), "w"))\n'
+        'f:write("plugins")\n'
+        'f:close()\n', encoding="utf-8")
+    (extra / "appearance.lua").write_text(
+        'local f = assert(io.open(os.getenv("CUSTOM_LOAD_RESULT"), "a"))\n'
+        'f:write("+appearance")\n'
+        'f:close()\n', encoding="utf-8")
+    custom.write_text(
+        template +
+        '\nlocal root = assert(os.getenv("YAZI_CONFIG_HOME"))\n'
+        'dofile(root .. "/custom/plugins.lua")\n'
+        'dofile(root .. "/custom/appearance.lua")\n', encoding="utf-8")
+    multiple = run()
+    assert multiple.returncode == 0, multiple.stderr
+    assert state.read_text() == "plugins+appearance"
+
+    # Invalid user modules fail visibly; do not silently skip or remove them.
+    (extra / "appearance.lua").write_text("invalid Lua!!!\n", encoding="utf-8")
+    invalid_module = run()
+    assert invalid_module.returncode != 0
+    assert "appearance.lua" in invalid_module.stderr
+    assert (extra / "plugins.lua").is_file()
+
     # A malformed custom file must not be silently swallowed or replaced.
     state.unlink()
     custom.write_text("this is invalid Lua syntax (\n", encoding="utf-8")
@@ -91,5 +122,8 @@ with tempfile.TemporaryDirectory(prefix="yazi-user-extension-") as name:
 
 runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
 assert 'if [[ "$UPDATE_MODE" == "preserve" && "$rel" == .config/yazi/* ]]' in runtime
+assert '[[ "${yazi_source##*/}" == custom.lua ]] && continue' in runtime
+assert 'rm -f -- "${target_home}/.config/yazi/custom.lua"' in runtime
+assert 'seed_user_yazi_custom_lua "$repo_dir/config/yazi/custom.lua"' in runtime
 
-print("PASS: user Yazi custom.lua remains optional, untracked and loaded only when present")
+print("PASS: Yazi starter, multiple user modules, and unmanaged preserve-mode staging")

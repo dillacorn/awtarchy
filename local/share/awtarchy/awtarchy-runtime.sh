@@ -4266,6 +4266,18 @@ verify_installed_desktop_config_stage() {
   done
 }
 
+seed_user_yazi_custom_lua() {
+  # custom.lua is a one-time starter, never an Awtarchy-managed file.
+  local template="$1" dir="${HOME_DIR}/.config/yazi" destination=""
+  [[ -f "$template" && ! -L "$template" ]] || return 0
+  [[ -d "$dir" && ! -L "$dir" ]] || return 1
+  destination="$dir/custom.lua"
+  [[ ! -e "$destination" && ! -L "$destination" ]] || return 0
+  # No-clobber protects existing customizations, including across reinstalls.
+  run_as_target cp -n -- "$template" "$destination" || return 1
+  [[ -f "$destination" && ! -L "$destination" ]]
+}
+
 copy_awtarchy_configs_stage() {
   log "Copying Awtarchy configuration files..."
   create_directory "${HOME_DIR}/.config"
@@ -4325,6 +4337,14 @@ copy_awtarchy_configs_stage() {
             retry_command run_as_target cp -r -- "${REPO_DIR}/config/hypr/${shared}" "${HOME_DIR}/.config/hypr/" || exit 1
           fi
         done
+      elif [[ "$dir" == yazi ]]; then
+        # Keep the tracked custom.lua starter out of normal managed copying.
+        create_directory "${HOME_DIR}/.config/yazi"
+        local yazi_source
+        while IFS= read -r -d '' yazi_source; do
+          [[ "${yazi_source##*/}" == custom.lua ]] && continue
+          retry_command run_as_target cp -r -- "$yazi_source" "${HOME_DIR}/.config/yazi/" || exit 1
+        done < <(find "${REPO_DIR}/config/yazi" -mindepth 1 -maxdepth 1 -print0)
       else
         retry_command run_as_target cp -r -- "${REPO_DIR}/config/${dir}" "${HOME_DIR}/.config/" || exit 1
       fi
@@ -4332,6 +4352,10 @@ copy_awtarchy_configs_stage() {
       warn "Missing config/${dir}; skipping."
     fi
   done
+
+  if ! seed_user_yazi_custom_lua "${REPO_DIR}/config/yazi/custom.lua"; then
+    warn "Could not create the optional Yazi custom.lua starter; existing personal files were preserved."
+  fi
 
   local legacy_yazi_clipboard="${HOME_DIR}/.config/yazi/plugins/clipboard.yazi"
   if is_legacy_yazi_clipboard_plugin "$legacy_yazi_clipboard"; then
@@ -6573,6 +6597,10 @@ build_target_home() {
     mkdir -p -- "${target_home}/.config/${d}"
     cp -a --no-preserve=ownership -- "${config_dir}/." "${target_home}/.config/${d}/"
   done < <(find "${repo_dir}/config" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
+
+  # This tracked starter is installed separately, not included in managed
+  # baselines, updates, resets, rollback plans or orphan cleanup.
+  rm -f -- "${target_home}/.config/yazi/custom.lua"
 
   copy_target "${repo_dir}/local/share/nwg-look/gsettings" \
     "${target_home}/.local/share/nwg-look/gsettings"
@@ -10988,6 +11016,9 @@ main() {
 
   log "Saving Awtarchy update state..."
   commit_baseline "$target_home" "$source_label" "$active_theme"
+  if ! seed_user_yazi_custom_lua "$repo_dir/config/yazi/custom.lua"; then
+    warn "Could not create the optional Yazi custom.lua starter; existing personal files were preserved."
+  fi
   cleanup_retired_shared_default_apps "$repo_dir"
   write_hardware_state
   [[ -n "$active_theme" ]] && printf '%s\n' "$active_theme" >"$ACTIVE_THEME_FILE"

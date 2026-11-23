@@ -16,7 +16,13 @@ assert pattern.group().count('id -u "$TARGET_USER"') == 2
 assert 'run_target rm -f -- "$legacy"' in pattern.group()
 assert '! -O "$legacy"' not in pattern.group()
 assert '! -O "$shared"' not in pattern.group()
-assert 'commit_baseline "$target_home" "$source_label" "$active_theme"\n  cleanup_retired_shared_default_apps "$repo_dir"' in runtime
+assert (
+    'commit_baseline "$target_home" "$source_label" "$active_theme"\n'
+    '  if ! seed_user_yazi_custom_lua "$repo_dir/config/yazi/custom.lua"; then\n'
+    '    warn "Could not create the optional Yazi custom.lua starter; existing personal files were preserved."\n'
+    '  fi\n'
+    '  cleanup_retired_shared_default_apps "$repo_dir"'
+) in runtime
 assert '! cmp -s -- "$legacy" "$stock"' in pattern.group()
 assert 'local stock="$1/config/awtarchy/scripts/default_applications.py"' in pattern.group()
 assert runtime.count('if [[ "$rel" == ".config/hypr/scripts/default_applications.py" ]]; then') == 2
