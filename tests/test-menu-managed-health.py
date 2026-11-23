@@ -522,6 +522,16 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-native-entry-health-") as dire
         assert "unsafe managed baseline" in invalid.stdout
         assert not (home / native).exists()
         manifest.unlink()
+        # A managed-looking namespace after an interrupted install, with
+        # no surviving trusted baseline, is report-only. User-owned files
+        # and installed package state are not evidence enough to reconstruct.
+        untracked = native_check()
+        assert untracked.returncode == 0, untracked.stderr
+        assert "no trusted baseline; automatic repair skipped" in untracked.stdout
+        assert not (home / native).exists()
+        absent_package = native_check(False)
+        assert "no trusted baseline" not in absent_package.stdout
+        assert not (home / native).exists()
         for rel in (cfg, session, shell, tty):
             (home / rel).unlink()
 
