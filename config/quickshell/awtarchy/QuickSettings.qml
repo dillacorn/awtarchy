@@ -54,6 +54,8 @@ Singleton {
     property var savedLayout: ({ order: [], hidden: [] })
     property int panelWidthOverride: -1
     property int panelHeightOverride: -1
+    // Reset previews the main window defaults until an explicit Save.
+    property bool resetSizeDraftPending: false
     property int textScaleOverride: -1
     property int iconScaleOverride: -1
     property int captureAllowedOverride: -1
@@ -115,7 +117,8 @@ Singleton {
         ? iconScaleOverride : BarState.quickSettingsViewFor(activeMonitorName).iconScale
     readonly property bool captureAllowed: captureAllowedOverride >= 0
         ? captureAllowedOverride === 1 : BarState.captureAllowedFor("quick_settings")
-    readonly property bool settingsDirty: savedView.width !== livePanelWidth
+    readonly property bool settingsDirty: resetSizeDraftPending
+        || savedView.width !== livePanelWidth
         || savedView.height !== livePanelHeight
         || savedView.textScale !== effectiveTextScale
         || savedView.iconScale !== effectiveIconScale
@@ -774,6 +777,7 @@ Singleton {
         const persisted = BarState.quickSettingsViewFor(targetScreen.name);
         panelWidthOverride = clampWidth(persisted.width);
         panelHeightOverride = clampHeight(persisted.height);
+        resetSizeDraftPending = false;
         textScaleOverride = persisted.textScale;
         iconScaleOverride = persisted.iconScale;
         captureAllowedOverride = BarState.captureAllowedFor("quick_settings") ? 1 : 0;
@@ -790,10 +794,10 @@ Singleton {
         });
     }
 
-    function acceptDraftAsSaved() {
+    function acceptDraftAsSaved(width, height) {
         savedView = ({
-            width: livePanelWidth,
-            height: livePanelHeight,
+            width: width,
+            height: height,
             textScale: effectiveTextScale,
             iconScale: effectiveIconScale,
             captureAllowed: captureAllowed
@@ -812,6 +816,7 @@ Singleton {
         captureAllowedOverride = savedView.captureAllowed ? 1 : 0;
         layoutOrderDraft = savedLayout.order.slice();
         layoutHiddenDraft = savedLayout.hidden.slice();
+        resetSizeDraftPending = false;
         applyWindowSize(width, height);
     }
 
@@ -833,15 +838,21 @@ Singleton {
     function saveDisplaySettings() {
         if (activeMonitorName.length === 0)
             return;
+        // In compact mode the mapped height is the editor height, not the
+        // normal flyout height. After Reset, persist the requested full-size
+        // dimensions rather than stale compositor-reported dimensions.
+        const width = resetSizeDraftPending ? configuredPanelWidth : livePanelWidth;
+        const height = resetSizeDraftPending ? configuredPanelHeight : livePanelHeight;
         queueStateCommand([
             "save-flyout", "quick-settings", activeMonitorName,
-            String(livePanelWidth), String(livePanelHeight),
+            String(width), String(height),
             String(effectiveTextScale), String(effectiveIconScale),
             captureAllowed ? "true" : "false"
         ]);
-        panelWidthOverride = livePanelWidth;
-        panelHeightOverride = livePanelHeight;
-        acceptDraftAsSaved();
+        panelWidthOverride = width;
+        panelHeightOverride = height;
+        acceptDraftAsSaved(width, height);
+        resetSizeDraftPending = false;
         settingsMessage = "Saved Quick Settings for " + activeMonitorName;
     }
 
@@ -855,7 +866,9 @@ Singleton {
         layoutOrderDraft = BarState.defaultQuickSettingsSectionOrder.slice();
         layoutHiddenDraft = [];
         savedLayout = ({ order: layoutOrderDraft.slice(), hidden: [] });
-        applyWindowSize(BarState.defaultQuickSettingsWidth, BarState.defaultQuickSettingsHeight);
+        const defaults = BarState.quickSettingsDefaultSizeFor(activeMonitorName);
+        resetSizeDraftPending = true;
+        applyWindowSize(defaults.width, defaults.height);
         queueStateCommand(["reset-quick-settings-layout", activeMonitorName]);
         settingsMessage = "Quick Settings defaults previewed; use Save to keep them";
     }
@@ -909,10 +922,11 @@ Singleton {
     }
 
     function toggleSettings() {
-        // Leaving the compact editor returns to the last explicitly saved
-        // normal size. Any size/style preview not saved with the header
-        // button must not leak into the ordinary Quick Settings window.
-        if (settingsOpen && settingsDirty)
+        // Ordinary unsaved edits are discarded on leaving Settings. Reset is
+        // an explicit full-window size preview: retain that draft when the
+        // normal flyout expands so Save can commit its default dimensions.
+        // Closing the flyout still discards the preview if not saved.
+        if (settingsOpen && settingsDirty && !resetSizeDraftPending)
             discardDraft();
         settingsOpen = !settingsOpen;
         layoutEditorOpen = false;
