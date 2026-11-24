@@ -855,17 +855,20 @@ refresh_menu_updater_if_available() {
 # A primary release stamp is not evidence that every optional compositor
 # finished staging. These records are intentionally independent of config-version.
 component_version_status() {
-  local component="$1" primary="$2" state_root="$3"
+  local component="$1" primary="$2" state_root="$3" primary_revision="${4:-}"
   local file="$state_root/${component}-component-update"
-  local phase="" applied="" revision="" attempted=""
+  local phase="" applied="" revision="" attempted="" attempted_revision=""
   if [[ -f "$file" && ! -L "$file" ]]; then
     phase="$(state_value state "$file" 2>/dev/null || true)"
     applied="$(state_value applied "$file" 2>/dev/null || true)"
     revision="$(state_value applied_revision "$file" 2>/dev/null || true)"
     attempted="$(state_value attempted "$file" 2>/dev/null || true)"
+    attempted_revision="$(state_value attempted_revision "$file" 2>/dev/null || true)"
   fi
   if [[ "$phase" == current && "$applied" == "$primary" &&
-        "$attempted" == "$applied" && "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+        "$attempted" == "$applied" && "$revision" =~ ^[0-9a-f]{40}$ &&
+        "$attempted_revision" == "$revision" &&
+        ( -z "$primary_revision" || "$primary_revision" == "$revision" ) ]]; then
     printf 'Staged %s (%s); activation may require next login\n' "$applied" "$revision"
     return 0
   fi
@@ -937,14 +940,19 @@ print_version_status() {
   fi
 
   local component_state_root="${TARGET_HOME}/.local/state/awtarchy"
-  local sway_status="" umbriel_component_status="" component_needs_review=0
+  local sway_status="" umbriel_component_status="" component_needs_review=0 primary_revision=""
+  if [[ "$git_status" == active ]]; then
+    primary_revision="$git_revision"
+  else
+    primary_revision="$(state_value revision "$CONFIG_VERSION_FILE" 2>/dev/null || true)"
+  fi
   if [[ -f "$component_state_root/sway-managed-baseline.json" ]]; then
-    sway_status="$(component_version_status sway "$config" "$component_state_root")" ||
+    sway_status="$(component_version_status sway "$config" "$component_state_root" "$primary_revision")" ||
       component_needs_review=1
   fi
   if [[ -f "$component_state_root/umbriel-managed-baseline.json" ||
         -f "$component_state_root/umbriel-trial-baseline.json" ]]; then
-    umbriel_component_status="$(component_version_status umbriel "$config" "$component_state_root")" ||
+    umbriel_component_status="$(component_version_status umbriel "$config" "$component_state_root" "$primary_revision")" ||
       component_needs_review=1
   fi
   local interrupted_component=0
