@@ -16,13 +16,41 @@ CONTROLLER="${TMP}/hypr-ddc-brightness.sh"
 BAR_MODULE="${TMP}/ddc_brightness.sh"
 
 cleanup() {
-  local pid_file pid
-  pid_file="${TMP}/runtime/hypr-ddc-brightness-$(id -u)/worker_LVDS-1.pid"
-  if [[ -r "$pid_file" ]]; then
-    IFS= read -r pid <"$pid_file" || true
-    if [[ "$pid" =~ ^[0-9]+$ ]]; then
-      kill "$pid" >/dev/null 2>&1 || true
-    fi
+  # The final external-monitor test also launches an asynchronous worker.
+  # Wait for all processes using this test's unique copied controller, not
+  # just one connector's stale PID file. Never signal an unrelated PID.
+  if ! python3 - "$CONTROLLER" <<'PY'
+import os
+from pathlib import Path
+import sys
+import time
+
+controller = os.fsencode(sys.argv[1])
+deadline = time.monotonic() + 12
+quiet = 0
+while time.monotonic() < deadline:
+    active = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            if entry.stat().st_uid != os.getuid():
+                continue
+            argv = (entry / "cmdline").read_bytes().split(b"\\0")
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        if controller in argv:
+            active.append(entry.name)
+    quiet = 0 if active else quiet + 1
+    if quiet >= 3:
+        sys.exit(0)
+    time.sleep(0.05)
+print("Brightness test workers did not settle:", active, file=sys.stderr)
+sys.exit(1)
+PY
+  then
+    printf 'Preserving brightness test evidence: %s\n' "$TMP" >&2
+    return 1
   fi
   rm -rf -- "$TMP"
 }
