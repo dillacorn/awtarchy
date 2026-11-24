@@ -17,7 +17,7 @@ import tempfile
 import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
-from update_transaction import ComponentTransaction, regular_bytes
+from update_transaction import ComponentTransaction, managed_mode, regular_bytes
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config_merge import merge_config, stock_path, regular as regular_stock
 
@@ -395,16 +395,16 @@ def safe_directories(home: Path):
 
 def atomic_write(path: Path, data: bytes, backup: bool):
     staged_name = None
+    previous, previous_mode = regular_bytes(path)
+    mode = managed_mode(path, previous_mode)
     try:
         with tempfile.NamedTemporaryFile(prefix=".umbriel-stage-", dir=path.parent,
                                          delete=False) as staged:
             staged_name = staged.name
+            os.fchmod(staged.fileno(), mode)
             staged.write(data)
             staged.flush()
             os.fsync(staged.fileno())
-        os.chmod(staged_name, 0o755 if path.suffix == ".sh" or
-                 path.name == "umbriel" and path.parent.name == "bin" and
-                 path.parent.parent.name == ".local" else 0o644)
         if backup:
             import datetime
             tag = datetime.datetime.now(datetime.timezone.utc).strftime(
@@ -412,7 +412,7 @@ def atomic_write(path: Path, data: bytes, backup: bool):
             previous = path.with_name(path.name + ".backup-" + tag)
             with previous.open("xb") as handle:
                 os.fchmod(handle.fileno(), 0o600)
-                handle.write(path.read_bytes())
+                handle.write(previous)
                 handle.flush()
                 os.fsync(handle.fileno())
         os.replace(staged_name, path)
