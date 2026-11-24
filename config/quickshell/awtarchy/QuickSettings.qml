@@ -898,13 +898,9 @@ Singleton {
         if (!targets || targets.length === 0)
             return;
         queueStateCommand([
-            "copy-flyout", "quick-settings",
+            "copy-flyout-with-layout",
             String(livePanelWidth), String(livePanelHeight),
             String(effectiveTextScale), String(effectiveIconScale),
-            ...targets
-        ]);
-        queueStateCommand([
-            "copy-quick-settings-layout",
             JSON.stringify(layoutOrderDraft), JSON.stringify(layoutHiddenDraft),
             ...targets
         ]);
