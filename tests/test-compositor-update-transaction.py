@@ -38,8 +38,8 @@ target = home / ".config/awtarchy/scripts/test.sh"
 baseline = home / ".local/state/awtarchy" / (component + "-managed-baseline.json")
 with ComponentTransaction(home, component, True) as tx:
     tx.write(target, b"stock B", durable_replace, 0o755)
-    tx.write(target.with_name("new.sh"), b"new", durable_replace)
-    tx.write(baseline, b"baseline B", durable_replace)
+    tx.write(target.with_name("new.sh"), b"new", durable_replace, after_mode=0o600)
+    tx.write(baseline, b"baseline B", durable_replace, after_mode=0o600)
     os._exit(73)
 """
         baseline = self.state / (component + "-managed-baseline.json")
@@ -84,6 +84,17 @@ with ComponentTransaction(home, component, True) as tx:
         self.assertEqual(self.new.read_bytes(), b"new")
         self.assertTrue(self.journal.exists())
 
+    def test_permission_only_edit_prevents_rollback(self):
+        baseline = self.crash("umbriel")
+        self.target.chmod(0o700)
+        with self.assertRaisesRegex(ValueError, "conflicts with a newer edit"):
+            with ComponentTransaction(self.home, "umbriel", True):
+                self.fail("A new permission change must block automatic rollback")
+        self.assertEqual(self.target.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.target.read_bytes(), b"stock B")
+        self.assertEqual(baseline.read_bytes(), b"baseline B")
+        self.assertTrue(self.journal.exists())
+
     def test_shared_lock_and_foreign_journal(self):
         with ComponentTransaction(self.home, "sway", True):
             with self.assertRaisesRegex(ValueError, "in progress"):
@@ -106,7 +117,7 @@ with ComponentTransaction(home, component, True) as tx:
         with self.assertRaisesRegex(OSError, "simulated error"):
             with ComponentTransaction(self.home, "sway", True) as tx:
                 tx.write(self.target, b"stock B", durable_replace, 0o755)
-                tx.write(self.new, b"new file", failing_writer)
+                tx.write(self.new, b"new file", failing_writer, after_mode=0o600)
         self.assertEqual(self.target.read_bytes(), b"stock A")
         self.assertFalse(self.new.exists())
         self.assertFalse(self.journal.exists())
