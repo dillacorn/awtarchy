@@ -221,6 +221,57 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     tty.write_bytes(b"#!/usr/bin/env bash\necho custom sway launcher\n")
     manifest.write_text(old_baseline)
 
+    # A personal workspace/output file can deliberately contain exactly the
+    # stock stub. Do not acquire ownership just because the bytes match.
+    display_paths = (custom_outputs, custom_workspaces)
+    original_display = {path: path.read_bytes() for path in display_paths}
+    before_display_manifest = manifest.read_bytes()
+    display_baseline = json.loads(before_display_manifest)
+    for path in display_paths:
+        display_baseline.pop(str(path.relative_to(home)), None)
+        path.write_bytes(desired[path])
+    manifest.write_text(json.dumps(display_baseline) + "\n")
+    report = run("review")
+    for path in display_paths:
+        assert "PRESERVE user-owned Sway display/workspace file: " + str(path.relative_to(home)) in report
+    run("apply")
+    display_future = dict(desired)
+    for path in display_paths:
+        assert str(path.relative_to(home)) not in json.loads(manifest.read_text())
+        display_future[path] = desired[path] + b"\n# new stock stub\n"
+    with patch.object(sway_sync, "expected_files", return_value=display_future):
+        run("apply")
+    for path in display_paths:
+        assert path.read_bytes() == desired[path]
+        assert str(path.relative_to(home)) not in json.loads(manifest.read_text())
+        path.write_bytes(original_display[path])
+    manifest.write_bytes(before_display_manifest)
+
+    # Exercise the stale manifest sequence on an actual shared helper, not
+    # just generated Sway-only QML. Simulate another compositor installing
+    # exact stock B, then later a user change, then a return to old stock.
+    shared_key = str(shared_path.relative_to(home))
+    before_shared_manifest = manifest.read_bytes()
+    shared_base = json.loads(before_shared_manifest)
+    shared_base[shared_key] = digest(b"stock A")
+    manifest.write_text(json.dumps(shared_base) + "\n")
+    shared_stamp = shared_path.stat().st_mtime_ns
+    assert "ADOPT: " + shared_key in run("apply")
+    assert shared_path.stat().st_mtime_ns == shared_stamp
+    shared_future = dict(desired)
+    shared_future[shared_path] = desired[shared_path] + b"\n# verified stock C\n"
+    with patch.object(sway_sync, "expected_files", return_value=shared_future):
+        assert "UPDATE: " + shared_key in run("apply")
+        assert shared_path.read_bytes() == shared_future[shared_path]
+        personal_shared = shared_future[shared_path] + b"# personal preference\n"
+        shared_path.write_bytes(personal_shared)
+        assert "PRESERVE modified file: " + shared_key in run("apply")
+        assert shared_path.read_bytes() == personal_shared
+    assert "PRESERVE modified file: " + shared_key in run("apply")
+    assert shared_path.read_bytes() == personal_shared
+    shared_path.write_bytes(desired[shared_path])
+    manifest.write_bytes(before_shared_manifest)
+
     # Manually installed exact source from an earlier broken updater must be
     # adopted into the baseline without rewriting the user's copy.
     updated.pop(key)
