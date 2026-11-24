@@ -953,6 +953,12 @@ print_version_status() {
     interrupted_component=1
     component_needs_review=1
   fi
+  local sway_activation_pending=0
+  if [[ -e "$component_state_root/sway-activation-pending.json" ||
+        -L "$component_state_root/sway-activation-pending.json" ]]; then
+    sway_activation_pending=1
+    component_needs_review=1
+  fi
   if (( component_needs_review )); then
     config_status+="; optional compositor status requires review"
   fi
@@ -968,6 +974,9 @@ print_version_status() {
   [[ -z "$umbriel_component_status" ]] || printf 'Umbriel component:  %s\n' "$umbriel_component_status"
   if (( interrupted_component )); then
     printf 'Recovery status:    Interrupted compositor transaction; update/recovery required\n'
+  fi
+  if (( sway_activation_pending )); then
+    printf 'Sway activation:    Staged changes still require activation; retry update\n'
   fi
   local umbriel_config="${HOME}/.config/umbriel/awtarchy/config/config.toml"
   local umbriel_state="${HOME}/.local/state/awtarchy"
