@@ -88,6 +88,7 @@ Singleton {
     property int displaySettingsGeneration: 0
     property var pendingDisplaySave: null
     property var pendingDisplayCopy: null
+    property var pendingCaptureSave: null
     property string settingsMessage: ""
     property bool privacyRemapPending: false
     property bool resetResizePending: false
@@ -343,13 +344,27 @@ Singleton {
     }
 
     function toggleCaptureAllowed() {
+        if (pendingCaptureSave !== null)
+            return;
         const next = !captureAllowed;
+        pendingCaptureSave = next;
+        settingsMessage = "Saving capture preference...";
+        queueStateCommand(["set-capture", "launcher", next ? "true" : "false"]);
+    }
+
+    function finishCaptureSave(success) {
+        const next = pendingCaptureSave;
+        pendingCaptureSave = null;
+        if (next === null)
+            return;
+        if (!success) {
+            settingsMessage = "Capture preference write failed; previous setting retained";
+            return;
+        }
         captureAllowedOverride = next ? 1 : 0;
         savedView = Object.assign({}, savedView, { captureAllowed: next });
         privacyRemapPending = true;
-        queueStateCommand(["set-capture", "launcher", next ? "true" : "false"]);
-        settingsMessage = next
-            ? "Launcher is visible in captures" : "Launcher capture protection enabled";
+        settingsMessage = "Capture preference saved";
     }
 
     function queueStateCommand(commandArgs) {
@@ -837,6 +852,8 @@ Singleton {
                 root.finishDisplaySave(success);
             else if (finished === "copy-view")
                 root.finishDisplayCopy(success);
+            else if (finished === "set-capture")
+                root.finishCaptureSave(success);
             else if (!success)
                 root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
