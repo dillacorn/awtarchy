@@ -81,6 +81,71 @@ class ComponentTests(unittest.TestCase):
         self.assertIn(label, self.status("umbriel", label))
         self.assertIn("differs", self.status("sway", label, success=False))
 
+    def test_same_label_different_revision_requires_review(self):
+        self.record("sway", "current", "v4.4.6", self.a)
+        self.assertIn(self.a, self.call("component_version_status", "sway",
+                                      "v4.4.6", str(self.state), self.a))
+        self.assertIn("review required", self.call("component_version_status",
+                      "sway", "v4.4.6", str(self.state), self.b, success=False))
+        record = self.state / "sway-component-update"
+        record.write_text(record.read_text().replace("attempted_revision=" + self.a,
+                                                     "attempted_revision=" + self.b))
+        self.assertIn("review required", self.status("sway", "v4.4.6", success=False))
+
+    def test_primary_lock_is_session_independent_and_exclusive(self):
+        import fcntl
+        script = "\n".join((
+            "set -euo pipefail",
+            'need_cmd() { command -v "$1" >/dev/null; }',
+            'die() { printf "%s\\n" "$*" >&2; return 1; }',
+            function(RUNTIME, "acquire_lock"),
+            'STATE_DIR="$1"; acquire_lock',
+            'printf "acquired\\n"',
+        ))
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(self.state / "another-session"))
+        lock = self.state / "awtarchy-update.lock"
+        with lock.open("a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = subprocess.run(["bash", "-c", script, "fixture", str(self.state)],
+                                    env=env, capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("already running", result.stderr)
+            self.assertNotIn("acquired", result.stdout)
+        result = subprocess.run(["bash", "-c", script, "fixture", str(self.state)],
+                                env=env, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("acquired", result.stdout)
+        self.assertFalse((self.state / "another-session").exists())
+
+    def test_atomic_primary_version_stamp(self):
+        home = self.state / "home"
+        directory = home / ".local/state/awtarchy"
+        directory.mkdir(parents=True)
+        dest = directory / "config-version"
+        dest.write_text("tag=v4.4.5\nrevision=" + self.a + "\n")
+        before = dest.read_bytes()
+        script = "\n".join((
+            "set -euo pipefail", 'ts() { printf fixture; }',
+            function(RUNTIME, "write_version_stamp"),
+            'HOME_DIR="$1"; TARGET_USER="$(id -un)"; shift',
+            'write_version_stamp "$@"',
+        ))
+        fakebin = self.state / "fakebin"
+        fakebin.mkdir()
+        mv = fakebin / "mv"
+        mv.write_text("#!/bin/sh\nprintf 'injected version rename failure\\n' >&2\nexit 71\n")
+        mv.chmod(0o755)
+        args = ["bash", "-c", script, "fixture", str(home), "v4.4.6", self.b]
+        result = subprocess.run(args, env=dict(os.environ, PATH=str(fakebin) + os.pathsep + os.environ["PATH"]),
+                                capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("injected version rename failure", result.stderr)
+        self.assertEqual(dest.read_bytes(), before)
+        self.assertFalse(list(directory.glob("config-version.tmp.*")))
+        result = subprocess.run(args, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("revision=" + self.b, dest.read_text())
+
     def test_bad_targets_and_symlinks_are_not_overwritten(self):
         self.record("sway", "current", "v4.4.5", self.a)
         original = (self.state / "sway-component-update").read_bytes()
