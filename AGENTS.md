@@ -112,6 +112,18 @@ PRs; no future release inherits this exception. Full candidate and main
 CI must pass before delivery; physical runtime retesting of the restored
 shortcuts is not yet recorded.
 
+### Approved v4.4.5 one-release deferral
+
+The maintainer confirmed the laptop's direct Umbriel customization survived
+the three-way update in PR #422 (gap 12 and personal comment retained,
+upstream documentation present, merged status, native config validation
+passed) and explicitly approved v4.4.5 with upstream-dependent #397 deferred.
+The exact-version gate still rejects every other non-exempt issue and every
+open PR. This does not authorize any future release or close #397.
+Physical confirmation of launcher geometry and Qt theming on the affected
+CachyOS machine is still outstanding. Require successful candidate and exact
+main CI before publication.
+
 ## Supplemental LLM working guidance
 
 The project maintainer also publishes general evidence-first LLM working guidance at:
