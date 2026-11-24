@@ -196,6 +196,10 @@ class ComponentTransaction:
         if owner != self.component.encode():
             raise ValueError("Another compositor has an interrupted transaction; recover it first")
         entries = []
+        for child in self.pending.iterdir():
+            if (child.name != "owner" and not child.name.endswith(".json")
+                    and not child.name.startswith(".awtarchy-transaction-")):
+                raise ValueError("Unrecognized compositor journal entry: " + child.name)
         for entry in sorted(self.pending.glob("*.json")):
             raw, _ = regular_bytes(entry)
             row = json.loads(raw)
@@ -236,11 +240,16 @@ class ComponentTransaction:
     def __exit__(self, kind, value, traceback):
         try:
             if self.started:
-                # Leave durable recovery evidence on failure; the next apply
-                # can safely restore the old files before planning a new update.
+                # Handle ordinary errors immediately. SIGKILL/power loss or
+                # a conflicting newer edit leaves the journal for the next
+                # apply, without concealing the original exception.
                 if kind is None:
                     raise ValueError("Compositor transaction was not committed")
-                print("Incomplete " + self.component + " transaction retained for recovery.")
+                try:
+                    self.recover()
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    print("Incomplete " + self.component +
+                          " transaction retained for recovery: " + str(error))
         finally:
             if self.lock is not None:
                 os.close(self.lock)
