@@ -90,7 +90,6 @@ done
 for required in \
   'hl.bind("mouse:272", hl.dsp.window.drag(), { mouse = true })' \
   'hl.bind("mouse:273", hl.dsp.window.resize(), { mouse = true })' \
-  'hl.bind("mouse:274", hl.dsp.window.float({ action = "toggle" }), {})' \
   'hl.bind("SUPER + ALT + M", hl.dsp.exec_cmd(mouse_off), {})' \
   'hl.bind("SUPER + ALT + N", hl.dsp.exec_cmd(noalt_on), {})' \
   'hl.bind("SUPER + ALT + V", hl.dsp.exec_cmd(vm_on), {})'
@@ -158,10 +157,11 @@ old_exits = '''    hl.bind("Escape", hl.dsp.exec_cmd(mouse_off), {})
     hl.bind("Return", hl.dsp.exec_cmd(mouse_off), {})
 '''
 
-if pointer_header not in fixed or float_bind not in fixed:
-    raise SystemExit("repaired mouse block does not match expected test anchor")
+resize_bind = '    hl.bind("mouse:273", hl.dsp.window.resize(), { mouse = true })\n'
+if pointer_header not in fixed or resize_bind not in fixed or float_bind in fixed:
+    raise SystemExit("current mouse block does not match expected test anchor")
 old = fixed.replace(pointer_header, resize_block, 1)
-old = old.replace(float_bind, float_bind + old_exits, 1)
+old = old.replace(resize_bind, resize_bind + float_bind + old_exits, 1)
 baseline = text[:start] + old + text[end:]
 marker_anchor = '-- github.com/dillacorn/awtarchy/tree/main/config/hypr\n'
 if marker_anchor not in baseline:

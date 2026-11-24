@@ -43,10 +43,15 @@ fi
 bind_count="$(grep -Fc '{ "SUPER + ALT + F", floating_windows_toggle },' "$HYPR_LUA" || true)"
 [[ "$bind_count" == 0 ]] \
     || fail 'SUPER+ALT+F must not toggle persistent floating-spawn mode outside VM'
-contains "$HYPR_LUA" '{ "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },' \
-    'existing SUPER+F focused-window float/tile bind changed or disappeared'
-contains "$HYPR_LUA" '{ "SUPER + ALT + F", hl.dsp.window.float({ action = "toggle" }), {} },' \
-    'VM SUPER+ALT+F active-window floating bind changed or disappeared'
+if grep -Eq 'hl\.dsp\.window\.float\(\{ action = (\\)?"toggle' "$HYPR_LUA"; then
+    fail 'Hyprland still exposes a manual floating toggle'
+fi
+if grep -Eq '^[[:space:]]*bindsym .* floating toggle$' "$ROOT/compositors/sway/config"; then
+    fail 'Sway still exposes a manual floating toggle'
+fi
+if grep -Fq '= "window-toggle-floating"' "$ROOT/compositors/umbriel/config.toml"; then
+    fail 'Umbriel still exposes a manual floating toggle'
+fi
 
 contains "$STATE_QML" 'pragma Singleton' \
     'FloatingWindowsState is not a singleton'
@@ -83,9 +88,11 @@ contains "$BAR" 'label: "Float"' \
 visible_count="$(grep -Fc 'visible: FloatingWindowsState.enabled' "$BAR" || true)"
 [[ "$visible_count" == 2 ]] \
     || fail 'Floating bar indicators must only appear while global floating-spawn mode is enabled'
-disable_count="$(grep -Fc 'onClicked: FloatingWindowsState.setEnabled(false)' "$BAR" || true)"
-[[ "$disable_count" == 2 ]] \
-    || fail 'clicking either Floating indicator must restore normal tiling'
+if grep -Eq 'on(Right)?Clicked: FloatingWindowsState\.(setEnabled|toggle)' "$BAR"; then
+    fail 'bar indicator changes Floating Windows mode outside Quick Settings'
+fi
+open_count="$(grep -Fc 'Click to open Quick Settings' "$BAR" || true)"
+[[ "$open_count" == 2 ]] || fail 'both Floating indicators must direct users to Quick Settings'
 
 TMP="$(mktemp -d)"
 trap 'rm -rf -- "$TMP"' EXIT
