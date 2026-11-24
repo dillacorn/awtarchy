@@ -10542,15 +10542,23 @@ rollback_quickshell_update() {
 # revision independently of the primary config version.
 record_component_update() {
   local component="$1" phase="$2" label="$3" revision="$4"
-  local dest tmp previous_label="" previous_revision=""
+  local dest tmp previous_label="" previous_revision="" owner_uid="$EUID"
+  # Root-run updates must keep component records readable by the actual
+  # desktop user, and accept that user's existing records on later updates.
+  if (( EUID == 0 )) && [[ -n ${TARGET_USER:-} ]]; then
+    owner_uid="$(id -u -- "$TARGET_USER")" || return 1
+    [[ "$owner_uid" =~ ^[0-9]+$ ]] || return 1
+  fi
   case "$component" in sway|umbriel) ;; *) return 1 ;; esac
   case "$phase" in pending|current|review-required) ;; *) return 1 ;; esac
   [[ -n "$label" && "$label" != *$'\n'* && "$label" != *$'\r'* &&
      "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
   dest="${STATE_DIR}/${component}-component-update"
   [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && ! -L "$dest" ]] || return 1
+  [[ "$(stat -c %u -- "$STATE_DIR")" == "$owner_uid" ]] || return 1
   if [[ -e "$dest" ]]; then
-    [[ -f "$dest" && -O "$dest" ]] || return 1
+    [[ -f "$dest" && "$(stat -c %u -- "$dest")" == "$owner_uid" &&
+       "$(stat -c %h -- "$dest")" == 1 ]] || return 1
     previous_label="$(state_value applied "$dest" || true)"
     previous_revision="$(state_value applied_revision "$dest" || true)"
     if [[ ! "$previous_revision" =~ ^[0-9a-f]{40}$ ]]; then
@@ -10567,6 +10575,12 @@ record_component_update() {
       "$phase" "$label" "$revision" "$previous_label" "$previous_revision" >"$tmp"; then
     rm -f -- "$tmp"
     return 1
+  fi
+  if (( EUID == 0 )) && [[ "$owner_uid" != "$EUID" ]]; then
+    if ! chown -- "+$owner_uid" "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
   fi
   if ! mv -Tf -- "$tmp" "$dest"; then
     rm -f -- "$tmp"
