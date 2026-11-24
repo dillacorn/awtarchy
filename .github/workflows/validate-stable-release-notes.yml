@@ -13,6 +13,7 @@ on:
       - tests/test-release-readiness.py
       - RELEASE_NOTES/v4.4.1.md
       - RELEASE_NOTES/v4.4.2.md
+      - RELEASE_NOTES/v4.4.3.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -29,6 +30,7 @@ on:
       - tests/test-release-readiness.py
       - RELEASE_NOTES/v4.4.1.md
       - RELEASE_NOTES/v4.4.2.md
+      - RELEASE_NOTES/v4.4.3.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -61,6 +63,13 @@ jobs:
             --title "Awtarchy v4.4.2: Yazi Personal Lua Starter" \
             --notes RELEASE_NOTES/v4.4.2.md \
             --previous RELEASE_NOTES/v4.4.1.md
+      - name: Check exact v4.4.3 candidate title, notes and previous release
+        run: |
+          python3 .github/scripts/validate-stable-release-notes.py \
+            --version v4.4.3 \
+            --title "Awtarchy v4.4.3: Flyout and Floating Mode Reliability" \
+            --notes RELEASE_NOTES/v4.4.3.md \
+            --previous RELEASE_NOTES/v4.4.2.md
       - name: Canonical installation and update docs
         run: bash tests/test-install-update-docs.sh
       - name: Release readiness and publication safety contracts

@@ -92,6 +92,15 @@ v4.9.0 release is separate and does not authorize this publication.
 Do not claim an HDR fix, live screenshot recording verification, or
 a requester-aware portal fix.
 
+### Approved v4.4.3 one-release deferral
+
+The maintainer confirmed laptop runtime testing of PR #420 and explicitly
+approved merging and publishing v4.4.3 with only upstream-dependent #397
+remaining open beyond historical exemptions #229/#295. The exact-version
+gate must reject every other open issue and every open PR. No later release
+inherits this exception. The affected CachyOS machine has not yet confirmed
+the flyout fix. Do not claim requester-aware portal placement is fixed.
+
 ## Supplemental LLM working guidance
 
 The project maintainer also publishes general evidence-first LLM working guidance at:
