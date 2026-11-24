@@ -101,6 +101,17 @@ gate must reject every other open issue and every open PR. No later release
 inherits this exception. The affected CachyOS machine has not yet confirmed
 the flyout fix. Do not claim requester-aware portal placement is fixed.
 
+### Approved v4.4.4 one-release deferral
+
+The maintainer explicitly approved v4.4.4 restoring native per-window
+floating controls in all three compositors, with #397 remaining open
+beyond historical exemptions #229/#295. Global Floating Windows mode
+remains owned by Quick Settings. Preserve the v4.4.3 Umbriel flyout
+fixes. The v4.4.4-only gate rejects every other open issue and all open
+PRs; no future release inherits this exception. Full candidate and main
+CI must pass before delivery; physical runtime retesting of the restored
+shortcuts is not yet recorded.
+
 ## Supplemental LLM working guidance
 
 The project maintainer also publishes general evidence-first LLM working guidance at:
