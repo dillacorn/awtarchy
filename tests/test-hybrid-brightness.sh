@@ -485,6 +485,71 @@ done
 [[ $ddc_current == 100 && $ddc_maximum == 200 ]] \
   || fail "five-point DDC brightness step did not scale against the monitor native range"
 
+# Real worker lifecycle: ignore an obsolete PID even if it points to a
+# live unrelated process, and serialize a burst of simultaneous requests.
+worker_dir="$runtime_dir/hypr-ddc-brightness-$(id -u)"
+worker_lock="$worker_dir/worker_DP-1.lock"
+for _ in {1..120}; do
+  if flock -n "$worker_lock" true; then break; fi
+  sleep 0.05
+done
+flock -n "$worker_lock" true || fail "external worker did not settle"
+printf '%s\n' "$$" >"$worker_dir/worker_DP-1.pid"
+mkdir -p "$worker_dir/lock_DP-1.d" # legacy orphan mkdir lock
+clients=()
+for _ in {1..8}; do
+  run_controller_mode 0 500 2000 --monitor DP-1 up 1 &
+  clients+=("$!")
+done
+for client in "${clients[@]}"; do wait "$client" || fail "concurrent brightness client failed"; done
+for _ in {1..140}; do
+  IFS=' ' read -r ddc_current ddc_maximum <"$ddc_state"
+  [[ $ddc_current == 116 && $ddc_maximum == 200 ]] && break
+  sleep 0.05
+done
+[[ $ddc_current == 116 && $ddc_maximum == 200 ]] ||
+  fail "concurrent brightness requests were lost or applied twice"
+for _ in {1..120}; do
+  if flock -n "$worker_lock" true; then break; fi
+  sleep 0.05
+done
+flock -n "$worker_lock" true || fail "burst worker did not settle"
+
+# Interrupt a test-owned worker before debounce drains its pending batch.
+# A subsequent request must recover the queue without killing or trusting
+# any unrelated process. No physical monitor or real user state is involved.
+run_controller_mode 0 3000 4000 --monitor DP-1 up 1
+pid=""
+for _ in {1..80}; do
+  if [[ -r "$worker_dir/worker_DP-1.pid" ]]; then
+    read -r pid <"$worker_dir/worker_DP-1.pid" || true
+    if [[ "$pid" =~ ^[0-9]+$ ]] &&
+       [[ -r "/proc/$pid/cmdline" ]] &&
+       tr '\0' '\n' <"/proc/$pid/cmdline" | grep -Fxq -- "$CONTROLLER"; then
+      break
+    fi
+  fi
+  sleep 0.025
+done
+[[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] ||
+  fail "interrupt fixture worker not found"
+tr '\0' '\n' <"/proc/$pid/cmdline" | grep -Fxq -- "$CONTROLLER" ||
+  fail "refusing to signal an unrelated process"
+kill -TERM "$pid"
+for _ in {1..120}; do
+  if flock -n "$worker_lock" true; then break; fi
+  sleep 0.05
+done
+flock -n "$worker_lock" true || fail "interrupted worker retained its lock"
+run_controller_mode 0 0 500 --monitor DP-1 up 1
+for _ in {1..120}; do
+  IFS=' ' read -r ddc_current ddc_maximum <"$ddc_state"
+  [[ $ddc_current == 120 && $ddc_maximum == 200 ]] && break
+  sleep 0.05
+done
+[[ $ddc_current == 120 && $ddc_maximum == 200 ]] ||
+  fail "interrupted debounce batch did not recover on next request"
+
 grep -Fq 'AWTARCHY_DDC_SCROLL_DEBOUNCE_MS:-0' "$BAR_MODULE_SOURCE" \
   || fail "bar brightness does not request immediate hardware writes while scrolling"
 # These assertions intentionally search for literal shell syntax in managed
