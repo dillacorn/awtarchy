@@ -52,6 +52,8 @@ Singleton {
     property int displaySettingsGeneration: 0
     property var pendingDisplaySave: null
     property var pendingDisplayCopy: null
+    property var pendingCaptureSave: null
+    property var pendingUpdateNotificationSave: null
     property bool privacyRemapPending: false
     property bool openPreparing: false
     property bool panelPresented: false
@@ -704,22 +706,49 @@ Singleton {
     }
 
     function toggleCaptureAllowed() {
+        if (pendingCaptureSave !== null)
+            return;
         const next = !captureAllowed;
+        pendingCaptureSave = next;
+        settingsMessage = "Saving capture preference...";
+        queueStateCommand(["set-capture", "notifications", next ? "true" : "false"]);
+    }
+
+    function finishCaptureSave(success) {
+        const next = pendingCaptureSave;
+        pendingCaptureSave = null;
+        if (next === null)
+            return;
+        if (!success) {
+            settingsMessage = "Capture preference write failed; previous setting retained";
+            return;
+        }
         captureAllowedOverride = next ? 1 : 0;
         savedView = Object.assign({}, savedView, { captureAllowed: next });
         privacyRemapPending = true;
-        queueStateCommand(["set-capture", "notifications", next ? "true" : "false"]);
-        settingsMessage = next
-            ? "Notifications are visible in captures" : "Notification capture protection enabled";
+        settingsMessage = "Capture preference saved";
     }
 
     function toggleUpdateNotifications() {
+        if (pendingUpdateNotificationSave !== null)
+            return;
         const next = !updateNotificationsEnabled;
-        updateNotificationsOverride = next ? 1 : 0;
+        pendingUpdateNotificationSave = next;
+        settingsMessage = "Saving update notification preference...";
         queueStateCommand(["set-update-notifications", next ? "true" : "false"]);
-        settingsMessage = next
-            ? "Awtarchy update notifications enabled"
-            : "Normal Awtarchy update notifications suppressed";
+    }
+
+    function finishUpdateNotificationSave(success) {
+        const next = pendingUpdateNotificationSave;
+        pendingUpdateNotificationSave = null;
+        if (next === null)
+            return;
+        if (success)
+            updateNotificationsOverride = next ? 1 : 0;
+        settingsMessage = success
+            ? (next ? "Awtarchy update notifications enabled"
+                : "Normal Awtarchy update notifications suppressed")
+            : "Update notification preference write failed";
     }
 
     function toggleSettings() {
@@ -959,6 +988,10 @@ Singleton {
                 root.finishDisplaySave(success);
             else if (finished === "copy-flyout-with-popup-position")
                 root.finishDisplayCopy(success);
+            else if (finished === "set-capture")
+                root.finishCaptureSave(success);
+            else if (finished === "set-update-notifications")
+                root.finishUpdateNotificationSave(success);
             else if (!success)
                 root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
