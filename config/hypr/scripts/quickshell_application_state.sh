@@ -1717,7 +1717,28 @@ set_notification_popup_position() {
 
 copy_flyout() {
     local flyout="$1" width="$2" height="$3" text_scale="$4" icon_scale="$5"
-    shift 5
+    local extra="$6" popup_position="" order_json='[]' hidden_json='[]'
+    shift 6
+    case "$extra" in
+        geometry) ;;
+        popup-position)
+            [[ "$flyout" == notifications && $# -ge 2 ]] || exit 2
+            popup_position="$1"
+            shift
+            case "$popup_position" in
+                automatic|top-left|top-center|top-right|bottom-left|bottom-center|bottom-right) ;;
+                *) printf 'invalid notification popup position: %s\n' "$popup_position" >&2; exit 2 ;;
+            esac
+            ;;
+        layout)
+            [[ "$flyout" == quick-settings && $# -ge 3 ]] || exit 2
+            order_json="$1"
+            hidden_json="$2"
+            shift 2
+            validate_quick_settings_layout "$order_json" "$hidden_json"
+            ;;
+        *) exit 2 ;;
+    esac
     local -a targets=("$@")
     local view_key targets_json
     (( ${#targets[@]} > 0 )) || { printf 'at least one target monitor is required\n' >&2; exit 2; }
@@ -1736,7 +1757,12 @@ copy_flyout() {
         --argjson height "$height" \
         --argjson text_scale "$text_scale" \
         --argjson icon_scale "$icon_scale" \
-        --argjson save_version "$SAVE_VERSION" '
+        --argjson save_version "$SAVE_VERSION" \
+        --arg extra "$extra" \
+        --arg popup_position "$popup_position" \
+        --argjson order "$order_json" \
+        --argjson hidden "$hidden_json" \
+        --argjson layout_version "$QUICK_SETTINGS_LAYOUT_SAVE_VERSION" '
         .[$view_key] = (if (.[$view_key] | type) == "object" then .[$view_key] else {} end)
         | .[$view_key] = reduce $targets[] as $monitor
             (.[$view_key]; .[$monitor] = {
@@ -1747,6 +1773,21 @@ copy_flyout() {
                 saved:true,
                 save_version:$save_version
             })
+        | if $extra == "popup-position" then
+            .notification_popup_positions = (if (.notification_popup_positions | type) == "object"
+                then .notification_popup_positions else {} end)
+            | .notification_popup_positions = reduce $targets[] as $monitor
+                (.notification_popup_positions;
+                    if $popup_position == "automatic" then del(.[$monitor])
+                    else .[$monitor] = $popup_position end)
+          elif $extra == "layout" then
+            .quick_settings_layouts = (if (.quick_settings_layouts | type) == "object"
+                then .quick_settings_layouts else {} end)
+            | .quick_settings_layouts = reduce $targets[] as $monitor
+                (.quick_settings_layouts; .[$monitor] = {
+                    order:$order, hidden:$hidden, save_version:$layout_version
+                })
+          else . end
     ' "$STATE_FILE" >"$TMP_FILE"
     commit_tmp
 }
@@ -2187,7 +2228,15 @@ case "$cmd" in
         ;;
     copy-flyout)
         [[ -n ${2:-} && -n ${3:-} && -n ${4:-} && -n ${5:-} && -n ${6:-} && -n ${7:-} ]] || exit 2
-        copy_flyout "$2" "$3" "$4" "$5" "$6" "${@:7}"
+        copy_flyout "$2" "$3" "$4" "$5" "$6" geometry "${@:7}"
+        ;;
+    copy-flyout-with-popup-position)
+        [[ $# -ge 7 ]] || exit 2
+        copy_flyout notifications "$2" "$3" "$4" "$5" popup-position "${@:6}"
+        ;;
+    copy-flyout-with-layout)
+        [[ $# -ge 8 ]] || exit 2
+        copy_flyout quick-settings "$2" "$3" "$4" "$5" layout "${@:6}"
         ;;
     reset-flyout)
         [[ -n ${2:-} && -n ${3:-} ]] || exit 2
