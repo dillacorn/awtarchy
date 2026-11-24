@@ -12,6 +12,10 @@ on:
       - 'local/bin/awtarchy'
       - 'local/share/awtarchy/awtarchy-runtime.sh'
       - 'tests/test-multicompositor-update-state.py'
+      - 'compositors/update_transaction.py'
+      - 'compositors/sway/sync.py'
+      - 'compositors/umbriel/sync.py'
+      - 'tests/test-compositor-update-transaction.py'
       - 'tests/test-quickshell-preference-invariants.py'
       - '.github/workflows/validate-quickshell-preference-invariants.yml'
   push:
@@ -26,6 +30,10 @@ on:
       - 'local/bin/awtarchy'
       - 'local/share/awtarchy/awtarchy-runtime.sh'
       - 'tests/test-multicompositor-update-state.py'
+      - 'compositors/update_transaction.py'
+      - 'compositors/sway/sync.py'
+      - 'compositors/umbriel/sync.py'
+      - 'tests/test-compositor-update-transaction.py'
       - 'tests/test-quickshell-preference-invariants.py'
       - '.github/workflows/validate-quickshell-preference-invariants.yml'
   workflow_dispatch:
@@ -49,3 +57,4 @@ jobs:
         run: |
           python3 tests/test-quickshell-preference-invariants.py
           python3 tests/test-multicompositor-update-state.py
+          python3 tests/test-compositor-update-transaction.py
