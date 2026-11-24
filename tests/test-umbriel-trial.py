@@ -756,6 +756,18 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'Qt.callLater(() => ' in qml and '.settleCapturedGeometry());' in qml, surface
         assert 'if (!captureMappedOnce) captureRevealDelay.restart();' in qml, surface
         assert 'if (!captureMappedOnce) capturePositionReady = false;' in qml, surface
+        # Repositioning failure after native first-map placement must keep the
+        # existing window and its capture title/visibility intact. Pending
+        # surfaces retain the existing fail-closed path.
+        placement_failure = re.search(
+            r'console\.warn\("Umbriel could not position ' + re.escape(role)
+            + r' flyout"\);\n'
+            + r'(?:\s*//[^\n]*\n)*'
+            + r'\s*if \(!captureMappedOnce \|\| !capturePositionReady\)\n'
+            + r'\s*\w+\.visible = false;',
+            qml,
+        )
+        assert placement_failure, surface
         assert 'capturePositionReady = false;\n            capturePlacementDelay.restart()' not in qml, surface
         source_flyout = (ROOT / "config/quickshell/awtarchy" / surface).read_text()
         def qml_function(name):
