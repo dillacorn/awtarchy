@@ -348,7 +348,16 @@ fi
 
 bash "$STATE_BACKEND" save-lockscreen-editor "${backend_args[@]}"
 
+# The legacy editor extension must use the same lock as every other
+# state writer. Acquire after the backend returns (it owns its own lock).
 mkdir -p -- "$(dirname -- "$STATE_FILE")"
+exec 9>"${STATE_FILE}.lock"
+flock -x 9
+if [[ -L "$STATE_FILE" || ! -f "$STATE_FILE" ]] ||
+   ! jq -es 'length == 1 and (.[0] | type == "object")' "$STATE_FILE" >/dev/null 2>&1; then
+    printf 'Invalid Quickshell state; preserved for recovery: %s\n' "$STATE_FILE" >&2
+    false
+fi
 tmp_file="$(mktemp "${STATE_FILE}.tmp.XXXXXX")"
 
 jq \
