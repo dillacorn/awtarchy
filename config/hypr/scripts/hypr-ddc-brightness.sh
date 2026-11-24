@@ -64,17 +64,22 @@ read_uint_file() {
   printf '%s\n' "$v"
 }
 
+# Queue and worker ownership are separate kernel locks. Never rely on a
+# PID file or mkdir lock that can survive a crashed process.
 lock_acquire() {
-  local d="$1" i=0
-  while ! mkdir "$d" 2>/dev/null; do
-    i=$((i+1))
-    [[ "$i" -gt 80 ]] && return 1
-    sleep 0.02
-  done
-  return 0
+  local file="$1"
+  [[ ! -L "$file" ]] || return 1
+  exec 9>"$file" || return 1
+  if ! flock -w 2 9; then
+    exec 9>&-
+    return 1
+  fi
 }
 
-lock_release() { rmdir "$1" 2>/dev/null || true; }
+lock_release() {
+  flock -u 9
+  exec 9>&-
+}
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || { echo "hypr-ddc-brightness: missing command: $1" >&2; exit 1; }
@@ -138,7 +143,7 @@ case "$cmd" in
   --worker)
     MODE="worker"
     WORKER_CONN="${2:-}"
-    [[ -n "${WORKER_CONN:-}" ]] || exit 1
+    [[ "$WORKER_CONN" =~ ^[A-Za-z0-9._:-]+$ ]] || exit 2
     ;;
   up|down)
     dir="$cmd"
@@ -182,13 +187,18 @@ else
 fi
 need_cmd jq
 need_cmd timeout
+need_cmd flock
 
 uid="$(id -u)"
 rundir="${XDG_RUNTIME_DIR:-/tmp}/hypr-ddc-brightness-${uid}"
 cachedir="${XDG_CACHE_HOME:-$HOME/.cache}/hypr-ddc-brightness"
 config_map="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/ddcutil-bus-map.conf"
 backlight_sysfs_dir="${HYPR_BACKLIGHT_SYSFS_DIR:-/sys/class/backlight}"
-mkdir -p "$rundir" "$cachedir"
+mkdir -p -m 0700 "$rundir" "$cachedir"
+[[ -d "$rundir" && ! -L "$rundir" && -O "$rundir" ]] || {
+  echo "hypr-ddc-brightness: unsafe runtime directory" >&2
+  exit 1
+}
 
 state_path_for_conn() { printf '%s/state_%s.tsv\n' "$cachedir" "$1"; }
 
@@ -593,6 +603,7 @@ if [[ "$MODE" == "client" ]]; then
     IFS=$'\t' read -r conn _make _model _serial _desc <<<"$focused_line"
   fi
 
+  [[ "$conn" =~ ^[A-Za-z0-9._:-]+$ ]] || exit 2
   sign=1
   [[ "$dir" == "down" ]] && sign=-1
   delta=$((sign * step))
@@ -603,10 +614,10 @@ if [[ "$MODE" == "client" ]]; then
   max_wait_file="$rundir/max_wait_${conn}.txt"
   last_file="$rundir/last_${conn}.txt"
   first_file="$rundir/first_${conn}.txt"
-  pid_file="$rundir/worker_${conn}.pid"
-  lock_dir="$rundir/lock_${conn}.d"
+  worker_lock="$rundir/worker_${conn}.lock"
+  queue_lock="$rundir/queue_${conn}.lock"
 
-  lock_acquire "$lock_dir" || { echo "hypr-ddc-brightness: lock timeout" >&2; exit 1; }
+  lock_acquire "$queue_lock" || { echo "hypr-ddc-brightness: lock timeout" >&2; exit 1; }
 
   old_pending="$(read_int_file "$pending_file" 0)"
   new_pending=$((old_pending + delta))
@@ -644,14 +655,19 @@ if [[ "$MODE" == "client" ]]; then
     printf '%s\n' "$(now_ms)" >"$first_file"
   fi
 
-  lock_release "$lock_dir"
-
-  if [[ -f "$pid_file" ]]; then
-    wp="$(read_uint_file "$pid_file" 0)"
-    if [[ "$wp" -gt 1 ]] && kill -0 "$wp" 2>/dev/null; then
-      exit 0
-    fi
+  # Check worker ownership while still holding the queue lock. An idle
+  # worker releases ownership under this same lock before exiting, so it
+  # cannot leave a newly enqueued request stranded behind a stale PID.
+  [[ ! -L "$worker_lock" ]] || exit 1
+  exec 8>"$worker_lock"
+  if ! flock -n 8; then
+    exec 8>&-
+    lock_release
+    exit 0
   fi
+  flock -u 8
+  exec 8>&-
+  lock_release
 
   script_self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
   # The worker may combine requests from different input surfaces. Keep error
@@ -669,8 +685,14 @@ max_wait_file="$rundir/max_wait_${conn}.txt"
 last_file="$rundir/last_${conn}.txt"
 first_file="$rundir/first_${conn}.txt"
 pid_file="$rundir/worker_${conn}.pid"
-lock_dir="$rundir/lock_${conn}.d"
+worker_lock="$rundir/worker_${conn}.lock"
+queue_lock="$rundir/queue_${conn}.lock"
 
+# Simultaneous clients may start contenders, but only one process can own
+# the hardware worker for this connector. PID remains diagnostic only.
+[[ ! -L "$worker_lock" && ! -L "$pid_file" ]] || exit 1
+exec 8>"$worker_lock"
+flock -n 8 || exit 0
 printf '%s\n' "$$" >"$pid_file"
 
 idle_loops=0
@@ -693,20 +715,29 @@ while :; do
     sleep 0.02
   done
 
-  lock_acquire "$lock_dir" || exit 0
+  lock_acquire "$queue_lock" || exit 1
   pending="$(read_int_file "$pending_file" 0)"
   batch_notify="$(read_uint_file "$notify_file" 0)"
   printf '0\n' >"$pending_file"
   printf '0\n' >"$notify_file"
   printf '0\n' >"$first_file"
-  lock_release "$lock_dir"
 
   if [[ "$pending" == "0" ]]; then
     idle_loops=$((idle_loops + 1))
-    (( idle_loops >= 6 )) && exit 0
+    if (( idle_loops >= 6 )); then
+      rm -f -- "$pid_file"
+      # Publish worker availability BEFORE releasing the queue. Clients
+      # can then safely start a new owner after adding their request.
+      flock -u 8
+      exec 8>&-
+      lock_release
+      exit 0
+    fi
+    lock_release
     sleep 0.05
     continue
   fi
+  lock_release
   idle_loops=0
 
   if [[ -z "${backend:-}" || -z "${controller_id:-}" ]]; then
