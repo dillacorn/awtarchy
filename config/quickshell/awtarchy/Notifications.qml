@@ -657,16 +657,11 @@ Singleton {
         if (!targets || targets.length === 0)
             return;
         queueStateCommand([
-            "copy-flyout", "notifications",
+            "copy-flyout-with-popup-position",
             String(livePanelWidth), String(livePanelHeight),
             String(effectiveTextScale), String(effectiveIconScale),
-            ...targets
+            effectivePopupPosition, ...targets
         ]);
-        for (const target of targets) {
-            queueStateCommand([
-                "set-notification-popup-position", String(target), effectivePopupPosition
-            ]);
-        }
         settingsMessage = "Copied Notification settings to " + targets.length
             + (targets.length === 1 ? " display" : " displays");
     }
