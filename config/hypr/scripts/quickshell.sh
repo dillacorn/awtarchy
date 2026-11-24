@@ -67,7 +67,7 @@ ensure_state() {
     local monitors tmp
 
     if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
-        tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")"
+        tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
         if [[ -s "$LEGACY_STATE_FILE" ]] && jq -e 'type == "object" and (.monitors | type == "object")' "$LEGACY_STATE_FILE" >/dev/null 2>&1; then
             jq '{enabled:(if .enabled == null then true else .enabled end), monitors:(.monitors // {})}' "$LEGACY_STATE_FILE" >"$tmp" || { rm -f -- "$tmp"; return 1; }
         else
@@ -81,7 +81,7 @@ ensure_state() {
     fi
 
     monitors="$(hyprctl monitors -j 2>/dev/null | jq -c '[.[].name]' 2>/dev/null || printf '[]')"
-    tmp="${STATE_FILE}.tmp.$$"
+    tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
     jq --argjson monitors "$monitors" '
         .enabled = (if .enabled == null then true else .enabled end)
         | .monitors = (.monitors // {})
@@ -104,8 +104,8 @@ ensure_state() {
                     last_horizontal:"top",
                     last_vertical:"right"
                 } * (.[$m] // {})))
-    ' "$STATE_FILE" >"$tmp"
-    mv -f "$tmp" "$STATE_FILE"
+    ' "$STATE_FILE" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+    mv -f -- "$tmp" "$STATE_FILE" || { rm -f -- "$tmp"; return 1; }
 }
 
 ipc() {
