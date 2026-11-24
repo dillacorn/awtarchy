@@ -13,7 +13,7 @@ import tempfile
 from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
-from update_transaction import ComponentTransaction, regular_bytes
+from update_transaction import ComponentTransaction, regular_bytes, sync_dir
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -593,6 +593,18 @@ def sync_profile(args, home, repo, transaction):
     original = json.loads(manifest_bytes)
     if not isinstance(original, dict):
         raise ValueError("Invalid Sway baseline")
+    activation_marker = state / "sway-activation-pending.json"
+    activation_bytes, _ = regular_bytes(activation_marker)
+    pending_keys = set()
+    if activation_bytes is not None:
+        pending = json.loads(activation_bytes)
+        known_keys = {str(path.relative_to(home)) for path in desired}
+        if (not isinstance(pending, list)
+                or any(not isinstance(key, str) or key not in known_keys for key in pending)):
+            raise ValueError("Invalid or incompatible pending Sway activation; review required")
+        pending_keys = set(pending)
+        if pending_keys:
+            print("Previously staged Sway files still require activation.")
     # A previous installed Sway may still keep its config under
     # awtarchy-trial/. Validate that migration before touching any files.
     # Missing known state must not silently become a fresh stock profile.
@@ -862,6 +874,16 @@ def sync_profile(args, home, repo, transaction):
             updated[key] = target
             changed_keys.add(key)
     if args.mode == "apply":
+        # Persist activation intent in the same transaction as the files and
+        # baseline. A failed live reload must not be forgotten on a retry
+        # merely because the installed bytes already match the new source.
+        changed_keys.update(pending_keys)
+        activation_body = None
+        if changed_keys:
+            activation_body = (json.dumps(sorted(changed_keys)) + "\n").encode()
+            transaction.write(activation_marker, activation_body, atomic_replace,
+                              expected=sha(activation_bytes) if activation_bytes is not None else None,
+                              check_expected=True)
         transaction.write(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n",
                           atomic_replace, expected=sha(manifest_bytes), check_expected=True)
         transaction.commit()
@@ -870,6 +892,11 @@ def sync_profile(args, home, repo, transaction):
     print("Personal config and user-modified files were never overwritten.")
     if args.mode == "apply":
         activate_in_running_sway(home, desired, changed_keys)
+        if activation_body is not None:
+            if regular_bytes(activation_marker)[0] != activation_body:
+                raise ValueError("Sway activation state changed during activation; review required")
+            activation_marker.unlink()
+            sync_dir(state)
         # Portal refresh is handled by activate_in_running_sway, only when
         # the backend has no xdpw PipeWire stream; never require a logout.
 
