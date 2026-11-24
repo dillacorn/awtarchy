@@ -88,7 +88,7 @@ resolve_monitor() {
     monitor="$(focused_monitor || true)"
   fi
 
-  [[ -n "$monitor" ]] || return 1
+  [[ "$monitor" =~ ^[A-Za-z0-9._:-]+$ ]] || return 1
   printf '%s\n' "$monitor"
 }
 
@@ -131,9 +131,29 @@ read_cached_status() {
   printf '%s %s\n' "$cur" "$max"
 }
 
+adjustment_outstanding() {
+  local monitor="$1" pending="" fd rc=0
+  local runtime="${XDG_RUNTIME_DIR:-/tmp}/hypr-ddc-brightness-$(id -u)"
+  local lock="$runtime/worker_${monitor}.lock"
+  [[ -d "$runtime" && ! -L "$runtime" && -O "$runtime" ]] || return 1
+  # A queued request may precede worker startup; an in-flight write has
+  # already drained the queue but still owns the per-connector worker lock.
+  if [[ -f "$runtime/pending_${monitor}.txt" && ! -L "$runtime/pending_${monitor}.txt" ]]; then
+    IFS= read -r pending <"$runtime/pending_${monitor}.txt" || true
+    if [[ "$pending" =~ ^-?[0-9]+$ && "$pending" != 0 ]]; then
+      return 0
+    fi
+  fi
+  [[ -f "$lock" && ! -L "$lock" && -O "$lock" ]] || return 1
+  exec {fd}<"$lock" || return 1
+  flock -n -E 75 "$fd" || rc=$?
+  exec {fd}>&-
+  [[ "$rc" == 75 ]]
+}
+
 read_preview_status() {
   local monitor="$1"
-  local cur max timestamp _state_cur _state_max state_timestamp current age
+  local cur max timestamp state_cur state_max state_timestamp current age
 
   read -r cur max timestamp < <(read_status_record "$(preview_file "$monitor")") || return 1
 
@@ -141,14 +161,14 @@ read_preview_status() {
   age=$((current - timestamp))
   (( age >= 0 && age <= PREVIEW_MAX_AGE_MS )) || return 1
 
-  if read -r _state_cur _state_max state_timestamp < <(read_status_record "$(state_file "$monitor")"); then
-    # A prior worker may finish a delayed hardware write just after a wheel
-    # preview was published. Its newer cache stamp must not erase a still-active
-    # scroll burst or a second wheel event will repeat the same target.
-    # Outside a brief gesture window, prefer the newer hardware state so other
-    # brightness controls and external adjustments are never masked long-term.
-    if (( timestamp < state_timestamp )); then
-      (( age <= 1000 )) || return 1
+  if read -r state_cur state_max state_timestamp < <(read_status_record "$(state_file "$monitor")"); then
+    if (( state_timestamp >= timestamp )); then
+      # A changed range invalidates a preview. An acknowledged target is
+      # no longer pending, and an unrelated newer hardware value wins once
+      # the queue/worker is idle. Do not use a fixed one-second deadline
+      # while a real adjustment is still outstanding.
+      [[ "$max" == "$state_max" && "$cur" != "$state_cur" ]] || return 1
+      adjustment_outstanding "$monitor" || return 1
     fi
   fi
 
@@ -428,11 +448,7 @@ watch_status() {
 }
 
 update_preview_for_adjustment() {
-  local monitor="$1" direction="$2" cur max _timestamp delta current_percent target_percent target
-
-  if ! read -r cur max < <(read_preview_status "$monitor"); then
-    read -r cur max _timestamp < <(read_status_record "$(state_file "$monitor")") || return 0
-  fi
+  local monitor="$1" direction="$2" cur="$3" max="$4" delta current_percent target_percent target
 
   delta="$STEP"
   [[ "$direction" == "down" ]] && delta=$((-STEP))
@@ -446,25 +462,45 @@ update_preview_for_adjustment() {
   write_preview_status "$monitor" "$target" "$max"
 }
 
-adjust() {
+adjust() (
   local direction="$1"
-  local monitor
+  local monitor cur="" max="" _timestamp lock_file lock_fd
 
   # Bar.qml supplies the exact output that received the wheel event. Honor it
   # first to avoid extra Hyprland queries and prevent pointer movement between
   # the QML event and this detached helper from changing the target display.
-  monitor="$(resolve_monitor)"
+  monitor="$(resolve_monitor)" || return 1
+
+  # Concurrent bar clients must not both advance the same previous preview.
+  # Hold this lock only for read/enqueue/publish; close it in the controller
+  # so the detached hardware worker cannot inherit bar-client ownership.
+  (umask 077; mkdir -p -- "$CACHE_DIR") || return 1
+  lock_file="$CACHE_DIR/preview_${monitor}.lock"
+  [[ ! -L "$lock_file" ]] || return 1
+  if [[ -e "$lock_file" ]]; then
+    [[ -f "$lock_file" && -O "$lock_file" ]] || return 1
+  fi
+  exec {lock_fd}>>"$lock_file" || return 1
+  flock -w 5 "$lock_fd" || return 1
+
+  # Snapshot before dispatch: a fast worker may otherwise publish the
+  # increment before this client reads state, causing a double preview step.
+  if ! read -r cur max < <(read_preview_status "$monitor"); then
+    if ! read -r cur max _timestamp < <(read_status_record "$(state_file "$monitor")"); then
+      cur=""
+      max=""
+    fi
+  fi
 
   HYPR_DDC_NOTIFY=0 \
     HYPR_DDC_DEBOUNCE_MS="$SCROLL_DEBOUNCE_MS" \
     HYPR_DDC_MAX_WAIT_MS="$SCROLL_MAX_WAIT_MS" \
-    "$BRIGHTNESS_SCRIPT" --monitor "$monitor" "$direction" "$STEP"
+    "$BRIGHTNESS_SCRIPT" --monitor "$monitor" "$direction" "$STEP" {lock_fd}>&- || return 1
 
-  # Update the bar from the last optimistic target rather than the worker's
-  # pending file. This keeps consecutive wheel events visually immediate even
-  # while a previous DDC write is still in flight.
-  update_preview_for_adjustment "$monitor" "$direction"
-}
+  if [[ -n "$cur" && -n "$max" ]]; then
+    update_preview_for_adjustment "$monitor" "$direction" "$cur" "$max"
+  fi
+)
 
 toggle_quick_settings() {
   local quickshell_manager profile
