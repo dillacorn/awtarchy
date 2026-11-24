@@ -947,6 +947,12 @@ print_version_status() {
     umbriel_component_status="$(component_version_status umbriel "$config" "$component_state_root")" ||
       component_needs_review=1
   fi
+  local interrupted_component=0
+  if [[ -e "$component_state_root/compositor-transaction" ||
+        -L "$component_state_root/compositor-transaction" ]]; then
+    interrupted_component=1
+    component_needs_review=1
+  fi
   if (( component_needs_review )); then
     config_status+="; optional compositor status requires review"
   fi
@@ -960,6 +966,9 @@ print_version_status() {
   printf 'Config status:      %s\n' "$config_status"
   [[ -z "$sway_status" ]] || printf 'Sway component:     %s\n' "$sway_status"
   [[ -z "$umbriel_component_status" ]] || printf 'Umbriel component:  %s\n' "$umbriel_component_status"
+  if (( interrupted_component )); then
+    printf 'Recovery status:    Interrupted compositor transaction; update/recovery required\n'
+  fi
   local umbriel_config="${HOME}/.config/umbriel/awtarchy/config/config.toml"
   local umbriel_state="${HOME}/.local/state/awtarchy"
   if [[ -f "$umbriel_config" ]]; then
