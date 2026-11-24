@@ -409,8 +409,8 @@ def atomic_write(path: Path, data: bytes, backup: bool):
             import datetime
             tag = datetime.datetime.now(datetime.timezone.utc).strftime(
                 "%Y%m%d-%H%M%S-%f")
-            previous = path.with_name(path.name + ".backup-" + tag)
-            with previous.open("xb") as handle:
+            backup_path = path.with_name(path.name + ".backup-" + tag)
+            with backup_path.open("xb") as handle:
                 os.fchmod(handle.fileno(), 0o600)
                 handle.write(previous)
                 handle.flush()
