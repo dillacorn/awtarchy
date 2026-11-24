@@ -68,6 +68,9 @@ Singleton {
         captureAllowed: false
     })
     property var stateCommandQueue: []
+    property string activeStateCommand: ""
+    property int displaySettingsGeneration: 0
+    property var pendingDisplaySave: null
     property bool privacyRemapPending: false
     property bool openPreparing: false
     property bool panelPresented: false
@@ -772,6 +775,7 @@ Singleton {
     }
 
     function loadSavedView(targetScreen) {
+        displaySettingsGeneration += 1;
         if (!targetScreen)
             return;
         const persisted = BarState.quickSettingsViewFor(targetScreen.name);
@@ -794,18 +798,26 @@ Singleton {
         });
     }
 
-    function acceptDraftAsSaved(width, height) {
-        savedView = ({
-            width: width,
-            height: height,
-            textScale: effectiveTextScale,
-            iconScale: effectiveIconScale,
-            captureAllowed: captureAllowed
-        });
-        savedLayout = ({
-            order: layoutOrderDraft.slice(),
-            hidden: layoutHiddenDraft.slice()
-        });
+    function acceptDraftAsSaved(snapshot) {
+        // A successful write acknowledges exactly the values sent, never
+        // edits made while the asynchronous state writer was running.
+        savedView = Object.assign({}, snapshot.view, { captureAllowed: savedView.captureAllowed });
+        if (configuredPanelWidth === snapshot.view.width && configuredPanelHeight === snapshot.view.height)
+            resetSizeDraftPending = false;
+    }
+
+    function finishDisplaySave(success) {
+        const snapshot = pendingDisplaySave;
+        pendingDisplaySave = null;
+        if (!snapshot || snapshot.generation !== displaySettingsGeneration
+                || snapshot.monitor !== activeMonitorName)
+            return;
+        if (success) {
+            acceptDraftAsSaved(snapshot);
+            settingsMessage = "Saved Quick Settings for " + snapshot.monitor;
+        } else {
+            settingsMessage = "Settings write failed; changes were not saved";
+        }
     }
 
     function discardDraft() {
@@ -828,32 +840,41 @@ Singleton {
     }
 
     function runNextStateCommand() {
-        if (stateWriter.running || stateCommandQueue.length === 0)
+        if (stateWriter.running || activeStateCommand.length > 0 || stateCommandQueue.length === 0)
             return;
         const nextCommand = stateCommandQueue[0];
         stateCommandQueue = stateCommandQueue.slice(1);
-        stateWriter.exec([stateScript, ...nextCommand]);
+        activeStateCommand = nextCommand[0];
+        // Invoke the known shell so a missing backend produces an exit
+        // status rather than a failed-to-start Process with no acknowledgment.
+        stateWriter.exec(["bash", stateScript, ...nextCommand]);
     }
 
     function saveDisplaySettings() {
-        if (activeMonitorName.length === 0)
+        const monitor = activeMonitorName;
+        if (monitor.length === 0 || !settingsDirty || pendingDisplaySave !== null)
             return;
-        // In compact mode the mapped height is the editor height, not the
-        // normal flyout height. After Reset, persist the requested full-size
-        // dimensions rather than stale compositor-reported dimensions.
+        // In compact mode preserve the requested full-size dimensions after Reset.
         const width = resetSizeDraftPending ? configuredPanelWidth : livePanelWidth;
         const height = resetSizeDraftPending ? configuredPanelHeight : livePanelHeight;
+        const view = ({
+            width: width,
+            height: height,
+            textScale: effectiveTextScale,
+            iconScale: effectiveIconScale
+        });
+        pendingDisplaySave = ({
+            monitor: monitor, generation: displaySettingsGeneration, view: view
+        });
+        panelWidthOverride = view.width;
+        panelHeightOverride = view.height;
+        settingsMessage = "Saving Quick Settings for " + monitor;
         queueStateCommand([
-            "save-flyout", "quick-settings", activeMonitorName,
-            String(width), String(height),
-            String(effectiveTextScale), String(effectiveIconScale),
-            captureAllowed ? "true" : "false"
+            "save-flyout", "quick-settings", monitor,
+            String(view.width), String(view.height),
+            String(view.textScale), String(view.iconScale),
+            "keep"
         ]);
-        panelWidthOverride = width;
-        panelHeightOverride = height;
-        acceptDraftAsSaved(width, height);
-        resetSizeDraftPending = false;
-        settingsMessage = "Saved Quick Settings for " + activeMonitorName;
     }
 
     function resetDisplaySettings() {
@@ -1220,9 +1241,17 @@ Singleton {
 
     Process {
         id: stateWriter
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
+            const success = exitCode === 0 && exitStatus === 0;
+            const finished = root.activeStateCommand;
+            root.activeStateCommand = "";
+            if (finished === "save-flyout")
+                root.finishDisplaySave(success);
+            else if (!success)
+                root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
-            privacyRuleUpdater.exec([root.configHome + "/hypr/scripts/quickshell_runtime_rules.sh"]);
+            if (success)
+                privacyRuleUpdater.exec([root.configHome + "/hypr/scripts/quickshell_runtime_rules.sh"]);
             Qt.callLater(() => root.runNextStateCommand());
         }
     }
