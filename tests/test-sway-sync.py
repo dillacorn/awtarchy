@@ -231,6 +231,47 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert missing.stat().st_mtime_ns == stamp
     assert json.loads(manifest.read_text())[key] == digest(desired[missing])
 
+    # Shared files may have already been updated to the verified stock by
+    # another compositor. Reconcile an existing stale hash without a write,
+    # then accept the next stock version instead of freezing the file.
+    stale = json.loads(manifest.read_text())
+    stale[key] = digest(b"previous stock A")
+    manifest.write_text(json.dumps(stale, indent=2) + "\n")
+    stamp = missing.stat().st_mtime_ns
+    assert "WOULD ADOPT: " + key in run("review")
+    assert json.loads(manifest.read_text())[key] == stale[key]
+    assert "ADOPT: " + key in run("apply")
+    assert missing.stat().st_mtime_ns == stamp
+    assert json.loads(manifest.read_text())[key] == digest(desired[missing])
+    future = dict(desired)
+    future[missing] = desired[missing] + b"\n// next verified stock C\n"
+    with patch.object(sway_sync, "expected_files", return_value=future):
+        assert "UPDATE: " + key in run("apply")
+    assert missing.read_bytes() == future[missing]
+    assert json.loads(manifest.read_text())[key] == digest(future[missing])
+    assert "UPDATE: " + key in run("apply")
+    assert missing.read_bytes() == desired[missing]
+
+    # Simulate a personal edit between initial scan and the generic write.
+    real_sha = sway_sync.sha
+    personal = b"// concurrent personal edit\n"
+    def edit_during_planning(body):
+        if body == future[missing]:
+            missing.write_bytes(personal)
+        return real_sha(body)
+    before = manifest.read_bytes()
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "sha", side_effect=edit_during_planning):
+        try:
+            run("apply")
+        except ValueError as error:
+            assert "changed during update" in str(error), error
+        else:
+            raise AssertionError("Concurrent personal edit was not detected")
+    assert missing.read_bytes() == personal
+    assert manifest.read_bytes() == before
+    missing.write_bytes(desired[missing])
+
     # Reproduce the user's manual recovery: an old QML component exists, but
     # the baseline never recorded it. Only recognized stock bytes may upgrade.
     legacy = b"// original hand-installed Sway layer-shell QML\n"
