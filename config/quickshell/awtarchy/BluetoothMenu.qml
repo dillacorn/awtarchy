@@ -37,6 +37,7 @@ Singleton {
     property int displaySettingsGeneration: 0
     property var pendingDisplaySave: null
     property var pendingDisplayCopy: null
+    property var pendingCaptureSave: null
     property bool openPreparing: false
     property bool panelPresented: false
     property string preparedOpenKey: ""
@@ -544,13 +545,27 @@ Singleton {
     }
 
     function toggleCaptureAllowed() {
+        if (pendingCaptureSave !== null)
+            return;
         const next = !captureAllowed;
+        pendingCaptureSave = next;
+        settingsMessage = "Saving capture preference...";
+        queueStateCommand(["set-capture", "bluetooth", next ? "true" : "false"]);
+    }
+
+    function finishCaptureSave(success) {
+        const next = pendingCaptureSave;
+        pendingCaptureSave = null;
+        if (next === null)
+            return;
+        if (!success) {
+            settingsMessage = "Capture preference write failed; previous setting retained";
+            return;
+        }
         captureAllowedOverride = next ? 1 : 0;
         savedView = Object.assign({}, savedView, { captureAllowed: next });
         privacyRemapPending = true;
-        queueStateCommand(["set-capture", "bluetooth", next ? "true" : "false"]);
-        settingsMessage = next
-            ? "Bluetooth is visible in captures" : "Bluetooth capture protection enabled";
+        settingsMessage = "Capture preference saved";
     }
 
     function toggleSettings() {
@@ -688,6 +703,8 @@ Singleton {
                 root.finishDisplaySave(success);
             else if (finished === "copy-flyout")
                 root.finishDisplayCopy(success);
+            else if (finished === "set-capture")
+                root.finishCaptureSave(success);
             else if (!success)
                 root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
