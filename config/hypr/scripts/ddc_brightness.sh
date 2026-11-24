@@ -131,11 +131,22 @@ read_cached_status() {
   printf '%s %s\n' "$cur" "$max"
 }
 
-adjustment_outstanding() {
-  local monitor="$1" pending="" fd rc=0
+adjustment_outstanding() (
+  local monitor="$1" pending="" queue_fd worker_fd rc=0
   local runtime="${XDG_RUNTIME_DIR:-/tmp}/hypr-ddc-brightness-$(id -u)"
-  local lock="$runtime/worker_${monitor}.lock"
+  local lock="$runtime/worker_${monitor}.lock" queue="$runtime/queue_${monitor}.lock"
   [[ -d "$runtime" && ! -L "$runtime" && -O "$runtime" ]] || return 1
+
+  # Probe worker ownership only while holding the queue lock. Otherwise a
+  # client could mistake this short-lived probe for a worker and leave its
+  # request stranded. A busy queue is itself evidence of active work.
+  if [[ -f "$queue" && ! -L "$queue" && -O "$queue" ]]; then
+    exec {queue_fd}<"$queue" || return 1
+    flock -n -E 75 "$queue_fd" || rc=$?
+    [[ "$rc" != 75 ]] || return 0
+    [[ "$rc" == 0 ]] || return 1
+  fi
+
   # A queued request may precede worker startup; an in-flight write has
   # already drained the queue but still owns the per-connector worker lock.
   if [[ -f "$runtime/pending_${monitor}.txt" && ! -L "$runtime/pending_${monitor}.txt" ]]; then
@@ -144,12 +155,12 @@ adjustment_outstanding() {
       return 0
     fi
   fi
-  [[ -f "$lock" && ! -L "$lock" && -O "$lock" ]] || return 1
-  exec {fd}<"$lock" || return 1
-  flock -n -E 75 "$fd" || rc=$?
-  exec {fd}>&-
+  [[ -f "$queue" && -n "${queue_fd:-}" &&
+     -f "$lock" && ! -L "$lock" && -O "$lock" ]] || return 1
+  exec {worker_fd}<"$lock" || return 1
+  flock -n -E 75 "$worker_fd" || rc=$?
   [[ "$rc" == 75 ]]
-}
+)
 
 read_preview_status() {
   local monitor="$1"
