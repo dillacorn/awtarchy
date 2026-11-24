@@ -32,6 +32,7 @@ Singleton {
     property string activeStateCommand: ""
     property int displaySettingsGeneration: 0
     property var pendingDisplaySave: null
+    property var pendingDisplayCopy: null
     property bool openPreparing: false
     property bool panelPresented: false
     property string preparedOpenKey: ""
@@ -341,16 +342,32 @@ Singleton {
     }
 
     function copyDisplaySettings(targets) {
-        if (!targets || targets.length === 0)
+        if (!targets || targets.length === 0 || pendingDisplayCopy !== null || activeMonitorName.length === 0)
             return;
+        pendingDisplayCopy = ({
+            monitor: activeMonitorName, generation: displaySettingsGeneration,
+            count: targets.length
+        });
+        settingsMessage = "Copying Battery settings...";
         queueStateCommand([
             "copy-flyout", "battery",
             String(livePanelWidth), String(livePanelHeight),
             String(effectiveTextScale), String(effectiveIconScale),
             ...targets
         ]);
-        settingsMessage = "Copied Battery settings to " + targets.length
-            + (targets.length === 1 ? " display" : " displays");
+
+    }
+
+    function finishDisplayCopy(success) {
+        const snapshot = pendingDisplayCopy;
+        pendingDisplayCopy = null;
+        if (!snapshot || snapshot.generation !== displaySettingsGeneration
+                || snapshot.monitor !== activeMonitorName)
+            return;
+        settingsMessage = success
+            ? "Copied Battery settings to " + snapshot.count
+                + (snapshot.count === 1 ? " display" : " displays")
+            : "Copy failed; changes were not saved";
     }
 
     function adjustPanelWidth(delta) {
@@ -466,6 +483,8 @@ Singleton {
             root.activeStateCommand = "";
             if (finished === "save-flyout")
                 root.finishDisplaySave(success);
+            else if (finished === "copy-flyout")
+                root.finishDisplayCopy(success);
             else if (!success)
                 root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
