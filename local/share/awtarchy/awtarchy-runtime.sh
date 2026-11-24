@@ -10739,6 +10739,20 @@ main() {
   repo_dir="${TMPD}/${top}"
   [[ -d "$repo_dir" ]] || die "Extracted repo directory is missing"
 
+  # A previous optional update may have changed shared helpers before it
+  # was interrupted. Resolve its journal before planning any primary writes.
+  # A read-only review must never perform this recovery itself.
+  if [[ -e "${STATE_DIR}/compositor-transaction" || -L "${STATE_DIR}/compositor-transaction" ]]; then
+    (( REVIEW_ONLY == 0 )) ||
+      die "Interrupted compositor update requires recovery. Run Update configs before reviewing a new plan."
+    [[ -f "$repo_dir/compositors/update_transaction.py" &&
+       ! -L "$repo_dir/compositors/update_transaction.py" ]] ||
+      die "This target lacks compositor recovery support; select a recovery-capable release."
+    log "Recovering the previous interrupted compositor staging transaction..."
+    run_target env "HOME=${HOME_DIR}" python3 "$repo_dir/compositors/update_transaction.py" recover ||
+      die "Compositor recovery requires manual review; no new managed files were changed."
+  fi
+
   repair_v354_sony_battery_disable_repo "$repo_dir" "$tag"
   repair_v355_clipboard_thumbnail_repo "$repo_dir" "$tag"
 
