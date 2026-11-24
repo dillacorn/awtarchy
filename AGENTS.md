@@ -812,9 +812,17 @@ shellcheck <changed-file>
 
 Respect existing project-specific ShellCheck exclusions from CI rather than "fixing" deliberate patterns blindly.
 
+### User-facing troubleshooting commands (Bash and Fish)
+
+Awtarchy supports Arch Linux and CachyOS; never assume the user's interactive shell is Bash. CachyOS users may run Fish. Prefer commands whose outer syntax works in both shells (for example a direct `python3 -c '...'` command). When Bash syntax is required, provide an explicit, correctly quoted `bash -c '...'` invocation, with substitutions, Bash variable expansions, traps, subshells and any heredoc entirely inside the Bash program. Do not paste Bash-only assignments, subshell groups or heredocs directly into Fish. Do not tell users to change their login shell, replace their interactive shell, or run exit/logout. Preserve the interactive session on error. Check paste-ready diagnostics with both Bash and Fish when available; if a shell could not be checked, disclose that limitation. For Discord handoffs, provide literal fenced code blocks that can be copied intact. Keep read-only diagnostics separate from changes, narrow their output to relevant non-secret fields, and request only evidence that materially affects the next decision.
+
 ### Tests
 
 Run the narrowest directly affected test(s) first, then broader tests when the scope warrants it.
+
+For every behavioral change, establish the failure and expected invariant before editing. Prefer executable regression tests against the real changed scripts/helpers or rendered QML with isolated HOME/XDG state and controlled IPC/package fixtures, rather than tests that only search source text. Include the relevant negative paths and combinations: fresh install vs old/customized state, repeat updates and rollback, missing/malformed state, failed and interrupted writes, concurrency, legacy/current preference schema, monitor changes, multi-output isolation, compositor differences, and Bash/Fish entrypoints. Use deterministic fixtures, bounded process waits and explicit expected outcomes; protect the user's real filesystem, packages, display and session. Verify that unrelated valid preferences remain unchanged and fail closed on privacy/security-sensitive errors. Preserve intentional immediate controls separately from explicit-save drafts.
+
+Use evidence tiers appropriate to the change: syntax/static checks; real backend execution and fault-injection; actual generated compositor configuration validation; headless/nested compositor or disposable VM integration where available; then physical desktop/hardware testing only when necessary. Report what each tier proves and what it cannot prove. Prefer a compact consolidated manual test only for remaining runtime risks after automated validation. Do not claim a simulated run is a full desktop or hardware test, or that any suite proves absence of all bugs. If a bug is found, retain a regression reproducer and add it to the relevant CI path with the fix; do not weaken or bypass tests just to pass CI.
 
 Relevant test families include, but are not limited to:
 
