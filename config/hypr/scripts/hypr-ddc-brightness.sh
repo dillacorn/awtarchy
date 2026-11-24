@@ -194,7 +194,7 @@ rundir="${XDG_RUNTIME_DIR:-/tmp}/hypr-ddc-brightness-${uid}"
 cachedir="${XDG_CACHE_HOME:-$HOME/.cache}/hypr-ddc-brightness"
 config_map="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/ddcutil-bus-map.conf"
 backlight_sysfs_dir="${HYPR_BACKLIGHT_SYSFS_DIR:-/sys/class/backlight}"
-mkdir -p -m 0700 "$rundir" "$cachedir"
+(umask 077; mkdir -p -- "$rundir" "$cachedir")
 [[ -d "$rundir" && ! -L "$rundir" && -O "$rundir" ]] || {
   echo "hypr-ddc-brightness: unsafe runtime directory" >&2
   exit 1
