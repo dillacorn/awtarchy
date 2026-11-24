@@ -31,6 +31,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert cfg["layout"]["gap"] == 1
     assert cfg["output"]["DP-1"]["mode"] == "2560x1440@165.080"
     assert cfg["input"]["keyboard"]["numlock_toggle"] is False
+    assert cfg["environment"]["QT_QPA_PLATFORMTHEME"] == "qt5ct:qt6ct"
+    assert cfg["environment"]["QT6CT_PLATFORM_PLUGIN"] == "qt6ct"
     assert cfg["keybinds"]["Super+F"] == "window-toggle-floating"
     assert "/awtarchy/scripts/ipc.sh" in cfg["keybinds"]["Super+D"]
     assert any(r.get("title_bar") == "off" and r.get("match", {}).get("app_id") ==
@@ -84,6 +86,33 @@ with tempfile.TemporaryDirectory() as tmp:
         assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
         sync.reconcile(ROOT, home, "apply")
         assert primary.read_bytes() == merged
+        # The next immutable release updates untouched defaults while
+        # preserving both migrated preferences and new direct edits.
+        edited = merged.replace(b"gap = 1\n", b"gap = 2\n", 1) + b"\n# personal comment\n"
+        primary.write_bytes(edited)
+        original_desired = sync.desired_files
+
+        def newer_release(repo, target_home, stage):
+            files = original_desired(repo, target_home, stage)
+            files[primary] = files[primary].replace(
+                b"drag_opacity = 1.0\n", b"drag_opacity = 0.9\n", 1)
+            return files
+
+        with patch.object(sync, "desired_files", side_effect=newer_release):
+            sync.reconcile(ROOT, home, "apply")
+            result = primary.read_bytes()
+            config = tomllib.loads(result.decode())
+            assert config["layout"]["gap"] == 2
+            assert config["output"]["DP-1"]["mode"] == "2560x1440@165.080"
+            assert config["appearance"]["drag_opacity"] == 0.9
+            assert b"# personal comment" in result
+            record = json.loads(manifest.read_text())
+            assert key not in record["hashes"]
+            assert record["config_base_sha256"] == hashlib.sha256(target).hexdigest()
+            assert stock_path(state, target).read_bytes() == target
+            sync.reconcile(ROOT, home, "apply")
+            assert primary.read_bytes() == result
+            assert json.loads(manifest.read_text()) == record
         # Fail before any shell staging if the ancestor is unknown.
         data = json.loads(manifest.read_text())
         data["config_base_sha256"] = "0"*64
@@ -96,6 +125,6 @@ with tempfile.TemporaryDirectory() as tmp:
             pass
         else:
             raise AssertionError("Unknown ancestor did not block update")
-        assert not manager.exists() and primary.read_bytes() == merged
+        assert not manager.exists() and primary.read_bytes() == result
 
 print("PASS: historical Umbriel recovery, direct edits, backups, stock snapshots, conflicts and repeated updates")
