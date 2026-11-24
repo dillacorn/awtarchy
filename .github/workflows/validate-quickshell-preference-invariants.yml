@@ -1,0 +1,67 @@
+name: Validate Quickshell Preference Invariants
+
+on:
+  pull_request:
+    paths:
+      - 'config/hypr/scripts/quickshell_application_state.sh'
+      - 'config/awtarchy/scripts/quickshell_application_state.sh'
+      - 'config/quickshell/**'
+      - 'config/hypr/scripts/quickshell.sh'
+      - 'config/hypr/scripts/screenshare_guard.sh'
+      - 'config/hypr/scripts/quickshell_lockscreen_editor_save.sh'
+      - 'local/bin/awtarchy'
+      - 'local/share/awtarchy/awtarchy-runtime.sh'
+      - 'tests/test-multicompositor-update-state.py'
+      - 'compositors/update_transaction.py'
+      - 'compositors/sway/sync.py'
+      - 'compositors/umbriel/sync.py'
+      - 'tests/test-compositor-update-transaction.py'
+      - 'tests/test-quickshell-preference-invariants.py'
+      - 'tests/test-flyout-save-acknowledgment.js'
+      - 'compositors/sway/render-quickshell.py'
+      - 'compositors/umbriel/capture-flyouts.py'
+      - '.github/workflows/validate-quickshell-preference-invariants.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'config/hypr/scripts/quickshell_application_state.sh'
+      - 'config/awtarchy/scripts/quickshell_application_state.sh'
+      - 'config/quickshell/**'
+      - 'config/hypr/scripts/quickshell.sh'
+      - 'config/hypr/scripts/screenshare_guard.sh'
+      - 'config/hypr/scripts/quickshell_lockscreen_editor_save.sh'
+      - 'local/bin/awtarchy'
+      - 'local/share/awtarchy/awtarchy-runtime.sh'
+      - 'tests/test-multicompositor-update-state.py'
+      - 'compositors/update_transaction.py'
+      - 'compositors/sway/sync.py'
+      - 'compositors/umbriel/sync.py'
+      - 'tests/test-compositor-update-transaction.py'
+      - 'tests/test-quickshell-preference-invariants.py'
+      - 'tests/test-flyout-save-acknowledgment.js'
+      - 'compositors/sway/render-quickshell.py'
+      - 'compositors/umbriel/capture-flyouts.py'
+      - '.github/workflows/validate-quickshell-preference-invariants.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preference-invariants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fish jq util-linux
+      - name: Execute state backend and shell compatibility tests
+        run: |
+          python3 tests/test-quickshell-preference-invariants.py
+          python3 tests/test-multicompositor-update-state.py
+          python3 tests/test-compositor-update-transaction.py
+          node tests/test-flyout-save-acknowledgment.js

@@ -221,6 +221,57 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     tty.write_bytes(b"#!/usr/bin/env bash\necho custom sway launcher\n")
     manifest.write_text(old_baseline)
 
+    # A personal workspace/output file can deliberately contain exactly the
+    # stock stub. Do not acquire ownership just because the bytes match.
+    display_paths = (custom_outputs, custom_workspaces)
+    original_display = {path: path.read_bytes() for path in display_paths}
+    before_display_manifest = manifest.read_bytes()
+    display_baseline = json.loads(before_display_manifest)
+    for path in display_paths:
+        display_baseline.pop(str(path.relative_to(home)), None)
+        path.write_bytes(desired[path])
+    manifest.write_text(json.dumps(display_baseline) + "\n")
+    report = run("review")
+    for path in display_paths:
+        assert "PRESERVE user-owned Sway display/workspace file: " + str(path.relative_to(home)) in report
+    run("apply")
+    display_future = dict(desired)
+    for path in display_paths:
+        assert str(path.relative_to(home)) not in json.loads(manifest.read_text())
+        display_future[path] = desired[path] + b"\n# new stock stub\n"
+    with patch.object(sway_sync, "expected_files", return_value=display_future):
+        run("apply")
+    for path in display_paths:
+        assert path.read_bytes() == desired[path]
+        assert str(path.relative_to(home)) not in json.loads(manifest.read_text())
+        path.write_bytes(original_display[path])
+    manifest.write_bytes(before_display_manifest)
+
+    # Exercise the stale manifest sequence on an actual shared helper, not
+    # just generated Sway-only QML. Simulate another compositor installing
+    # exact stock B, then later a user change, then a return to old stock.
+    shared_key = str(shared_path.relative_to(home))
+    before_shared_manifest = manifest.read_bytes()
+    shared_base = json.loads(before_shared_manifest)
+    shared_base[shared_key] = digest(b"stock A")
+    manifest.write_text(json.dumps(shared_base) + "\n")
+    shared_stamp = shared_path.stat().st_mtime_ns
+    assert "ADOPT: " + shared_key in run("apply")
+    assert shared_path.stat().st_mtime_ns == shared_stamp
+    shared_future = dict(desired)
+    shared_future[shared_path] = desired[shared_path] + b"\n# verified stock C\n"
+    with patch.object(sway_sync, "expected_files", return_value=shared_future):
+        assert "UPDATE: " + shared_key in run("apply")
+        assert shared_path.read_bytes() == shared_future[shared_path]
+        personal_shared = shared_future[shared_path] + b"# personal preference\n"
+        shared_path.write_bytes(personal_shared)
+        assert "PRESERVE modified file: " + shared_key in run("apply")
+        assert shared_path.read_bytes() == personal_shared
+    assert "PRESERVE modified file: " + shared_key in run("apply")
+    assert shared_path.read_bytes() == personal_shared
+    shared_path.write_bytes(desired[shared_path])
+    manifest.write_bytes(before_shared_manifest)
+
     # Manually installed exact source from an earlier broken updater must be
     # adopted into the baseline without rewriting the user's copy.
     updated.pop(key)
@@ -230,6 +281,90 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert "ADOPT: " + key in run("apply")
     assert missing.stat().st_mtime_ns == stamp
     assert json.loads(manifest.read_text())[key] == digest(desired[missing])
+
+    # Shared files may have already been updated to the verified stock by
+    # another compositor. Reconcile an existing stale hash without a write,
+    # then accept the next stock version instead of freezing the file.
+    stale = json.loads(manifest.read_text())
+    stale[key] = digest(b"previous stock A")
+    manifest.write_text(json.dumps(stale, indent=2) + "\n")
+    stamp = missing.stat().st_mtime_ns
+    assert "WOULD ADOPT: " + key in run("review")
+    assert json.loads(manifest.read_text())[key] == stale[key]
+    assert "ADOPT: " + key in run("apply")
+    assert missing.stat().st_mtime_ns == stamp
+    assert json.loads(manifest.read_text())[key] == digest(desired[missing])
+    future = dict(desired)
+    future[missing] = desired[missing] + b"\n// next verified stock C\n"
+    with patch.object(sway_sync, "expected_files", return_value=future):
+        assert "UPDATE: " + key in run("apply")
+    assert missing.read_bytes() == future[missing]
+    assert json.loads(manifest.read_text())[key] == digest(future[missing])
+    assert "UPDATE: " + key in run("apply")
+    assert missing.read_bytes() == desired[missing]
+
+    # Live activation can fail after the transaction is committed. On retry
+    # with identical stock, the original pending keys still need activation.
+    activation_marker = state / "sway-activation-pending.json"
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "activate_in_running_sway", side_effect=ValueError("injected reload failure")):
+        try:
+            run("apply")
+        except ValueError as error:
+            assert "injected reload failure" in str(error)
+        else:
+            raise AssertionError("Failed Sway reload reported success")
+    assert missing.read_bytes() == future[missing]
+    assert json.loads(manifest.read_text())[key] == digest(future[missing])
+    assert key in json.loads(activation_marker.read_text())
+    assert not (state / "compositor-transaction").exists()
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "activate_in_running_sway") as retry:
+        assert "still require activation" in run("apply")
+        assert key in retry.call_args.args[2]
+    assert not activation_marker.exists()
+    assert "UPDATE: " + key in run("apply")
+    assert missing.read_bytes() == desired[missing]
+
+    # Force the real sync to fail immediately after replacing its manifest.
+    # Both the QML and the previous manifest must be restored, not just one.
+    before = manifest.read_bytes()
+    real_replace = sway_sync.atomic_replace
+    def fail_after_manifest(path, body):
+        real_replace(path, body)
+        if path == manifest:
+            raise OSError("injected manifest failure")
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "atomic_replace", side_effect=fail_after_manifest):
+        try:
+            run("apply")
+        except OSError as error:
+            assert "injected manifest failure" in str(error)
+        else:
+            raise AssertionError("Injected Sway write failure reported success")
+    assert manifest.read_bytes() == before
+    assert missing.read_bytes() == desired[missing]
+    assert not (state / "compositor-transaction").exists()
+
+    # Simulate a personal edit between initial scan and the generic write.
+    real_sha = sway_sync.sha
+    personal = b"// concurrent personal edit\n"
+    def edit_during_planning(body):
+        if body == future[missing]:
+            missing.write_bytes(personal)
+        return real_sha(body)
+    before = manifest.read_bytes()
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "sha", side_effect=edit_during_planning):
+        try:
+            run("apply")
+        except ValueError as error:
+            assert "changed during update" in str(error), error
+        else:
+            raise AssertionError("Concurrent personal edit was not detected")
+    assert missing.read_bytes() == personal
+    assert manifest.read_bytes() == before
+    missing.write_bytes(desired[missing])
 
     # Reproduce the user's manual recovery: an old QML component exists, but
     # the baseline never recorded it. Only recognized stock bytes may upgrade.

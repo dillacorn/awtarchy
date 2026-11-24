@@ -596,8 +596,10 @@ assert 'compositors/sway/session-wrapper-update.sh" apply' in accepted
 assert 'compositors/sway/legacy-session-cleanup.sh" apply' in accepted
 assert 'compositors/umbriel/sync.py" apply' in accepted
 assert 'umbriel-trial-baseline.json' in accepted
-assert accepted.index('compositors/umbriel/sync.py" apply') < accepted.index(
-    'log "Reconciling hardware and managed packages..."')
+# Optional staging follows the primary rollback-capable cleanup and commit.
+assert accepted.index('commit_baseline') < accepted.index('compositors/umbriel/sync.py" apply')
+assert accepted.index('write_version_stamp "$source_label"') < accepted.index(
+    'compositors/umbriel/sync.py" apply')
 assert 'AWTARCHY_UMBRIEL_TRIAL_SOURCE' in launcher
 assert 'AWTARCHY_COMPOSITOR_RELEASE_SOURCE="$umbriel_repo"' in launcher
 assert 'bash "$umbriel_repo/local/share/awtarchy/awtarchy-compositor-manager.sh" "$@"' in launcher

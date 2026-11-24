@@ -98,6 +98,27 @@ with tempfile.TemporaryDirectory() as tmp:
                 b"drag_opacity = 1.0\n", b"drag_opacity = 0.9\n", 1)
             return files
 
+        # Fail after the manifest rename, when both the merged personal
+        # config and the new stock baseline have already reached disk.
+        old_manifest = manifest.read_bytes()
+        real_write = sync.atomic_write
+        def fail_after_manifest(path, body, backup):
+            real_write(path, body, backup)
+            if path == manifest:
+                raise OSError("injected Umbriel manifest failure")
+        with patch.object(sync, "desired_files", side_effect=newer_release), \
+             patch.object(sync, "atomic_write", side_effect=fail_after_manifest):
+            try:
+                sync.reconcile(ROOT, home, "apply")
+            except OSError as error:
+                assert "injected Umbriel manifest failure" in str(error)
+            else:
+                raise AssertionError("Injected Umbriel write failure reported success")
+        assert primary.read_bytes() == edited
+        assert manifest.read_bytes() == old_manifest
+        assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
+        assert not (state / "compositor-transaction").exists()
+
         with patch.object(sync, "desired_files", side_effect=newer_release):
             sync.reconcile(ROOT, home, "apply")
             result = primary.read_bytes()

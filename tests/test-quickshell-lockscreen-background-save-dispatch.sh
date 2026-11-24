@@ -70,6 +70,37 @@ jq -e '
 ' "$TMP/cache/awtarchy/quickshell-state.json" >/dev/null \
     || fail 'editor-save wrapper did not atomically persist current extension fields'
 
+# Inject a failure only at the final live-state rename. The backend's
+# validated staged save may succeed, but no base or extension field should
+# leak to the live file if publication fails.
+live_state="$TMP/cache/awtarchy/quickshell-state.json"
+cp -- "$live_state" "$TMP/before-editor-failure.json"
+mkdir -p "$TMP/failbin"
+cat >"$TMP/failbin/mv" <<'SH'
+#!/usr/bin/env bash
+if [[ "${*: -1}" == "$AWTARCHY_TEST_LIVE_STATE" ]]; then
+    printf 'injected editor publication failure\n' >&2
+    exit 71
+fi
+command /usr/bin/mv "$@"
+SH
+chmod 0755 "$TMP/failbin/mv"
+if PATH="$TMP/failbin:$PATH" AWTARCHY_TEST_LIVE_STATE="$live_state" \
+    XDG_CONFIG_HOME="$TMP/config" XDG_CACHE_HOME="$TMP/cache" HOME="$TMP/home" HYPR_QUICKSHELL_SCRIPT=/bin/false \
+    bash "$TMP/config/hypr/scripts/quickshell_lockscreen_editor_save.sh" \
+    "$editor_layout" "$visibility" black '#112233' '' cover 0.5 0.5 none 0 10 auto \
+    "$custom_images" "$visualizer" 80 fade 1800 80 pixelated split squares '•' 12h \
+    "$timezone_clocks" "$custom_texts" >"$TMP/editor-failure.out" 2>"$TMP/editor-failure.err"; then
+    fail 'editor publication failure reported success'
+fi
+grep -Fq 'injected editor publication failure' "$TMP/editor-failure.err" ||
+    fail 'editor did not reach injected publication failure'
+cmp -s -- "$live_state" "$TMP/before-editor-failure.json" ||
+    fail 'editor publication failure leaked partially saved preferences'
+if grep -Fq '{"ok":true}' "$TMP/editor-failure.out"; then
+    fail 'editor publication failure returned success response'
+fi
+
 # Upgraded installations may carry the legacy-inconsistent combination
 # lockscreen_background="wallpaper" with no wallpaper path. Saving any editor
 # change must repair that stale optional resource state instead of bricking Save.

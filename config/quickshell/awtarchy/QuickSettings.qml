@@ -68,6 +68,12 @@ Singleton {
         captureAllowed: false
     })
     property var stateCommandQueue: []
+    property string activeStateCommand: ""
+    property int displaySettingsGeneration: 0
+    property var pendingDisplaySave: null
+    property var pendingDisplayCopy: null
+    property var pendingCaptureSave: null
+    property var pendingLayoutSave: null
     property bool privacyRemapPending: false
     property bool openPreparing: false
     property bool panelPresented: false
@@ -429,28 +435,43 @@ Singleton {
     }
 
     function persistQuickSettingsLayout() {
-        if (activeMonitorName.length === 0)
+        if (activeMonitorName.length === 0 || pendingLayoutSave !== null)
             return;
+        pendingLayoutSave = ({
+            monitor: activeMonitorName, generation: displaySettingsGeneration,
+            order: layoutOrderDraft.slice(), hidden: layoutHiddenDraft.slice()
+        });
+        settingsMessage = "Saving Quick Settings layout...";
         queueStateCommand([
             "save-quick-settings-layout", activeMonitorName,
             JSON.stringify(layoutOrderDraft), JSON.stringify(layoutHiddenDraft)
         ]);
-        savedLayout = ({
-            order: layoutOrderDraft.slice(),
-            hidden: layoutHiddenDraft.slice()
-        });
-        settingsMessage = "Quick Settings layout updated";
     }
 
     function resetQuickSettingsLayout() {
-        if (activeMonitorName.length === 0)
+        if (activeMonitorName.length === 0 || pendingLayoutSave !== null)
             return;
-        queueStateCommand(["reset-quick-settings-layout", activeMonitorName]);
-        savedLayout = ({
-            order: layoutOrderDraft.slice(),
-            hidden: layoutHiddenDraft.slice()
+        pendingLayoutSave = ({
+            monitor: activeMonitorName, generation: displaySettingsGeneration,
+            order: layoutOrderDraft.slice(), hidden: layoutHiddenDraft.slice()
         });
-        settingsMessage = "Stock Quick Settings layout restored";
+        settingsMessage = "Restoring stock Quick Settings layout...";
+        queueStateCommand(["reset-quick-settings-layout", activeMonitorName]);
+    }
+
+    function finishLayoutSave(success) {
+        const snapshot = pendingLayoutSave;
+        pendingLayoutSave = null;
+        if (!snapshot || snapshot.monitor !== activeMonitorName
+                || snapshot.generation !== displaySettingsGeneration)
+            return;
+        if (success)
+            savedLayout = ({ order: snapshot.order.slice(), hidden: snapshot.hidden.slice() });
+        layoutOrderDraft = savedLayout.order.slice();
+        layoutHiddenDraft = savedLayout.hidden.slice();
+        settingsMessage = success ? "Quick Settings layout saved"
+            : "Quick Settings layout write failed; previous layout restored";
+        Qt.callLater(() => alignContentToBar());
     }
 
     function quickSettingsSectionVisible(sectionId) {
@@ -473,6 +494,8 @@ Singleton {
     }
 
     function moveQuickSettingsSection(sectionId, delta) {
+        if (pendingLayoutSave !== null || activeMonitorName.length === 0)
+            return;
         const index = layoutOrderDraft.indexOf(sectionId);
         const target = index + delta;
         if (index < 0 || target < 0 || target >= layoutOrderDraft.length)
@@ -486,6 +509,8 @@ Singleton {
     }
 
     function setQuickSettingsSectionVisible(sectionId, visible) {
+        if (pendingLayoutSave !== null || activeMonitorName.length === 0)
+            return;
         const currentlyVisible = quickSettingsSectionVisible(sectionId);
         if (currentlyVisible === visible)
             return;
@@ -503,6 +528,8 @@ Singleton {
     }
 
     function resetQuickSettingsLayoutDraft() {
+        if (pendingLayoutSave !== null || activeMonitorName.length === 0)
+            return;
         layoutOrderDraft = BarState.defaultQuickSettingsSectionOrder.slice();
         layoutHiddenDraft = [];
         resetQuickSettingsLayout();
@@ -772,6 +799,7 @@ Singleton {
     }
 
     function loadSavedView(targetScreen) {
+        displaySettingsGeneration += 1;
         if (!targetScreen)
             return;
         const persisted = BarState.quickSettingsViewFor(targetScreen.name);
@@ -794,18 +822,26 @@ Singleton {
         });
     }
 
-    function acceptDraftAsSaved(width, height) {
-        savedView = ({
-            width: width,
-            height: height,
-            textScale: effectiveTextScale,
-            iconScale: effectiveIconScale,
-            captureAllowed: captureAllowed
-        });
-        savedLayout = ({
-            order: layoutOrderDraft.slice(),
-            hidden: layoutHiddenDraft.slice()
-        });
+    function acceptDraftAsSaved(snapshot) {
+        // A successful write acknowledges exactly the values sent, never
+        // edits made while the asynchronous state writer was running.
+        savedView = Object.assign({}, snapshot.view, { captureAllowed: savedView.captureAllowed });
+        if (configuredPanelWidth === snapshot.view.width && configuredPanelHeight === snapshot.view.height)
+            resetSizeDraftPending = false;
+    }
+
+    function finishDisplaySave(success) {
+        const snapshot = pendingDisplaySave;
+        pendingDisplaySave = null;
+        if (!snapshot || snapshot.generation !== displaySettingsGeneration
+                || snapshot.monitor !== activeMonitorName)
+            return;
+        if (success) {
+            acceptDraftAsSaved(snapshot);
+            settingsMessage = "Saved Quick Settings for " + snapshot.monitor;
+        } else {
+            settingsMessage = "Settings write failed; changes were not saved";
+        }
     }
 
     function discardDraft() {
@@ -828,32 +864,41 @@ Singleton {
     }
 
     function runNextStateCommand() {
-        if (stateWriter.running || stateCommandQueue.length === 0)
+        if (stateWriter.running || activeStateCommand.length > 0 || stateCommandQueue.length === 0)
             return;
         const nextCommand = stateCommandQueue[0];
         stateCommandQueue = stateCommandQueue.slice(1);
-        stateWriter.exec([stateScript, ...nextCommand]);
+        activeStateCommand = nextCommand[0];
+        // Invoke the known shell so a missing backend produces an exit
+        // status rather than a failed-to-start Process with no acknowledgment.
+        stateWriter.exec(["bash", stateScript, ...nextCommand]);
     }
 
     function saveDisplaySettings() {
-        if (activeMonitorName.length === 0)
+        const monitor = activeMonitorName;
+        if (monitor.length === 0 || !settingsDirty || pendingDisplaySave !== null)
             return;
-        // In compact mode the mapped height is the editor height, not the
-        // normal flyout height. After Reset, persist the requested full-size
-        // dimensions rather than stale compositor-reported dimensions.
+        // In compact mode preserve the requested full-size dimensions after Reset.
         const width = resetSizeDraftPending ? configuredPanelWidth : livePanelWidth;
         const height = resetSizeDraftPending ? configuredPanelHeight : livePanelHeight;
+        const view = ({
+            width: width,
+            height: height,
+            textScale: effectiveTextScale,
+            iconScale: effectiveIconScale
+        });
+        pendingDisplaySave = ({
+            monitor: monitor, generation: displaySettingsGeneration, view: view
+        });
+        panelWidthOverride = view.width;
+        panelHeightOverride = view.height;
+        settingsMessage = "Saving Quick Settings for " + monitor;
         queueStateCommand([
-            "save-flyout", "quick-settings", activeMonitorName,
-            String(width), String(height),
-            String(effectiveTextScale), String(effectiveIconScale),
-            captureAllowed ? "true" : "false"
+            "save-flyout", "quick-settings", monitor,
+            String(view.width), String(view.height),
+            String(view.textScale), String(view.iconScale),
+            "keep"
         ]);
-        panelWidthOverride = width;
-        panelHeightOverride = height;
-        acceptDraftAsSaved(width, height);
-        resetSizeDraftPending = false;
-        settingsMessage = "Saved Quick Settings for " + activeMonitorName;
     }
 
     function resetDisplaySettings() {
@@ -863,32 +908,45 @@ Singleton {
         iconScaleOverride = 100;
         if (captureAllowed)
             toggleCaptureAllowed();
-        layoutOrderDraft = BarState.defaultQuickSettingsSectionOrder.slice();
-        layoutHiddenDraft = [];
-        savedLayout = ({ order: layoutOrderDraft.slice(), hidden: [] });
+        if (pendingLayoutSave === null) {
+            layoutOrderDraft = BarState.defaultQuickSettingsSectionOrder.slice();
+            layoutHiddenDraft = [];
+            resetQuickSettingsLayout();
+        }
         const defaults = BarState.quickSettingsDefaultSizeFor(activeMonitorName);
         resetSizeDraftPending = true;
         applyWindowSize(defaults.width, defaults.height);
-        queueStateCommand(["reset-quick-settings-layout", activeMonitorName]);
         settingsMessage = "Quick Settings defaults previewed; use Save to keep them";
     }
 
     function copyDisplaySettings(targets) {
-        if (!targets || targets.length === 0)
+        if (!targets || targets.length === 0 || pendingDisplayCopy !== null || activeMonitorName.length === 0)
             return;
+        pendingDisplayCopy = ({
+            monitor: activeMonitorName, generation: displaySettingsGeneration,
+            count: targets.length
+        });
+        settingsMessage = "Copying Quick Settings...";
         queueStateCommand([
-            "copy-flyout", "quick-settings",
+            "copy-flyout-with-layout",
             String(livePanelWidth), String(livePanelHeight),
             String(effectiveTextScale), String(effectiveIconScale),
-            ...targets
-        ]);
-        queueStateCommand([
-            "copy-quick-settings-layout",
             JSON.stringify(layoutOrderDraft), JSON.stringify(layoutHiddenDraft),
             ...targets
         ]);
-        settingsMessage = "Copied Quick Settings to " + targets.length
-            + (targets.length === 1 ? " display" : " displays");
+
+    }
+
+    function finishDisplayCopy(success) {
+        const snapshot = pendingDisplayCopy;
+        pendingDisplayCopy = null;
+        if (!snapshot || snapshot.generation !== displaySettingsGeneration
+                || snapshot.monitor !== activeMonitorName)
+            return;
+        settingsMessage = success
+            ? "Copied Quick Settings to " + snapshot.count
+                + (snapshot.count === 1 ? " display" : " displays")
+            : "Copy failed; changes were not saved";
     }
 
     function adjustPanelWidth(delta) {
@@ -912,13 +970,27 @@ Singleton {
     }
 
     function toggleCaptureAllowed() {
+        if (pendingCaptureSave !== null)
+            return;
         const next = !captureAllowed;
+        pendingCaptureSave = next;
+        settingsMessage = "Saving capture preference...";
+        queueStateCommand(["set-capture", "quick-settings", next ? "true" : "false"]);
+    }
+
+    function finishCaptureSave(success) {
+        const next = pendingCaptureSave;
+        pendingCaptureSave = null;
+        if (next === null)
+            return;
+        if (!success) {
+            settingsMessage = "Capture preference write failed; previous setting retained";
+            return;
+        }
         captureAllowedOverride = next ? 1 : 0;
         savedView = Object.assign({}, savedView, { captureAllowed: next });
         privacyRemapPending = true;
-        queueStateCommand(["set-capture", "quick-settings", next ? "true" : "false"]);
-        settingsMessage = next
-            ? "Quick Settings is visible in captures" : "Quick Settings capture protection enabled";
+        settingsMessage = "Capture preference saved";
     }
 
     function toggleSettings() {
@@ -1220,9 +1292,23 @@ Singleton {
 
     Process {
         id: stateWriter
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
+            const success = exitCode === 0 && exitStatus === 0;
+            const finished = root.activeStateCommand;
+            root.activeStateCommand = "";
+            if (finished === "save-flyout")
+                root.finishDisplaySave(success);
+            else if (finished === "copy-flyout-with-layout")
+                root.finishDisplayCopy(success);
+            else if (finished === "set-capture")
+                root.finishCaptureSave(success);
+            else if (finished === "save-quick-settings-layout" || finished === "reset-quick-settings-layout")
+                root.finishLayoutSave(success);
+            else if (!success)
+                root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
-            privacyRuleUpdater.exec([root.configHome + "/hypr/scripts/quickshell_runtime_rules.sh"]);
+            if (success)
+                privacyRuleUpdater.exec([root.configHome + "/hypr/scripts/quickshell_runtime_rules.sh"]);
             Qt.callLater(() => root.runNextStateCommand());
         }
     }

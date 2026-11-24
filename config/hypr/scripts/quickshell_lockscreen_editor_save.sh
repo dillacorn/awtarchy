@@ -7,10 +7,14 @@ STATE_BACKEND="${CONFIG_HOME}/hypr/scripts/quickshell_application_state.sh"
 STATE_FILE="${CACHE_HOME}/awtarchy/quickshell-state.json"
 ZONEINFO_ROOT="/usr/share/zoneinfo"
 tmp_file=""
+stage_dir=""
 
 cleanup_tmp() {
     if [[ -n "$tmp_file" ]]; then
         rm -f -- "$tmp_file" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "$stage_dir" ]]; then
+        rm -rf -- "$stage_dir" >/dev/null 2>&1 || true
     fi
 }
 trap cleanup_tmp EXIT
@@ -346,9 +350,34 @@ if [[ "${backend_args[2]}" == "wallpaper" ]]; then
     fi
 fi
 
-bash "$STATE_BACKEND" save-lockscreen-editor "${backend_args[@]}"
-
+# The legacy editor needs the backend's strict validation plus additional
+# presentation fields. Stage the validated backend write against a private
+# copy while holding the real state lock, then publish both parts together.
+# The backend only uses XDG_CACHE_HOME to locate its state file and lock.
 mkdir -p -- "$(dirname -- "$STATE_FILE")"
+if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
+    manager="${HYPR_QUICKSHELL_SCRIPT:-${CONFIG_HOME}/hypr/scripts/quickshell.sh}"
+    if [[ -x "$manager" ]]; then
+        "$manager" dump-state >/dev/null 2>&1 || true
+    fi
+fi
+exec 9>"${STATE_FILE}.lock"
+flock -x 9
+if [[ -L "$STATE_FILE" || ( -e "$STATE_FILE" && ! -f "$STATE_FILE" ) ]] ||
+   { [[ -f "$STATE_FILE" ]] &&
+     ! jq -es 'length == 1 and (.[0] | type == "object")' "$STATE_FILE" >/dev/null 2>&1; }; then
+    printf 'Invalid Quickshell state; preserved for recovery: %s\n' "$STATE_FILE" >&2
+    false
+fi
+stage_dir="$(mktemp -d "${STATE_FILE}.editor.XXXXXX")"
+mkdir -m 0700 -- "$stage_dir/awtarchy"
+staged_state="$stage_dir/awtarchy/quickshell-state.json"
+if [[ -f "$STATE_FILE" ]]; then
+    cp -- "$STATE_FILE" "$staged_state"
+else
+    printf '{"enabled":true,"monitors":{},"launcher_sizes":{},"update_notifications_enabled":true}\n' >"$staged_state"
+fi
+XDG_CACHE_HOME="$stage_dir" bash "$STATE_BACKEND" save-lockscreen-editor "${backend_args[@]}"
 tmp_file="$(mktemp "${STATE_FILE}.tmp.XXXXXX")"
 
 jq \
@@ -390,9 +419,11 @@ jq \
     | .lockscreen_clock_format = $clock_format
     | .lockscreen_timezone_clocks = $timezone_clocks
     | .lockscreen_custom_texts = $custom_texts
-    ' "$STATE_FILE" >"$tmp_file"
+    ' "$staged_state" >"$tmp_file"
 
-chmod --reference="$STATE_FILE" "$tmp_file" 2>/dev/null || true
+if [[ -f "$STATE_FILE" ]]; then
+    chmod --reference="$STATE_FILE" "$tmp_file" 2>/dev/null || true
+fi
 mv -f -- "$tmp_file" "$STATE_FILE"
 tmp_file=""
 printf '%s\n' '{"ok":true}'

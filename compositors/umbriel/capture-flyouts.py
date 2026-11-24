@@ -61,10 +61,12 @@ def restore_capture_ui(text: str, original: str, surface: str) -> str:
         raise ValueError("Unrecognized capture toggle: " + surface)
     text = text[:stub.start()] + source_fn.group() + text[stub.end():]
 
-    writer = 'BarState.captureAllowedFor("' + surface + '") ? "true" : "false"'
-    if text.count(writer) != 1:
-        raise ValueError("Capture persistence drift: " + surface)
-    text = text.replace(writer, 'captureAllowed ? "true" : "false"', 1)
+    # The common backend preserves capture permission on visual saves.
+    # Restore only the intentional immediate capture toggle, not a
+    # stale capture value bundled into geometry persistence.
+    save = re.search(r"(?ms)^    function saveDisplaySettings\(\) \{.*?^    \}", text)
+    if save is None or '"keep"' not in save.group():
+        raise ValueError("Capture-safe visual save drift: " + surface)
 
     # Title changes update the compositor rule immediately. Do not remap an
     # XDG window for a capture preference or reset.

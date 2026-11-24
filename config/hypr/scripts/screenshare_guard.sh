@@ -203,9 +203,16 @@ protected_value() {
 }
 
 ensure_files_locked() {
-    mkdir -p -- "$(dirname -- "$STATE_FILE")" "$(dirname -- "$SESSION_FILE")"
-    if [[ ! -s "$STATE_FILE" ]] || ! jq -e 'type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
-        printf '{}\n' >"$STATE_FILE"
+    mkdir -p -- "$(dirname -- "$STATE_FILE")" "$(dirname -- "$SESSION_FILE")" || return 1
+    if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
+        TMP_FILE="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
+        printf '{}\n' >"$TMP_FILE" || return 1
+        mv -f -- "$TMP_FILE" "$STATE_FILE" || return 1
+        TMP_FILE=""
+    elif [[ -L "$STATE_FILE" || ! -f "$STATE_FILE" ]] ||
+        ! jq -es 'length == 1 and (.[0] | type == "object")' "$STATE_FILE" >/dev/null 2>&1; then
+        printf 'Invalid Quickshell state; preserved for recovery: %s\n' "$STATE_FILE" >&2
+        return 1
     fi
     if [[ ! -s "$SESSION_FILE" ]] || ! jq -e 'type == "object"' "$SESSION_FILE" >/dev/null 2>&1; then
         printf '{}\n' >"$SESSION_FILE"
@@ -218,9 +225,12 @@ with_locks() {
     exec 8>"$SESSION_LOCK_FILE"
     flock 9
     flock 8
-    ensure_files_locked
     local rc=0
-    "$@" || rc=$?
+    if ensure_files_locked; then
+        "$@" || rc=$?
+    else
+        rc=1
+    fi
     flock -u 8
     flock -u 9
     exec 8>&- 9>&-

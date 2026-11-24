@@ -204,11 +204,17 @@ defer = runtime.index('  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && hyprlan
 apply = runtime.index('  apply_plan "$plan_file"', approve)
 assert approve < check < defer < apply, "Hyprland upgrade and session gate must precede managed-file writes"
 assert '    return 21\n  fi' in runtime[defer:apply], "active old compositor must defer config apply"
-assert runtime.index('  warn_hyprland_session_restart\n  log "Done."') > apply
+# Partial optional-compositor completion returns failure, but the restart
+# advisory must still run after managed apply and before either final result.
+final_advisory = runtime.index('  warn_hyprland_session_restart\n  if (( optional_update_failed )); then', apply)
+assert apply < final_advisory < runtime.index('  log "Done."', final_advisory)
+assert 'return 1' in runtime[final_advisory:runtime.index('  log "Done."', final_advisory)]
 assert '  if ! validate_live; then\n    rollback_quickshell_update' in runtime
 assert '    warn_hyprland_session_restart\n    die "Live validation failed.' in runtime
 assert 'bash "$reconciler" --hyprland-upgrade' in runtime
-assert 'confirmation_text="Update applied. Hyprland config validation is deferred' in runtime
+assert 'confirmation_text="Primary managed configuration applied. Hyprland config validation is deferred' in runtime
+assert "No active Hyprland session was validated." in runtime
+assert "Separately managed Sway and Umbriel profiles are staged after acceptance." in runtime
 assert 'local reconciler="${data_home}/awtarchy/awtarchy-package-reconcile.sh"' in runtime
 mode = reconciler[reconciler.index('if (( HYPRLAND_UPGRADE_ONLY == 1 )); then'):]
 stop = mode.index('\nif (( NVIDIA_ROLLBACK_ONLY == 1 )); then')

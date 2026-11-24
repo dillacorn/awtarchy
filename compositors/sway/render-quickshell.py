@@ -179,15 +179,11 @@ def disable_unavailable_capture_controls(text: str, surface: str) -> str:
     text, replaced = fn.subn(lambda _: replacement, text)
     if replaced != 1:
         raise ValueError("Capture toggle changed in " + surface + "; refusing unsafe UI rewrite")
-    # Keep the user's Hyprland privacy preferences unchanged when saving
-    # otherwise compatible flyout/launcher visual options from Sway.
-    capture_arg = 'captureAllowed ? "true" : "false"'
-    if text.count(capture_arg) != 1:
-        raise ValueError("Capture save argument changed in " + surface)
-    text = text.replace(
-        capture_arg,
-        'BarState.captureAllowedFor("' + surface + '") ? "true" : "false"'
-    )
+    # Visual saves deliberately preserve capture state in the backend;
+    # never substitute a stale cached capture permission on Sway.
+    save = re.search(r"(?ms)^    function saveDisplaySettings\(\) \{.*?^    \}", text)
+    if save is None or '"keep"' not in save.group():
+        raise ValueError("Capture-safe visual save changed in " + surface)
     return text
 
 TRANSLATIONS = {
@@ -647,39 +643,10 @@ Qs.Singleton {
                     # Preserve the user's saved state on a failed write.
                     # An optimistic UI refresh previously claimed that Save/
                     # Copy had succeeded even if the backend exited nonzero.
-                    old_writer = (
-                        '    Process {\\n'
-                        '        id: stateWriter\\n'
-                        '        onExited: {\\n'
-                        '            BarState.refresh();\\n'
-                        '            privacyRuleUpdater.exec([root.configHome + "/hypr/scripts/quickshell_runtime_rules.sh"]);\\n'
-                        '            Qt.callLater(() => root.runNextStateCommand());\\n'
-                        '        }\\n'
-                        '    }'
-                    ).replace('\\n', '\n')
-                    # The renderer translates the runtime rule script path
-                    # before this pass, so match the translated destination.
-                    old_writer = old_writer.replace(
-                        '/hypr/scripts/quickshell_runtime_rules.sh',
-                        '/sway/awtarchy/scripts/runtime-rules.sh')
-                    new_writer = (
-                        '    Process {\\n'
-                        '        id: stateWriter\\n'
-                        '        onExited: (exitCode, exitStatus) => {\\n'
-                        '            if (exitCode === 0) {\\n'
-                        '                BarState.refresh();\\n'
-                        '                privacyRuleUpdater.exec([root.configHome + "/sway/awtarchy/scripts/runtime-rules.sh"]);\\n'
-                        '            } else {\\n'
-                        '                root.settingsMessage = "Settings write failed (" + exitCode + ")";\\n'
-                        '                root.stateCommandQueue = [];\\n'
-                        '            }\\n'
-                        '            Qt.callLater(() => root.runNextStateCommand());\\n'
-                        '        }\\n'
-                        '    }'
-                    ).replace('\\n', '\n')
-                    if text.count(old_writer) != 1:
-                        raise ValueError("Quick Settings persistent-state writer changed")
-                    text = text.replace(old_writer, new_writer, 1)
+                    # The shared source now acknowledges actual write results
+                    # for all flyouts. Keep that logic, including queued saves.
+                    if 'root.finishDisplaySave(success);' not in text:
+                        raise ValueError("Quick Settings write acknowledgment missing")
 
                     # The Sway backend accepts panel output and selected
                     # brightness output separately. The shared QML originally

@@ -6552,10 +6552,18 @@ plan_changes_yazi() {
 
 acquire_lock() {
   need_cmd flock
-  local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u "$TARGET_USER")}"
-  mkdir -p -- "$runtime" 2>/dev/null || true
-  exec 9>"${runtime}/awtarchy-update.lock"
-  flock -n 9 || die "Another Awtarchy update is already running."
+  # Use a home-scoped lock, not session-specific XDG_RUNTIME_DIR. The
+  # standalone stable compositor manager holds this same lock.
+  local lock="${STATE_DIR}/awtarchy-update.lock"
+  [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && -O "$STATE_DIR" &&
+     ! -L "$lock" ]] || die "Unsafe Awtarchy update lock path."
+  if [[ -e "$lock" ]]; then
+    [[ -f "$lock" && -O "$lock" && "$(stat -c %h -- "$lock")" == 1 ]] ||
+      die "Unsafe Awtarchy update lock file."
+  fi
+  (umask 077; touch -- "$lock") || die "Cannot create Awtarchy update lock."
+  exec 9>>"$lock"
+  flock -n 9 || die "Another Awtarchy update or compositor operation is already running."
 }
 
 copy_target() {
@@ -8698,13 +8706,22 @@ refresh_cursor_assets() {
 }
 
 write_version_stamp() {
-  local tag="$1" dest="${HOME_DIR}/.local/state/awtarchy/config-version"
-  mkdir -p -- "$(dirname "$dest")"
-  {
-    printf 'tag=%s\n' "$tag"
-    printf 'updated_at=%s\n' "$(ts)"
-  } >"$dest"
-  [[ "${EUID}" -eq 0 ]] && chown "${TARGET_USER}:${TARGET_USER}" "$dest" 2>/dev/null || true
+  local tag="$1" revision="$2" dest="${HOME_DIR}/.local/state/awtarchy/config-version" tmp
+  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [[ ! -L "$dest" && ( ! -e "$dest" || ( -f "$dest" && -O "$dest" ) ) ]] || return 1
+  tmp="$(mktemp "${dest}.tmp.XXXXXX")" || return 1
+  if ! printf 'tag=%s\nrevision=%s\nupdated_at=%s\n' "$tag" "$revision" "$(ts)" >"$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if (( EUID == 0 )) && ! chown "${TARGET_USER}:${TARGET_USER}" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -Tf -- "$tmp" "$dest"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
 }
 
 stable_release_before_git_test() {
@@ -10538,20 +10555,75 @@ rollback_quickshell_update() {
   fi
 }
 
+# Persist the attempted immutable source and last successful component
+# revision independently of the primary config version.
+record_component_update() {
+  local component="$1" phase="$2" label="$3" revision="$4"
+  local dest tmp previous_label="" previous_revision="" owner_uid="$EUID"
+  # Root-run updates must keep component records readable by the actual
+  # desktop user, and accept that user's existing records on later updates.
+  if (( EUID == 0 )) && [[ -n ${TARGET_USER:-} ]]; then
+    owner_uid="$(id -u -- "$TARGET_USER")" || return 1
+    [[ "$owner_uid" =~ ^[0-9]+$ ]] || return 1
+  fi
+  case "$component" in sway|umbriel) ;; *) return 1 ;; esac
+  case "$phase" in pending|current|review-required) ;; *) return 1 ;; esac
+  [[ -n "$label" && "$label" != *$'\n'* && "$label" != *$'\r'* &&
+     "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+  dest="${STATE_DIR}/${component}-component-update"
+  [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && ! -L "$dest" ]] || return 1
+  [[ "$(stat -c %u -- "$STATE_DIR")" == "$owner_uid" ]] || return 1
+  if [[ -e "$dest" ]]; then
+    [[ -f "$dest" && "$(stat -c %u -- "$dest")" == "$owner_uid" &&
+       "$(stat -c %h -- "$dest")" == 1 ]] || return 1
+    previous_label="$(state_value applied "$dest" || true)"
+    previous_revision="$(state_value applied_revision "$dest" || true)"
+    if [[ ! "$previous_revision" =~ ^[0-9a-f]{40}$ ]]; then
+      previous_label=""
+      previous_revision=""
+    fi
+  fi
+  if [[ "$phase" == current ]]; then
+    previous_label="$label"
+    previous_revision="$revision"
+  fi
+  tmp="$(mktemp "${dest}.tmp.XXXXXX")" || return 1
+  if ! printf 'state=%s\nattempted=%s\nattempted_revision=%s\napplied=%s\napplied_revision=%s\n' \
+      "$phase" "$label" "$revision" "$previous_label" "$previous_revision" >"$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if (( EUID == 0 )) && [[ "$owner_uid" != "$EUID" ]]; then
+    if ! chown -- "+$owner_uid" "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+  fi
+  if ! mv -Tf -- "$tmp" "$dest"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+
 confirm_live_update_result() {
   if (( ASSUME_YES == 1 )) || ! is_interactive; then
     return 0
   fi
 
-  local choice="" confirmation_text="Update applied and live validation passed."
-  if hyprland_session_needs_restart; then
-    confirmation_text="Update applied. Hyprland config validation is deferred until a fresh compositor login."
+  local choice="" confirmation_text="Primary managed configuration applied and live Hyprland validation passed."
+  if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    confirmation_text="Primary managed configuration applied and file validation passed. No active Hyprland session was validated."
+  elif hyprland_session_needs_restart; then
+    confirmation_text="Primary managed configuration applied. Hyprland config validation is deferred until a fresh compositor login."
   fi
   choice="$(single_select_menu \
     "${confirmation_text}
 
-Check the desktop before Awtarchy finalizes the update.
-If anything looks wrong, choose rollback now." \
+Check the primary desktop configuration before Awtarchy finalizes it.
+If anything looks wrong, choose rollback now.
+
+Separately managed Sway and Umbriel profiles are staged after acceptance.
+Their failures are reported separately; inactive sessions take effect on next login." \
     0 \
     "Keep changes" \
     "Roll back managed config changes")" || choice=1
@@ -10702,6 +10774,20 @@ main() {
   tar -xzf "$tgz" -C "$TMPD"
   repo_dir="${TMPD}/${top}"
   [[ -d "$repo_dir" ]] || die "Extracted repo directory is missing"
+
+  # A previous optional update may have changed shared helpers before it
+  # was interrupted. Resolve its journal before planning any primary writes.
+  # A read-only review must never perform this recovery itself.
+  if [[ -e "${STATE_DIR}/compositor-transaction" || -L "${STATE_DIR}/compositor-transaction" ]]; then
+    (( REVIEW_ONLY == 0 )) ||
+      die "Interrupted compositor update requires recovery. Run Update configs before reviewing a new plan."
+    [[ -f "$repo_dir/compositors/update_transaction.py" &&
+       ! -L "$repo_dir/compositors/update_transaction.py" ]] ||
+      die "This target lacks compositor recovery support; select a recovery-capable release."
+    log "Recovering the previous interrupted compositor staging transaction..."
+    run_target env "HOME=${HOME_DIR}" python3 "$repo_dir/compositors/update_transaction.py" recover ||
+      die "Compositor recovery requires manual review; no new managed files were changed."
+  fi
 
   repair_v354_sony_battery_disable_repo "$repo_dir" "$tag"
   repair_v355_clipboard_thumbnail_repo "$repo_dir" "$tag"
@@ -10937,62 +11023,6 @@ main() {
     return 20
   fi
 
-  # Awtarchy's Sway shell is generated from the same published release as
-  # the Hyprland assets. Update only installations that recorded a trusted
-  # Sway source baseline, using the existing backup/preserve policy.
-  if [[ -f "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" &&
-        ! -L "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" ]]; then
-    if [[ -f "$repo_dir/compositors/sway/sync.py" &&
-          ! -L "$repo_dir/compositors/sway/sync.py" ]]; then
-      log "Updating separately managed Sway configuration from ${source_label}..."
-      if ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir"; then
-        warn "Sway config update did not finish. Existing Sway customizations and baseline remain protected."
-        warn "A later Update configs can retry this Sway component; check the reported failure first."
-      else
-        # Previously handled by the separate Update Sway button. Both helpers
-        # operate on the verified immutable release and refuse custom files.
-        if [[ -f "$repo_dir/compositors/sway/session-wrapper-update.sh" &&
-              ! -L "$repo_dir/compositors/sway/session-wrapper-update.sh" ]]; then
-          run_target env "AWTARCHY_COMPOSITOR_RELEASE_SOURCE=$repo_dir" \
-            bash "$repo_dir/compositors/sway/session-wrapper-update.sh" apply "$repo_dir" ||
-            warn "Root-owned Sway launcher was not updated; review its ownership/customizations."
-        fi
-        if [[ -f "$repo_dir/compositors/sway/legacy-session-cleanup.sh" &&
-              ! -L "$repo_dir/compositors/sway/legacy-session-cleanup.sh" ]]; then
-          run_target bash "$repo_dir/compositors/sway/legacy-session-cleanup.sh" apply "$repo_dir" ||
-            warn "Additional Sway Ly entry is customized or unrecognized; it was preserved."
-        fi
-      fi
-    else
-      warn "The selected release has no Sway updater. Existing Sway files were left unchanged."
-    fi
-  fi
-
-  # Umbriel shares the same release snapshot as Hyprland and Sway, but
-  # owns a separate exact-hash manifest. Only Awtarchy-staged profiles
-  # are updated, after the user has accepted the live update.
-  # A failure here must not roll back accepted Hyprland changes.
-  if { pacman -Qq umbriel-git >/dev/null 2>&1 ||
-       pacman -Qq umbriel >/dev/null 2>&1; } &&
-     { [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" &&
-          ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
-       [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" &&
-          ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; }; then
-    if [[ -f "$repo_dir/compositors/umbriel/sync.py" &&
-          ! -L "$repo_dir/compositors/umbriel/sync.py" ]]; then
-      log "Updating separately managed Umbriel configuration from ${source_label}..."
-      if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
-          python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir"; then
-        warn "Umbriel config update did not finish. Personal settings and baseline remain protected."
-        warn "A later Update configs can retry this Umbriel component after inspection."
-      else
-        log "Umbriel profile updated. New shell files take effect on next Umbriel login."
-      fi
-    else
-      warn "The selected release has no Umbriel updater. Existing Umbriel files were left unchanged."
-    fi
-  fi
-
   # Do not mutate hardware/package state until the user accepts the live config.
   log "Reconciling hardware and managed packages..."
   hardware_reconcile
@@ -11023,14 +11053,97 @@ main() {
   write_hardware_state
   [[ -n "$active_theme" ]] && printf '%s\n' "$active_theme" >"$ACTIVE_THEME_FILE"
   if [[ -n "$source_revision" ]]; then
-    write_version_stamp "$source_label"
+    write_version_stamp "$source_label" "$archive_revision" || die "Could not record the primary config revision; retry update after inspection."
     write_git_testing_state "$TESTING_BRANCH" "$source_revision" "$stable_predecessor"
   else
     clear_git_testing_state
-    write_version_stamp "$source_label"
+    write_version_stamp "$source_label" "$archive_revision" || die "Could not record the primary config revision; retry update after inspection."
   fi
   write_audit "$source_label" "$active_theme"
   [[ "${EUID}" -eq 0 ]] && chown -R "${TARGET_USER}:${TARGET_USER}" "$STATE_DIR" 2>/dev/null || true
+
+  local optional_update_failed=0 component_failed=0 phase
+  # Independent component updates run after the primary transaction commits.
+  if [[ -f "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" &&
+        ! -L "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" ]]; then
+    component_failed=0
+    if ! record_component_update sway pending "$source_label" "$archive_revision"; then
+      warn "Cannot record Sway update attempt; leaving its files unchanged."
+      optional_update_failed=1
+    else
+      if [[ -f "$repo_dir/compositors/sway/sync.py" &&
+            ! -L "$repo_dir/compositors/sway/sync.py" ]]; then
+        log "Updating separately managed Sway configuration from ${source_label}..."
+        if ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir" 9>&-; then
+          component_failed=1
+          warn "Sway config update did not finish; inspect its backups and retry."
+          warn "A later Update configs can retry this Sway component; check the reported failure first."
+        else
+          # Previously handled by the separate Update Sway button. Both helpers
+          # operate on the verified immutable release and refuse custom files.
+          if [[ -f "$repo_dir/compositors/sway/session-wrapper-update.sh" &&
+                ! -L "$repo_dir/compositors/sway/session-wrapper-update.sh" ]]; then
+            run_target env "AWTARCHY_COMPOSITOR_RELEASE_SOURCE=$repo_dir" \
+              bash "$repo_dir/compositors/sway/session-wrapper-update.sh" apply "$repo_dir" ||
+              { component_failed=1; warn "Root-owned Sway launcher was not updated; review its ownership/customizations."; }
+          fi
+          if [[ -f "$repo_dir/compositors/sway/legacy-session-cleanup.sh" &&
+                ! -L "$repo_dir/compositors/sway/legacy-session-cleanup.sh" ]]; then
+            run_target bash "$repo_dir/compositors/sway/legacy-session-cleanup.sh" apply "$repo_dir" ||
+              { component_failed=1; warn "Additional Sway Ly entry is customized or unrecognized; it was preserved."; }
+          fi
+        fi
+      else
+        component_failed=1
+        warn "The selected release has no Sway updater. Existing Sway files were left unchanged."
+      fi
+      phase=current
+      if (( component_failed )); then phase=review-required; optional_update_failed=1; fi
+      if ! record_component_update sway "$phase" "$source_label" "$archive_revision"; then
+        optional_update_failed=1
+        warn "Could not finalize Sway component update status."
+      fi
+    fi
+  fi
+
+  # Umbriel shares the same release snapshot as Hyprland and Sway, but
+  # owns a separate exact-hash manifest. Only Awtarchy-staged profiles
+  # are updated, after the user has accepted the live update.
+  # A failure here must not roll back accepted Hyprland changes.
+  if { pacman -Qq umbriel-git >/dev/null 2>&1 ||
+       pacman -Qq umbriel >/dev/null 2>&1; } &&
+     { [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+          ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
+       [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" &&
+          ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; }; then
+    component_failed=0
+    if ! record_component_update umbriel pending "$source_label" "$archive_revision"; then
+      warn "Cannot record Umbriel update attempt; leaving its files unchanged."
+      optional_update_failed=1
+    else
+      if [[ -f "$repo_dir/compositors/umbriel/sync.py" &&
+            ! -L "$repo_dir/compositors/umbriel/sync.py" ]]; then
+        log "Updating separately managed Umbriel configuration from ${source_label}..."
+        if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+            python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir" 9>&-; then
+          component_failed=1
+          warn "Umbriel config update did not finish; inspect its backups and retry."
+          warn "A later Update configs can retry this Umbriel component after inspection."
+        else
+          log "Umbriel profile updated. New shell files take effect on next Umbriel login."
+        fi
+      else
+        component_failed=1
+        warn "The selected release has no Umbriel updater. Existing Umbriel files were left unchanged."
+      fi
+      phase=current
+      if (( component_failed )); then phase=review-required; optional_update_failed=1; fi
+      if ! record_component_update umbriel "$phase" "$source_label" "$archive_revision"; then
+        optional_update_failed=1
+        warn "Could not finalize Umbriel component update status."
+      fi
+    fi
+  fi
 
   # Only after the approved live update is committed: preserve rollback
   # boundaries and avoid touching unrecognized/custom Fish configuration.
@@ -11094,6 +11207,11 @@ main() {
   fi
   log "Audit log: ${AUDIT_LOG}"
   warn_hyprland_session_restart
+  if (( optional_update_failed )); then
+    warn "Primary config committed; one or more optional compositor updates require review."
+    warn "Retry Update configs after inspecting the component status. No global rollback was performed."
+    return 1
+  fi
   log "Done."
 }
 

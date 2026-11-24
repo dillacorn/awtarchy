@@ -503,7 +503,11 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-sway-ci-") as directory:
         flyout = (shell / flyout_name).read_text()
         assert "savedView.captureAllowed !== captureAllowed" not in flyout, flyout_name
         assert 'readonly property bool captureAllowed: true' in flyout, flyout_name
-        assert f'BarState.captureAllowedFor("{role}") ? "true" : "false"' in flyout, flyout_name
+        # Geometry writes must not replay a capture value, even if it is
+        # read from BarState immediately before the write.
+        save = re.search(r"(?ms)^    function saveDisplaySettings\(\) \{.*?^    \}", flyout)
+        assert save is not None and '"keep"' in save.group(), flyout_name
+        assert 'BarState.captureAllowedFor(' not in save.group(), flyout_name
 
     for path in shell.glob("*.qml"):
         data = path.read_text(encoding="utf-8")

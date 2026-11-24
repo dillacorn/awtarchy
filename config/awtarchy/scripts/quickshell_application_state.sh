@@ -57,7 +57,7 @@ trap cleanup EXIT
 bootstrap_state() {
     mkdir -p "$(dirname "$STATE_FILE")"
 
-    if [[ ! -s "$STATE_FILE" ]] || ! jq -e 'type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
+    if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
         if [[ -x "$QUICKSHELL_SCRIPT" ]]; then
             "$QUICKSHELL_SCRIPT" dump-state >/dev/null 2>&1 || true
         fi
@@ -65,8 +65,14 @@ bootstrap_state() {
 }
 
 ensure_state_locked() {
-    if [[ ! -s "$STATE_FILE" ]] || ! jq -e 'type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
-        printf '{"enabled":true,"monitors":{},"launcher_sizes":{},"update_notifications_enabled":true}\n' >"$STATE_FILE"
+    if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
+        new_tmp
+        printf '{"enabled":true,"monitors":{},"launcher_sizes":{},"update_notifications_enabled":true}\n' >"$TMP_FILE"
+        commit_tmp
+    elif [[ -L "$STATE_FILE" || ! -f "$STATE_FILE" ]] ||
+        ! jq -es 'length == 1 and (.[0] | type == "object")' "$STATE_FILE" >/dev/null 2>&1; then
+        printf 'Invalid Quickshell state; preserved for recovery: %s\n' "$STATE_FILE" >&2
+        return 1
     fi
 }
 
@@ -1376,9 +1382,12 @@ lock_size() {
     jq \
         --arg monitor "$monitor" \
         --argjson width "$width" \
-        --argjson height "$height" '
+        --argjson height "$height" \
+        --argjson save_version "$SAVE_VERSION" '
+        def accepted: type == "object" and
+            ((.saved == true and ((.save_version | tonumber?) // 0) >= $save_version) or .locked == true);
         .launcher_sizes = (if (.launcher_sizes | type) == "object" then .launcher_sizes else {} end)
-        | .launcher_sizes[$monitor] = ((if (.launcher_sizes[$monitor] | type) == "object"
+        | .launcher_sizes[$monitor] = ((if (.launcher_sizes[$monitor] | accepted)
             then .launcher_sizes[$monitor] else {} end) + {
             width:$width,
             height:$height,
@@ -1486,7 +1495,7 @@ save_view() {
     esac
 
     case "$capture_value" in
-        "") capture=null ;;
+        ""|keep) capture=null ;;
         1|true|on) capture=true ;;
         0|false|off) capture=false ;;
         *)
@@ -1593,12 +1602,16 @@ set_capture() {
 }
 
 save_flyout() {
-    local flyout="$1" monitor="$2" width="$3" height="$4" text_scale="$5" icon_scale="$6" capture_value="$7" popup_limit="${8:-}"
+    local flyout="$1" monitor="$2" width="$3" height="$4" text_scale="$5" icon_scale="$6" capture_value="$7" popup_limit="${8:-}" popup_position="${9:-}"
     local view_key surface_key capture popup_limit_json=null
     [[ -n "$monitor" ]] || { printf 'monitor is required\n' >&2; exit 2; }
     view_key="$(flyout_key "$flyout")"
     surface_key="$(capture_key "$flyout")"
-    capture="$(parse_bool "$capture_value" 'capture allowed')"
+    if [[ "$capture_value" == keep ]]; then
+        capture=null
+    else
+        capture="$(parse_bool "$capture_value" 'capture allowed')"
+    fi
     validate_int_range "$width" "$MIN_WIDTH" "$MAX_WIDTH" 'width'
     validate_int_range "$height" "$MIN_HEIGHT" "$MAX_HEIGHT" 'height'
     validate_int_range "$text_scale" "$MIN_TEXT_SCALE" "$MAX_TEXT_SCALE" 'text scale'
@@ -1609,6 +1622,13 @@ save_flyout() {
     elif [[ -n "$popup_limit" ]]; then
         printf 'popup limit is only valid for notifications\n' >&2
         exit 2
+    fi
+    if [[ -n "$popup_position" ]]; then
+        [[ "$flyout" == notifications ]] || { printf 'popup position is only valid for notifications\n' >&2; exit 2; }
+        case "$popup_position" in
+            automatic|top-left|top-center|top-right|bottom-left|bottom-center|bottom-right) ;;
+            *) printf 'invalid notification popup position: %s\n' "$popup_position" >&2; exit 2 ;;
+        esac
     fi
 
     new_tmp
@@ -1622,6 +1642,7 @@ save_flyout() {
         --argjson icon_scale "$icon_scale" \
         --argjson capture "$capture" \
         --argjson popup_limit "$popup_limit_json" \
+        --arg popup_position "$popup_position" \
         --argjson save_version "$SAVE_VERSION" '
         .[$view_key] = (if (.[$view_key] | type) == "object" then .[$view_key] else {} end)
         | .[$view_key][$monitor] = {
@@ -1632,8 +1653,10 @@ save_flyout() {
             saved:true,
             save_version:$save_version
         }
-        | .capture_allowed = (if (.capture_allowed | type) == "object" then .capture_allowed else {} end)
-        | .capture_allowed[$surface_key] = $capture
+        | if $capture == null then . else
+            .capture_allowed = (if (.capture_allowed | type) == "object" then .capture_allowed else {} end)
+            | .capture_allowed[$surface_key] = $capture
+          end
         | if $popup_limit == null then . else
             .notification_popup_limit = $popup_limit
             | .notification_popup_limit_save_version = $save_version
@@ -1641,6 +1664,12 @@ save_flyout() {
                 then .notification_views else {} end)
                 | with_entries(.value = (if (.value | type) == "object"
                     then (.value | del(.popup_limit)) else .value end)))
+          end
+        | if $popup_position == "" then . else
+            .notification_popup_positions = (if (.notification_popup_positions | type) == "object"
+                then .notification_popup_positions else {} end)
+            | if $popup_position == "automatic" then del(.notification_popup_positions[$monitor])
+              else .notification_popup_positions[$monitor] = $popup_position end
           end
     ' "$STATE_FILE" >"$TMP_FILE"
     commit_tmp
@@ -1688,7 +1717,28 @@ set_notification_popup_position() {
 
 copy_flyout() {
     local flyout="$1" width="$2" height="$3" text_scale="$4" icon_scale="$5"
-    shift 5
+    local extra="$6" popup_position="" order_json='[]' hidden_json='[]'
+    shift 6
+    case "$extra" in
+        geometry) ;;
+        popup-position)
+            [[ "$flyout" == notifications && $# -ge 2 ]] || exit 2
+            popup_position="$1"
+            shift
+            case "$popup_position" in
+                automatic|top-left|top-center|top-right|bottom-left|bottom-center|bottom-right) ;;
+                *) printf 'invalid notification popup position: %s\n' "$popup_position" >&2; exit 2 ;;
+            esac
+            ;;
+        layout)
+            [[ "$flyout" == quick-settings && $# -ge 3 ]] || exit 2
+            order_json="$1"
+            hidden_json="$2"
+            shift 2
+            validate_quick_settings_layout "$order_json" "$hidden_json"
+            ;;
+        *) exit 2 ;;
+    esac
     local -a targets=("$@")
     local view_key targets_json
     (( ${#targets[@]} > 0 )) || { printf 'at least one target monitor is required\n' >&2; exit 2; }
@@ -1707,7 +1757,12 @@ copy_flyout() {
         --argjson height "$height" \
         --argjson text_scale "$text_scale" \
         --argjson icon_scale "$icon_scale" \
-        --argjson save_version "$SAVE_VERSION" '
+        --argjson save_version "$SAVE_VERSION" \
+        --arg extra "$extra" \
+        --arg popup_position "$popup_position" \
+        --argjson order "$order_json" \
+        --argjson hidden "$hidden_json" \
+        --argjson layout_version "$QUICK_SETTINGS_LAYOUT_SAVE_VERSION" '
         .[$view_key] = (if (.[$view_key] | type) == "object" then .[$view_key] else {} end)
         | .[$view_key] = reduce $targets[] as $monitor
             (.[$view_key]; .[$monitor] = {
@@ -1718,6 +1773,21 @@ copy_flyout() {
                 saved:true,
                 save_version:$save_version
             })
+        | if $extra == "popup-position" then
+            .notification_popup_positions = (if (.notification_popup_positions | type) == "object"
+                then .notification_popup_positions else {} end)
+            | .notification_popup_positions = reduce $targets[] as $monitor
+                (.notification_popup_positions;
+                    if $popup_position == "automatic" then del(.[$monitor])
+                    else .[$monitor] = $popup_position end)
+          elif $extra == "layout" then
+            .quick_settings_layouts = (if (.quick_settings_layouts | type) == "object"
+                then .quick_settings_layouts else {} end)
+            | .quick_settings_layouts = reduce $targets[] as $monitor
+                (.quick_settings_layouts; .[$monitor] = {
+                    order:$order, hidden:$hidden, save_version:$layout_version
+                })
+          else . end
     ' "$STATE_FILE" >"$TMP_FILE"
     commit_tmp
 }
@@ -1881,7 +1951,9 @@ copy_view() {
         | .launcher_sizes = reduce $targets[] as $monitor
             (.launcher_sizes;
                 .[$monitor] as $current
-                | .[$monitor] = (((if ($current | type) == "object" then $current else {} end) + {
+                | .[$monitor] = (((if ($current | type) == "object" and
+                    (($current.saved == true and (($current.save_version | tonumber?) // 0) >= $save_version)
+                        or $current.locked == true) then $current else {} end) + {
                     width:$width,
                     height:$height,
                     text_scale:$text_scale,
@@ -2136,7 +2208,7 @@ case "$cmd" in
         ;;
     save-flyout)
         [[ -n ${2:-} && -n ${3:-} && -n ${4:-} && -n ${5:-} && -n ${6:-} && -n ${7:-} && -n ${8:-} ]] || exit 2
-        save_flyout "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${9:-}"
+        save_flyout "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${9:-}" "${10:-}"
         ;;
     set-update-notifications)
         [[ -n ${2:-} ]] || exit 2
@@ -2156,7 +2228,15 @@ case "$cmd" in
         ;;
     copy-flyout)
         [[ -n ${2:-} && -n ${3:-} && -n ${4:-} && -n ${5:-} && -n ${6:-} && -n ${7:-} ]] || exit 2
-        copy_flyout "$2" "$3" "$4" "$5" "$6" "${@:7}"
+        copy_flyout "$2" "$3" "$4" "$5" "$6" geometry "${@:7}"
+        ;;
+    copy-flyout-with-popup-position)
+        [[ $# -ge 7 ]] || exit 2
+        copy_flyout notifications "$2" "$3" "$4" "$5" popup-position "${@:6}"
+        ;;
+    copy-flyout-with-layout)
+        [[ $# -ge 8 ]] || exit 2
+        copy_flyout quick-settings "$2" "$3" "$4" "$5" layout "${@:6}"
         ;;
     reset-flyout)
         [[ -n ${2:-} && -n ${3:-} ]] || exit 2

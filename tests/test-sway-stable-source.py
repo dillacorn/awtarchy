@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline test of exact stable compositor release-source selection."""
 import io
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-release-source-") as work:
         'if [[ "$1" != status ]]; then\n'
         '  [[ -f "$AWTARCHY_COMPOSITOR_RELEASE_SOURCE/compositors/sway/setup.sh" ]]\n'
         '  [[ -f "$AWTARCHY_COMPOSITOR_RELEASE_SOURCE/config/hypr/hyprland.lua" ]]\n'
+        '  [[ ! -e /proc/$$/fd/9 ]]\n'
+        'fi\n'
+        'if [[ "$2" == apply && "$1" == update-sway ]]; then\n'
+        '  grep -Fxq state=pending "$HOME/.local/state/awtarchy/sway-component-update"\n'
+        '  [[ ${AWTARCHY_TEST_FAIL_CORE:-0} == 0 ]] || exit 71\n'
+        '  printf "{}\\n" >"$HOME/.local/state/awtarchy/sway-managed-baseline.json"\n'
         'fi\n')
     sha = "a" * 40
     tag_sha = "b" * 40
@@ -101,6 +108,49 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-release-source-") as work:
         assert planned.returncode == 0, (kind, planned.stdout, planned.stderr)
         assert "Using Awtarchy v4.2.0 at " + sha[:12] in planned.stdout
         assert "core:update-sway plan no" in planned.stdout
+    # The public manager must share the primary updater's home-scoped lock,
+    # even when XDG_RUNTIME_DIR refers to a different session.
+    lock = state / "awtarchy-update.lock"
+    env["XDG_RUNTIME_DIR"] = str(root / "other-session")
+    with lock.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        rejected = run("update-sway", "apply", "no")
+        assert rejected.returncode != 0
+        assert "already running" in rejected.stderr
+        assert "core:update-sway" not in rejected.stdout
+    # A matching tag is insufficient when the installed revision disagrees.
+    version.write_text("tag=v4.2.0\nrevision=" + "c" * 40 + "\n")
+    rejected = run("update-sway", "apply", "no")
+    assert rejected.returncode != 0
+    assert "differs from the published tag" in rejected.stderr
+    assert "core:update-sway" not in rejected.stdout
+    version.write_text("tag=v4.2.0\nrevision=" + sha + "\n")
+    journal = state / "compositor-transaction"
+    journal.mkdir()
+    rejected = run("update-sway", "apply", "no")
+    assert rejected.returncode != 0
+    assert "run Update configs to recover first" in rejected.stderr
+    assert "core:update-sway" not in rejected.stdout
+    assert journal.is_dir()
+    journal.rmdir()
+
+    record = state / "sway-component-update"
+    previous = "d" * 40
+    record.write_text("state=current\nattempted=v4.1.0\nattempted_revision=" + previous
+                      + "\napplied=v4.1.0\napplied_revision=" + previous + "\n")
+    env["AWTARCHY_TEST_FAIL_CORE"] = "1"
+    failed = run("update-sway", "apply", "no")
+    assert failed.returncode == 71, (failed.stdout, failed.stderr)
+    assert "state=review-required\n" in record.read_text()
+    assert "applied_revision=" + previous in record.read_text()
+    assert "attempted_revision=" + sha in record.read_text()
+    env["AWTARCHY_TEST_FAIL_CORE"] = "0"
+    applied = run("update-sway", "apply", "no")
+    assert applied.returncode == 0, (applied.stdout, applied.stderr)
+    assert "state=current\n" in record.read_text()
+    assert "applied_revision=" + sha in record.read_text()
+    assert not (state / "umbriel-component-update").exists()
+
     released.write_text(json.dumps({
         "tag_name": "v4.2.1", "draft": False,
         "published_at": "2026-11-15T01:00:00Z",

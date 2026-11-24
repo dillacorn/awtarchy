@@ -13,6 +13,7 @@ import tempfile
 from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
+from update_transaction import ComponentTransaction, managed_mode, regular_bytes, sync_dir
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -417,27 +418,23 @@ def atomic_replace(target, body):
         raise ValueError("Sway destination parent missing: " + str(target.parent))
     if target.exists() and not target.is_file():
         raise ValueError("Sway destination is not a file")
-    previous = target.read_bytes() if target.exists() else None
+    previous, previous_mode = regular_bytes(target)
+    mode = managed_mode(target, previous_mode)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     if previous is not None:
         backup = target.with_name(target.name + ".backup-" + stamp)
         with backup.open("xb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
             handle.write(previous)
             handle.flush()
             os.fsync(handle.fileno())
-        backup.chmod(0o600)
     fd, name = tempfile.mkstemp(prefix=".sway-managed-", dir=target.parent)
     try:
         with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), mode)
             handle.write(body)
             handle.flush()
             os.fsync(handle.fileno())
-        executable = (target.suffix == ".sh" or
-                      (target.name == "sway" and target.parent.name == "bin"
-                       and target.parent.parent.name == ".local"))
-        mode = (target.stat().st_mode & 0o777 if target.exists()
-                else 0o755 if executable else 0o644)
-        os.chmod(name, mode)
         os.replace(name, target)
     finally:
         if os.path.exists(name):
@@ -522,6 +519,11 @@ def main():
     repo = args.repo.resolve()
     if not (repo / "compositors/sway/setup.sh").is_file():
         raise ValueError("Sway source checkout not found")
+    with ComponentTransaction(home, "sway", args.mode != "review") as transaction:
+        sync_profile(args, home, repo, transaction)
+
+
+def sync_profile(args, home, repo, transaction):
     state = home / ".local/state/awtarchy"
     manifest = state / "sway-managed-baseline.json"
     if manifest.is_symlink() or state.is_symlink():
@@ -575,15 +577,30 @@ def main():
         state.mkdir(parents=True, exist_ok=True)
         if manifest.exists():
             raise ValueError("Existing Sway baseline cannot be silently adopted")
-        atomic_replace(manifest, json.dumps(baseline, indent=2, sort_keys=True).encode() + b"\n")
+        transaction.write(manifest, json.dumps(baseline, indent=2, sort_keys=True).encode() + b"\n",
+                          atomic_replace, expected=None, check_expected=True)
+        transaction.commit()
         snapshot_menu_stock(home, "sway", baseline)
         print("PASS: recorded exact initial Sway source baseline")
         return
     if not manifest.is_file():
         raise ValueError("Missing Sway baseline; refusing to assume personalized files are unmodified")
-    original = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest_bytes, _ = regular_bytes(manifest)
+    original = json.loads(manifest_bytes)
     if not isinstance(original, dict):
         raise ValueError("Invalid Sway baseline")
+    activation_marker = state / "sway-activation-pending.json"
+    activation_bytes, _ = regular_bytes(activation_marker)
+    pending_keys = set()
+    if activation_bytes is not None:
+        pending = json.loads(activation_bytes)
+        known_keys = {str(path.relative_to(home)) for path in desired}
+        if (not isinstance(pending, list)
+                or any(not isinstance(key, str) or key not in known_keys for key in pending)):
+            raise ValueError("Invalid or incompatible pending Sway activation; review required")
+        pending_keys = set(pending)
+        if pending_keys:
+            print("Previously staged Sway files still require activation.")
     # A previous installed Sway may still keep its config under
     # awtarchy-trial/. Validate that migration before touching any files.
     # Missing known state must not silently become a fresh stock profile.
@@ -615,7 +632,21 @@ def main():
             # A new managed asset may have been installed by setup.sh after
             # the original baseline was recorded. Adopt only byte-for-byte
             # source matches, never arbitrary existing user files.
-            if key not in original:
+            if original.get(key) != target:
+                # User-owned display state can intentionally equal the stock
+                # stub (e.g. after clearing all workspace assignments).
+                # Matching bytes alone do not grant ownership of these files.
+                if key in (".config/sway/workspaces",
+                           ".config/sway/awtarchy/config/outputs"):
+                    counts["preserve"] += 1
+                    print("PRESERVE user-owned Sway display/workspace file: " + key)
+                    continue
+                # Reuse the transaction's ancestor, ownership and regular-file
+                # guards even though adoption only changes the manifest.
+                checked = transaction.path_for(key)
+                existing, _ = regular_bytes(checked)
+                if existing is None or sha(existing) != target:
+                    raise ValueError("Sway file changed during baseline reconciliation: " + key)
                 print(("ADOPT: " if args.mode == "apply" else "WOULD ADOPT: ")
                       + key + " (exact source match; no file write)")
                 if args.mode == "apply":
@@ -641,7 +672,8 @@ def main():
             if args.mode == "apply":
                 if sha(path.read_bytes()) != current:
                     raise ValueError("Sway config changed during update; refusing")
-                atomic_replace(path, candidate)
+                transaction.write(path, candidate, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = sha(candidate)
                 changed_keys.add(key)
             continue
@@ -666,7 +698,8 @@ def main():
                     if (path.exists() or path.is_symlink()
                             or old_path.read_bytes() != old_bytes):
                         raise ValueError("Sway migration source/destination changed; refusing")
-                    atomic_replace(path, migration)
+                    transaction.write(path, migration, atomic_replace,
+                                      expected=None, check_expected=True)
                     if managed:
                         updated[key] = sha(migration)
                     changed_keys.add(key)
@@ -797,7 +830,8 @@ def main():
                             bin_dir.exists() and not bin_dir.is_dir()):
                         raise ValueError("Unsafe ~/.local/bin destination")
                     bin_dir.mkdir(mode=0o700, exist_ok=True)
-                atomic_replace(path, body)
+                transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = target
                 changed_keys.add(key)
             continue
@@ -813,7 +847,8 @@ def main():
             if args.mode == "apply":
                 if sha(path.read_bytes()) != current:
                     raise ValueError("Sway manual hotfix changed during update; refusing")
-                atomic_replace(path, body)
+                transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = target
                 changed_keys.add(key)
             continue
@@ -828,7 +863,8 @@ def main():
             if args.mode == "apply":
                 if git_blob_sha1(path.read_bytes()) not in LEGACY_MANAGER_GIT_BLOBS:
                     raise ValueError("Trial manager changed during update; refusing")
-                atomic_replace(path, body)
+                transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = target
                 changed_keys.add(key)
             continue
@@ -839,16 +875,36 @@ def main():
         counts["update"] += 1
         print(("UPDATE: " if args.mode == "apply" else "WOULD UPDATE: ") + key)
         if args.mode == "apply":
-            atomic_replace(path, body)
+            if path.is_symlink() or not path.is_file() or sha(path.read_bytes()) != current:
+                raise ValueError("Sway file changed during update; refusing: " + key)
+            transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
             updated[key] = target
             changed_keys.add(key)
     if args.mode == "apply":
-        atomic_replace(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n")
+        # Persist activation intent in the same transaction as the files and
+        # baseline. A failed live reload must not be forgotten on a retry
+        # merely because the installed bytes already match the new source.
+        changed_keys.update(pending_keys)
+        activation_body = None
+        if changed_keys:
+            activation_body = (json.dumps(sorted(changed_keys)) + "\n").encode()
+            transaction.write(activation_marker, activation_body, atomic_replace,
+                              expected=sha(activation_bytes) if activation_bytes is not None else None,
+                              check_expected=True)
+        transaction.write(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n",
+                          atomic_replace, expected=sha(manifest_bytes), check_expected=True)
+        transaction.commit()
         snapshot_menu_stock(home, "sway", updated)
     print("Summary: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     print("Personal config and user-modified files were never overwritten.")
     if args.mode == "apply":
         activate_in_running_sway(home, desired, changed_keys)
+        if activation_body is not None:
+            if regular_bytes(activation_marker)[0] != activation_body:
+                raise ValueError("Sway activation state changed during activation; review required")
+            activation_marker.unlink()
+            sync_dir(state)
         # Portal refresh is handled by activate_in_running_sway, only when
         # the backend has no xdpw PipeWire stream; never require a logout.
 
