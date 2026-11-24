@@ -212,7 +212,9 @@ assert 'return 1' in runtime[final_advisory:runtime.index('  log "Done."', final
 assert '  if ! validate_live; then\n    rollback_quickshell_update' in runtime
 assert '    warn_hyprland_session_restart\n    die "Live validation failed.' in runtime
 assert 'bash "$reconciler" --hyprland-upgrade' in runtime
-assert 'confirmation_text="Update applied. Hyprland config validation is deferred' in runtime
+assert 'confirmation_text="Primary managed configuration applied. Hyprland config validation is deferred' in runtime
+assert "No active Hyprland session was validated." in runtime
+assert "Separately managed Sway and Umbriel profiles are staged after acceptance." in runtime
 assert 'local reconciler="${data_home}/awtarchy/awtarchy-package-reconcile.sh"' in runtime
 mode = reconciler[reconciler.index('if (( HYPRLAND_UPGRADE_ONLY == 1 )); then'):]
 stop = mode.index('\nif (( NVIDIA_ROLLBACK_ONLY == 1 )); then')
