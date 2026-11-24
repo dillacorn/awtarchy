@@ -252,6 +252,26 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert "UPDATE: " + key in run("apply")
     assert missing.read_bytes() == desired[missing]
 
+    # Force the real sync to fail immediately after replacing its manifest.
+    # Both the QML and the previous manifest must be restored, not just one.
+    before = manifest.read_bytes()
+    real_replace = sway_sync.atomic_replace
+    def fail_after_manifest(path, body):
+        real_replace(path, body)
+        if path == manifest:
+            raise OSError("injected manifest failure")
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "atomic_replace", side_effect=fail_after_manifest):
+        try:
+            run("apply")
+        except OSError as error:
+            assert "injected manifest failure" in str(error)
+        else:
+            raise AssertionError("Injected Sway write failure reported success")
+    assert manifest.read_bytes() == before
+    assert missing.read_bytes() == desired[missing]
+    assert not (state / "compositor-transaction").exists()
+
     # Simulate a personal edit between initial scan and the generic write.
     real_sha = sway_sync.sha
     personal = b"// concurrent personal edit\n"
