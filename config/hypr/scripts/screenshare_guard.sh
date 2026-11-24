@@ -203,9 +203,9 @@ protected_value() {
 }
 
 ensure_files_locked() {
-    mkdir -p -- "$(dirname -- "$STATE_FILE")" "$(dirname -- "$SESSION_FILE")"
+    mkdir -p -- "$(dirname -- "$STATE_FILE")" "$(dirname -- "$SESSION_FILE")" || return 1
     if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
-        TMP_FILE="$(mktemp "${STATE_FILE}.tmp.XXXXXX")"
+        TMP_FILE="$(mktemp "${STATE_FILE}.tmp.XXXXXX")" || return 1
         printf '{}\n' >"$TMP_FILE" || return 1
         mv -f -- "$TMP_FILE" "$STATE_FILE" || return 1
         TMP_FILE=""
