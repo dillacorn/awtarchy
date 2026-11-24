@@ -48,6 +48,9 @@ Singleton {
         popupPosition: "automatic"
     })
     property var stateCommandQueue: []
+    property string activeStateCommand: ""
+    property int displaySettingsGeneration: 0
+    property var pendingDisplaySave: null
     property bool privacyRemapPending: false
     property bool openPreparing: false
     property bool panelPresented: false
@@ -539,6 +542,7 @@ Singleton {
     }
 
     function loadSavedView(targetScreen) {
+        displaySettingsGeneration += 1;
         if (!targetScreen)
             return;
         const persisted = BarState.notificationViewFor(targetScreen.name);
@@ -561,16 +565,24 @@ Singleton {
         });
     }
 
-    function acceptDraftAsSaved() {
-        savedView = ({
-            width: livePanelWidth,
-            height: livePanelHeight,
-            textScale: effectiveTextScale,
-            iconScale: effectiveIconScale,
-            captureAllowed: captureAllowed,
-            popupLimit: effectivePopupLimit,
-            popupPosition: effectivePopupPosition
-        });
+    function acceptDraftAsSaved(snapshot) {
+        // A successful write acknowledges exactly the values sent, never
+        // edits made while the asynchronous state writer was running.
+        savedView = Object.assign({}, snapshot.view, { captureAllowed: savedView.captureAllowed });
+    }
+
+    function finishDisplaySave(success) {
+        const snapshot = pendingDisplaySave;
+        pendingDisplaySave = null;
+        if (!snapshot || snapshot.generation !== displaySettingsGeneration
+                || snapshot.monitor !== activeMonitorName)
+            return;
+        if (success) {
+            acceptDraftAsSaved(snapshot);
+            settingsMessage = "Saved Notification settings for " + snapshot.monitor;
+        } else {
+            settingsMessage = "Settings write failed; changes were not saved";
+        }
     }
 
     function discardDraft() {
@@ -592,32 +604,40 @@ Singleton {
     }
 
     function runNextStateCommand() {
-        if (stateWriter.running || stateCommandQueue.length === 0)
+        if (stateWriter.running || activeStateCommand.length > 0 || stateCommandQueue.length === 0)
             return;
         const nextCommand = stateCommandQueue[0];
         stateCommandQueue = stateCommandQueue.slice(1);
-        stateWriter.exec([stateScript, ...nextCommand]);
+        activeStateCommand = nextCommand[0];
+        // Invoke the known shell so a missing backend produces an exit
+        // status rather than a failed-to-start Process with no acknowledgment.
+        stateWriter.exec(["bash", stateScript, ...nextCommand]);
     }
 
     function saveDisplaySettings() {
-        if (activeMonitorName.length === 0)
+        const monitor = activeMonitorName;
+        if (monitor.length === 0 || !settingsDirty || pendingDisplaySave !== null)
             return;
+        const view = ({
+            width: livePanelWidth,
+            height: livePanelHeight,
+            textScale: effectiveTextScale,
+            iconScale: effectiveIconScale,
+            popupLimit: effectivePopupLimit,
+            popupPosition: effectivePopupPosition
+        });
+        pendingDisplaySave = ({
+            monitor: monitor, generation: displaySettingsGeneration, view: view
+        });
+        panelWidthOverride = view.width;
+        panelHeightOverride = view.height;
+        settingsMessage = "Saving Notification settings for " + monitor;
         queueStateCommand([
-            "save-flyout", "notifications", activeMonitorName,
-            String(livePanelWidth), String(livePanelHeight),
-            String(effectiveTextScale), String(effectiveIconScale),
-            captureAllowed ? "true" : "false"
+            "save-flyout", "notifications", monitor,
+            String(view.width), String(view.height),
+            String(view.textScale), String(view.iconScale),
+            "keep", String(view.popupLimit), view.popupPosition
         ]);
-        queueStateCommand([
-            "set-notification-popup-limit", String(effectivePopupLimit)
-        ]);
-        queueStateCommand([
-            "set-notification-popup-position", activeMonitorName, effectivePopupPosition
-        ]);
-        panelWidthOverride = livePanelWidth;
-        panelHeightOverride = livePanelHeight;
-        acceptDraftAsSaved();
-        settingsMessage = "Saved Notification settings for " + activeMonitorName;
     }
 
     function resetDisplaySettings() {
@@ -919,9 +939,17 @@ Singleton {
 
     Process {
         id: stateWriter
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
+            const success = exitCode === 0 && exitStatus === 0;
+            const finished = root.activeStateCommand;
+            root.activeStateCommand = "";
+            if (finished === "save-flyout")
+                root.finishDisplaySave(success);
+            else if (!success)
+                root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
-            privacyRuleUpdater.exec([root.runtimeRulesScript]);
+            if (success)
+                privacyRuleUpdater.exec([root.runtimeRulesScript]);
             Qt.callLater(() => root.runNextStateCommand());
         }
     }
