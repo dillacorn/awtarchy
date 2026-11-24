@@ -16,6 +16,7 @@ on:
       - 'config/quickshell/**'
       - 'local/bin/awtarchy'
       - 'tests/test-umbriel-trial.py'
+      - 'tests/test-umbriel-config-merge.py'
       - 'tests/test-umbriel-mode-persistence.py'
       - 'tests/test-compositor-workspace-routing-parity.py'
       - 'tests/test-umbriel-display-persistence.py'
@@ -61,6 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/test-umbriel-trial.py
+          python3 tests/test-umbriel-config-merge.py
           python3 tests/test-umbriel-mode-persistence.py
           python3 tests/test-compositor-workspace-routing-parity.py
           python3 tests/test-umbriel-display-persistence.py

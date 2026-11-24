@@ -316,6 +316,13 @@ upgrade paths, and test optional-compositor-only installations.
   `awtarchy/*.toml` files, preserves modified content, migrates the optional
   user-authored display editor include, and retains original paths.
   Old files must never be removed automatically.
+- The primary Umbriel config.toml supports direct personal edits. Preserve-mode
+  staging uses the pristine stock ancestor (content-addressed snapshots), a
+  three-way text merge, and conservative historical recovery for provably
+  independent personal settings when a baseline is absent. Validate the
+  effective native include stack, back up before replacing, and abort the
+  Umbriel component on conflicts or untrusted ancestry before shell staging.
+  Never mark a merged user file as pristine stock. Do not require custom.toml.
 
 ### Mandatory compositor-parity integration contract
 

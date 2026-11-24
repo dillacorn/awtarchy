@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Direct edits, historical repair, conflicts and repeated Umbriel updates."""
+from pathlib import Path
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import tomllib
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "compositors/umbriel"
+sys.path.insert(0, str(SOURCE))
+import sync
+from config_merge import merge_config, stock_path
+
+historical = next(p.read_bytes() for p in (SOURCE / "config-history").glob("*.toml")
+                  if b'[layout]\nmode = "dwindle"\ngap = 6\n' in p.read_bytes()
+                  and b'"Super+D" = "spawn bash ~/.config/umbriel/awtarchy/ipc.sh launcher toggle"' in p.read_bytes()
+                  and b"awtarchy-umbriel-quickshell" not in p.read_bytes())
+local = historical.replace(b"[layout]\n", b'[output.DP-1]\nmode = "2560x1440@165.080"\n\n\n[layout]\n', 1).replace(b"gap = 6\n", b"gap = 1\n", 1)
+assert hashlib.sha256(local).hexdigest() == "5e3fcaf7762cad8fa3822e6a4df27b0dedb9692949f012cd48fb16ccb65fff82"
+stock = (SOURCE / "config.toml").read_bytes()
+
+with tempfile.TemporaryDirectory() as tmp:
+    state = Path(tmp)
+    merged, reason = merge_config(ROOT, state, None, local, stock)
+    assert reason == "recovered historical baseline"
+    cfg = tomllib.loads(merged.decode())
+    assert cfg["layout"]["gap"] == 1
+    assert cfg["output"]["DP-1"]["mode"] == "2560x1440@165.080"
+    assert cfg["input"]["keyboard"]["numlock_toggle"] is False
+    assert cfg["keybinds"]["Super+F"] == "window-toggle-floating"
+    assert "/awtarchy/scripts/ipc.sh" in cfg["keybinds"]["Super+D"]
+    assert any(r.get("title_bar") == "off" and r.get("match", {}).get("app_id") ==
+               "^awtarchy-umbriel-quickshell$" for r in cfg["window_rule"])
+    stock_path(state, stock).write_bytes(stock)
+    edited = merged.replace(b"gap = 1\n", b"gap = 2\n", 1) + b"\n# personal comment\n"
+    target = stock.replace(b"drag_opacity = 1.0\n", b"drag_opacity = 0.9\n", 1)
+    again, reason = merge_config(ROOT, state, hashlib.sha256(stock).hexdigest(), edited, target)
+    cfg = tomllib.loads(again.decode())
+    assert cfg["layout"]["gap"] == 2
+    assert cfg["appearance"]["drag_opacity"] == 0.9
+    assert b"# personal comment" in again
+    for bad, upstream, recorded in (
+        (edited, stock.replace(b"gap = 6\n", b"gap = 4\n", 1), hashlib.sha256(stock).hexdigest()),
+        (b"[unknown]\nfoo = true\n", stock, None),
+        (edited, target, "0"*64),
+    ):
+        try:
+            merge_config(ROOT, state, recorded, bad, upstream)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Unsafe merge accepted")
+
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp) / "home"
+    home.mkdir()
+    with patch.object(sync.os, "geteuid", return_value=1000) if os.geteuid() == 0 else patch.object(sync.os, "geteuid", wraps=os.geteuid):
+        sync.reconcile(ROOT, home, "apply")
+        primary = home / ".config/umbriel/awtarchy/config/config.toml"
+        state = home / ".local/state/awtarchy"
+        manifest = state / "umbriel-managed-baseline.json"
+        data = json.loads(manifest.read_text())
+        key = str(primary.relative_to(home))
+        data["hashes"].pop(key)
+        manifest.write_text(json.dumps(data))
+        primary.write_bytes(local)
+        display = primary.parent / "display.toml"
+        display.write_text('[output."DP-1"]\nscale = 1.0\n')
+        before = manifest.read_bytes()
+        sync.reconcile(ROOT, home, "preview")
+        assert primary.read_bytes() == local and manifest.read_bytes() == before
+        sync.reconcile(ROOT, home, "apply")
+        assert primary.read_bytes() == merged
+        assert any(p.read_bytes() == local for p in primary.parent.glob("config.toml.backup-*"))
+        assert json.loads(manifest.read_text())["hashes"][key] == hashlib.sha256(stock).hexdigest()
+        assert stock_path(state, stock).read_bytes() == stock
+        assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
+        sync.reconcile(ROOT, home, "apply")
+        assert primary.read_bytes() == merged
+        # Fail before any shell staging if the ancestor is unknown.
+        data = json.loads(manifest.read_text())
+        data["hashes"][key] = "0"*64
+        manifest.write_text(json.dumps(data))
+        manager = home / ".config/umbriel/awtarchy/scripts/quickshell.sh"
+        manager.unlink()
+        try:
+            sync.reconcile(ROOT, home, "apply")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Unknown ancestor did not block update")
+        assert not manager.exists() and primary.read_bytes() == merged
+
+print("PASS: historical Umbriel recovery, direct edits, backups, stock snapshots, conflicts and repeated updates")

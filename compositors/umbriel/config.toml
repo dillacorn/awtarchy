@@ -11,6 +11,9 @@
 # Monitor settings are target-compositor state. A guarded first-install display
 # import may populate them; do not import source-compositor keybindings.
 # github.com/dillacorn/awtarchy/tree/main/compositors/umbriel
+# Personal settings may be edited directly here. Awtarchy updates merge
+# them against a trusted stock baseline, with backups and native validation.
+# Use the display editor for persistent monitor settings when possible.
 
 # ───────────────────────────────────────────────────────────────────────────────
 # MONITORS
