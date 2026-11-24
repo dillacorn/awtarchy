@@ -252,6 +252,29 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert "UPDATE: " + key in run("apply")
     assert missing.read_bytes() == desired[missing]
 
+    # Live activation can fail after the transaction is committed. On retry
+    # with identical stock, the original pending keys still need activation.
+    activation_marker = state / "sway-activation-pending.json"
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "activate_in_running_sway", side_effect=ValueError("injected reload failure")):
+        try:
+            run("apply")
+        except ValueError as error:
+            assert "injected reload failure" in str(error)
+        else:
+            raise AssertionError("Failed Sway reload reported success")
+    assert missing.read_bytes() == future[missing]
+    assert json.loads(manifest.read_text())[key] == digest(future[missing])
+    assert key in json.loads(activation_marker.read_text())
+    assert not (state / "compositor-transaction").exists()
+    with patch.object(sway_sync, "expected_files", return_value=future), \
+         patch.object(sway_sync, "activate_in_running_sway") as retry:
+        assert "still require activation" in run("apply")
+        assert key in retry.call_args.args[2]
+    assert not activation_marker.exists()
+    assert "UPDATE: " + key in run("apply")
+    assert missing.read_bytes() == desired[missing]
+
     # Force the real sync to fail immediately after replacing its manifest.
     # Both the QML and the previous manifest must be restored, not just one.
     before = manifest.read_bytes()
