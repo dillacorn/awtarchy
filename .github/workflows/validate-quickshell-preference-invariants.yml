@@ -6,6 +6,12 @@ on:
       - 'config/hypr/scripts/quickshell_application_state.sh'
       - 'config/awtarchy/scripts/quickshell_application_state.sh'
       - 'config/quickshell/**'
+      - 'config/hypr/scripts/quickshell.sh'
+      - 'config/hypr/scripts/screenshare_guard.sh'
+      - 'config/hypr/scripts/quickshell_lockscreen_editor_save.sh'
+      - 'local/bin/awtarchy'
+      - 'local/share/awtarchy/awtarchy-runtime.sh'
+      - 'tests/test-multicompositor-update-state.py'
       - 'tests/test-quickshell-preference-invariants.py'
       - '.github/workflows/validate-quickshell-preference-invariants.yml'
   push:
@@ -14,6 +20,12 @@ on:
       - 'config/hypr/scripts/quickshell_application_state.sh'
       - 'config/awtarchy/scripts/quickshell_application_state.sh'
       - 'config/quickshell/**'
+      - 'config/hypr/scripts/quickshell.sh'
+      - 'config/hypr/scripts/screenshare_guard.sh'
+      - 'config/hypr/scripts/quickshell_lockscreen_editor_save.sh'
+      - 'local/bin/awtarchy'
+      - 'local/share/awtarchy/awtarchy-runtime.sh'
+      - 'tests/test-multicompositor-update-state.py'
       - 'tests/test-quickshell-preference-invariants.py'
       - '.github/workflows/validate-quickshell-preference-invariants.yml'
   workflow_dispatch:
@@ -34,4 +46,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fish jq util-linux
       - name: Execute state backend and shell compatibility tests
-        run: python3 tests/test-quickshell-preference-invariants.py
+        run: |
+          python3 tests/test-quickshell-preference-invariants.py
+          python3 tests/test-multicompositor-update-state.py
