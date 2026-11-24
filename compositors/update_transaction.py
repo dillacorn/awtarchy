@@ -254,3 +254,38 @@ class ComponentTransaction:
             if self.lock is not None:
                 os.close(self.lock)
                 self.lock = None
+
+
+def recover_pending(home):
+    """Recover the interrupted optional transaction before a primary update."""
+    home = Path(home)
+    trusted_dir(home)
+    state = home / ".local/state/awtarchy"
+    for directory in (home / ".local", home / ".local/state", state):
+        if not os.path.lexists(directory):
+            return
+        trusted_dir(directory)
+    pending = state / "compositor-transaction"
+    if not os.path.lexists(pending):
+        return
+    trusted_dir(pending)
+    owner, _ = regular_bytes(pending / "owner")
+    if owner not in (b"sway", b"umbriel"):
+        raise ValueError("Unknown interrupted compositor transaction owner")
+    with ComponentTransaction(home, owner.decode(), True):
+        pass
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("recover",))
+    args = parser.parse_args()
+    try:
+        if os.geteuid() == 0:
+            raise ValueError("Run compositor recovery as the normal user")
+        recover_pending(Path.home().resolve())
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("Compositor transaction recovery: " + str(error), file=sys.stderr)
+        sys.exit(1)
