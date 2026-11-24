@@ -743,6 +743,23 @@ default_floating = true
 default_floating_size = { width = 0.45, height = 0.50 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
+# Ordinary flyouts also have an exact title-based geometry fallback. Some
+# Qt/Quickshell builds or launch environments can publish an unexpected app
+# ID. Keep these specific surfaces floating and undecorated even in that
+# case. Never grant capture access by title alone: the canonical app-id
+# Public exception below is still the only permitted opt-in.
+[[window_rule]]
+match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center) (Pending|Protected|Public)$"
+default_floating = true
+default_maximize = false
+default_fullscreen = false
+border_width = 0
+outer_border_width = 0
+corner_radius = 0
+title_bar = "off"
+shadow = false
+block_capture = true
+
 # Umbriel's capture API excludes XDG windows, not Quickshell layer-shell.
 # The dedicated WireGuard FloatingWindow in the Awtarchy Umbriel Quickshell
 # uses this shell-wide app-id. Install the rule BEFORE mapping VPN contents;

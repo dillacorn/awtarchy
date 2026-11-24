@@ -290,6 +290,32 @@ assert protected_shell is not None
 assert protected_shell["block_capture"] is True
 assert protected_shell["default_floating"] is True
 assert protected_shell["title_bar"] == "off"
+# The visible flyout title remains a narrow fallback if the native app ID
+# differs. Never broaden the Public capture exception or include the VPN
+# in this fallback. Normal native positioning rules remain authoritative.
+fallback_pattern = (
+    "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
+    "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center) "
+    "(Pending|Protected|Public)$"
+)
+fallbacks = [rule for rule in config["window_rule"]
+             if rule.get("match") == {"title": fallback_pattern}]
+assert len(fallbacks) == 1
+fallback = fallbacks[0]
+assert fallback["default_floating"] is True
+assert fallback["default_maximize"] is False
+assert fallback["default_fullscreen"] is False
+assert fallback["title_bar"] == "off"
+assert fallback["block_capture"] is True
+assert fallback["border_width"] == fallback["outer_border_width"] == 0
+for role in ("launcher", "clipboard", "notifications", "quick-settings",
+             "network", "bluetooth", "battery"):
+    for placement in position_module.POSITIONS:
+        for state in ("Pending", "Protected", "Public"):
+            assert re.fullmatch(fallback_pattern, f"Awtarchy Flyout {role} {placement} {state}")
+assert not re.fullmatch(fallback_pattern, "Awtarchy Flyout vpn center Protected")
+assert not re.fullmatch(fallback_pattern, "Awtarchy Flyout launcher center Public extra")
+assert config["window_rule"].index(fallback) < config["window_rule"].index(protected_shell)
 public_rules = [r for r in config["window_rule"]
                 if r.get("match", {}).get("app_id") ==
                     "^awtarchy-umbriel-quickshell$"
@@ -1028,6 +1054,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         initial_baseline = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
         restored_manager = home / ".config/umbriel/awtarchy/scripts/quickshell.sh"
         expected_manager = restored_manager.read_bytes()
+        manager_text = expected_manager.decode("utf-8")
+        assert 'nohup env QS_APP_ID=awtarchy-umbriel-quickshell qs -c "$CONFIG_NAME"' in manager_text
+        assert 'if [[ "$CONFIG_NAME" == awtarchy-umbriel ]]; then' in manager_text
+        assert 'export QS_APP_ID=' not in manager_text
+        subprocess.run(["bash", "-n", str(restored_manager)], check=True)
         initial_baseline.unlink()
         restored_manager.unlink()
         sync.reconcile(ROOT, home, "preview")
