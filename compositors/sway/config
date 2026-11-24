@@ -308,6 +308,8 @@ bindsym Mod4+q kill
 bindsym Mod4+Shift+q kill
 bindsym Mod1+Shift+q kill
 bindsym Mod1+F4 kill
+bindsym Mod1+f floating toggle
+bindsym Mod4+f floating toggle
 bindsym Mod1+Control+f fullscreen toggle
 bindsym Mod4+Control+f fullscreen toggle
 # Sway toggles split orientation but lacks Hyprland's distinct swapsplit.
@@ -521,6 +523,7 @@ mode "noalt" {
     bindsym Mod4+Shift+q kill
     bindsym Mod1+Shift+q kill
     bindsym Mod1+F4 kill
+    bindsym Mod4+f floating toggle
     bindsym Mod4+Control+f fullscreen toggle
     bindsym Mod4+r split toggle
     bindsym Mod4+Shift+r split toggle
@@ -620,6 +623,7 @@ mode "mouse" {
 # Pass normal Super and Alt shortcuts into VM software; keep host escapes.
 mode "vm" {
     bindsym Mod4+Mod1+q kill
+    bindsym Mod4+Mod1+f floating toggle
     bindsym Mod4+Mod1+p exec bash $trial/ipc.sh launcher toggle
     bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
     bindsym Mod4+Mod1+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'

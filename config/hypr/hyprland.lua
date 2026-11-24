@@ -378,6 +378,7 @@ if hl.plugin and hl.plugin.hyprbars and hl.plugin.hyprbars.add_button then
     for _, button in ipairs({
         { bg_color = "rgb(1e1e1e)", fg_color = "rgb(d0d0d0)", size = 20, icon = "", action = "hyprctl dispatch 'hl.dsp.window.close()'" },
         { bg_color = "rgb(1e1e1e)", fg_color = "rgb(d0d0d0)", size = 20, icon = "󰨤", action = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\" })'" },
+        { bg_color = "rgb(1e1e1e)", fg_color = "rgb(d0d0d0)", size = 20, icon = "", action = "hyprctl dispatch 'hl.dsp.window.float({ action = \"toggle\" })'" },
     }) do
         hl.plugin.hyprbars.add_button(button)
     end
@@ -959,7 +960,9 @@ for _, bind in ipairs({
     { "ALT + SHIFT + R", hl.dsp.layout("togglesplit") },
     { "SUPER + R", hl.dsp.layout("swapsplit") },
     { "SUPER + SHIFT + R", hl.dsp.layout("togglesplit") },
+    { "ALT + F", hl.dsp.window.float({ action = "toggle" }) },
     { "ALT + CTRL + F", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }) },
+    { "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },
     { "SUPER + CTRL + F", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }) },
     { "ALT + TAB", hl.dsp.window.cycle_next({ next = true }) },
     { "ALT + TAB", (hl.dsp.window.bring_to_top and hl.dsp.window.bring_to_top() or hl.dsp.window.alter_zorder({ mode = "top" })) },
@@ -1230,6 +1233,7 @@ hl.define_submap("noalt", function()
         { "SUPER + Y", hl.dsp.window.pin() },
         { "SUPER + SHIFT + R", hl.dsp.layout("togglesplit") },
         { "SUPER + R", hl.dsp.layout("swapsplit") },
+        { "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },
         { "SUPER + CTRL + F", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }) },
         { "ALT + TAB", hl.dsp.window.cycle_next({ next = true }) },
         { "ALT + TAB", (hl.dsp.window.bring_to_top and hl.dsp.window.bring_to_top() or hl.dsp.window.alter_zorder({ mode = "top" })) },
@@ -1345,6 +1349,7 @@ hl.define_submap("mouse", function()
     -- focused applications while mouse mode is active.
     hl.bind("mouse:272", hl.dsp.window.drag(), { mouse = true })
     hl.bind("mouse:273", hl.dsp.window.resize(), { mouse = true })
+    hl.bind("mouse:274", hl.dsp.window.float({ action = "toggle" }), {})
 
     -- Submap binds in "mouse"  (Toggle off/on)
     hl.bind("SUPER + ALT + M", hl.dsp.exec_cmd(mouse_off), {})
@@ -1363,6 +1368,7 @@ hl.define_submap("vm", function()
     -- Binds
     for _, bind in ipairs({
         { "SUPER + ALT + Q", hl.dsp.window.close(), {} },
+        { "SUPER + ALT + F", hl.dsp.window.float({ action = "toggle" }), {} },
         { "SUPER + ALT + P", hl.dsp.exec_cmd(app_launcher), {} },
         { "SUPER + ALT + A", hl.dsp.exec_cmd(default_apps), {} },
         { "SUPER + ALT + C", hl.dsp.exec_cmd(calculator), {} },
@@ -1376,6 +1382,7 @@ hl.define_submap("vm", function()
         { "SUPER + ALT + SPACE", hl.dsp.exec_cmd(notification_dismiss), { repeating = true } },
         { "SUPER + ALT + mouse:272", hl.dsp.window.drag(), { mouse = true } },
         { "SUPER + ALT + mouse:273", hl.dsp.window.resize(), { mouse = true } },
+        { "SUPER + ALT + mouse:274", hl.dsp.window.float({ action = "toggle" }), {} },
     }) do
         hl.bind(bind[1], bind[2], bind[3])
     end

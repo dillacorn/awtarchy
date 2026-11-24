@@ -43,15 +43,22 @@ fi
 bind_count="$(grep -Fc '{ "SUPER + ALT + F", floating_windows_toggle },' "$HYPR_LUA" || true)"
 [[ "$bind_count" == 0 ]] \
     || fail 'SUPER+ALT+F must not toggle persistent floating-spawn mode outside VM'
-if grep -Eq 'hl\.dsp\.window\.float\(\{ action = (\\)?"toggle' "$HYPR_LUA"; then
-    fail 'Hyprland still exposes a manual floating toggle'
-fi
-if grep -Eq '^[[:space:]]*bindsym .* floating toggle$' "$ROOT/compositors/sway/config"; then
-    fail 'Sway still exposes a manual floating toggle'
-fi
-if grep -Fq '= "window-toggle-floating"' "$ROOT/compositors/umbriel/config.toml"; then
-    fail 'Umbriel still exposes a manual floating toggle'
-fi
+contains "$HYPR_LUA" '{ "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },' \
+    'existing SUPER+F focused-window float/tile bind changed or disappeared'
+contains "$HYPR_LUA" '{ "SUPER + ALT + F", hl.dsp.window.float({ action = "toggle" }), {} },' \
+    'VM SUPER+ALT+F active-window floating bind changed or disappeared'
+contains "$HYPR_LUA" '{ "ALT + F", hl.dsp.window.float({ action = "toggle" }) },' \
+    'ALT+F active-window floating bind changed or disappeared'
+[[ "$(grep -Fc '{ "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },' "$HYPR_LUA")" == 2 ]] \
+    || fail 'Hyprland normal and noalt SUPER+F bindings must both remain'
+for bind in 'bindsym Mod1+f floating toggle' 'bindsym Mod4+Mod1+f floating toggle'; do
+    contains "$ROOT/compositors/sway/config" "$bind" "Sway lost per-window bind: $bind"
+done
+[[ "$(grep -Fc 'bindsym Mod4+f floating toggle' "$ROOT/compositors/sway/config")" == 2 ]] \
+    || fail 'Sway normal and noalt SUPER+F bindings must both remain'
+for bind in '"Super+F"' '"Alt+F"' '"submap[noalt],Super+F"' '"submap[vm],Super+Alt+F"'; do
+    contains "$ROOT/compositors/umbriel/config.toml" "$bind = \"window-toggle-floating\"" "Umbriel lost per-window bind: $bind"
+done
 
 contains "$STATE_QML" 'pragma Singleton' \
     'FloatingWindowsState is not a singleton'

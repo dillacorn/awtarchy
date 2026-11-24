@@ -330,6 +330,8 @@ numlock_toggle = false
 "Super+Escape" = "session-quit"
 "Alt+Tab" = "window-focus-next"
 "Alt+Shift+Tab" = "window-focus-previous"
+"Super+F" = "window-toggle-floating"
+"Alt+F" = "window-toggle-floating"
 "Super+Ctrl+F" = "window-toggle-fullscreen"
 # Umbriel can toggle Dwindle split orientation but cannot exactly swap
 # the two children of the focused Hyprland split with a single native action.
@@ -543,6 +545,7 @@ numlock_toggle = false
 "submap[noalt],Alt+Tab" = "window-focus-next"
 "submap[noalt],Alt+Shift+Tab" = "window-focus-previous"
 "submap[noalt],Super+Shift+Q" = "window-close"
+"submap[noalt],Super+F" = "window-toggle-floating"
 "submap[noalt],Super+Ctrl+F" = "window-toggle-fullscreen"
 "submap[noalt],Super+Shift+R" = "layout-toggle-split"
 "submap[noalt],Super+Y" = "window-toggle-pinned"
@@ -635,6 +638,7 @@ numlock_toggle = false
 
 # Leave bare Escape for the VM and Quickshell; host actions use Super+Alt.
 "submap[vm],Super+Alt+Q" = "window-close"
+"submap[vm],Super+Alt+F" = "window-toggle-floating"
 "submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
 "submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc qalc"

@@ -14,6 +14,7 @@ on:
       - RELEASE_NOTES/v4.4.1.md
       - RELEASE_NOTES/v4.4.2.md
       - RELEASE_NOTES/v4.4.3.md
+      - RELEASE_NOTES/v4.4.4.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -31,6 +32,7 @@ on:
       - RELEASE_NOTES/v4.4.1.md
       - RELEASE_NOTES/v4.4.2.md
       - RELEASE_NOTES/v4.4.3.md
+      - RELEASE_NOTES/v4.4.4.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -70,6 +72,13 @@ jobs:
             --title "Awtarchy v4.4.3: Flyout and Floating Mode Reliability" \
             --notes RELEASE_NOTES/v4.4.3.md \
             --previous RELEASE_NOTES/v4.4.2.md
+      - name: Check exact v4.4.4 candidate title, notes and previous release
+        run: |
+          python3 .github/scripts/validate-stable-release-notes.py \
+            --version v4.4.4 \
+            --title "Awtarchy v4.4.4: Restore Window Floating Shortcuts" \
+            --notes RELEASE_NOTES/v4.4.4.md \
+            --previous RELEASE_NOTES/v4.4.3.md
       - name: Canonical installation and update docs
         run: bash tests/test-install-update-docs.sh
       - name: Release readiness and publication safety contracts

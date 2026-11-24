@@ -101,6 +101,17 @@ gate must reject every other open issue and every open PR. No later release
 inherits this exception. The affected CachyOS machine has not yet confirmed
 the flyout fix. Do not claim requester-aware portal placement is fixed.
 
+### Approved v4.4.4 one-release deferral
+
+The maintainer explicitly approved v4.4.4 restoring native per-window
+floating controls in all three compositors, with #397 remaining open
+beyond historical exemptions #229/#295. Global Floating Windows mode
+remains owned by Quick Settings. Preserve the v4.4.3 Umbriel flyout
+fixes. The v4.4.4-only gate rejects every other open issue and all open
+PRs; no future release inherits this exception. Full candidate and main
+CI must pass before delivery; physical runtime retesting of the restored
+shortcuts is not yet recorded.
+
 ## Supplemental LLM working guidance
 
 The project maintainer also publishes general evidence-first LLM working guidance at:
@@ -638,7 +649,7 @@ Use existing tests as regression guards and add focused coverage when a bug can 
 - Treat `config/hypr/hyprland.lua` as the current primary configuration format.
 - Follow existing `hl.*` conventions instead of converting sections back to `hyprland.conf` syntax.
 - Verify current Hyprland syntax and behavior when version-sensitive.
-- Keep Floating Windows mode changes exclusively in Quick Settings. Do not provide focused-window floating toggles in default, noalt, mouse, or VM bindings or title-bar controls. The bar indicator may open Quick Settings, but must not change the mode directly. Preserve automatic floating rules, fullscreen, dragging, and resizing.
+- Keep persistent global Floating Windows spawn-mode changes exclusively in Quick Settings; the bar indicator may open Quick Settings, but must not change the mode directly. Retain the distinct native focused-window float/tile controls in all compositors (Super+F, Alt+F, noalt Super+F, VM Super+Alt+F, and existing Hyprland mouse/title-bar controls). Do not bind a shortcut to persistent global floating-spawn mode. Preserve automatic floating rules, fullscreen, dragging, and resizing.
 - Plugin behavior may depend on Hyprland/hyprpm ABI state. Inspect current plugin/reload helpers before changing plugin startup behavior.
 - Do not resurrect temporary regression patches after upstream behavior no longer requires them.
 

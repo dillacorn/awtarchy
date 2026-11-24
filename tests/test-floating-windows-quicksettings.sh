@@ -36,10 +36,9 @@ steam_tile_line="$(grep -nF 'title = "^(Steam)$" }, tile = true })' "$HYPR_LUA" 
     && "$global_float_line" -lt "$steam_tile_line" ]] \
   || fail 'global Floating Windows rule must preserve later game/force-tile rules'
 
-# Floating mode is owned by Quick Settings, not a focused-window shortcut.
-if grep -Fq 'hl.dsp.window.float({ action = "toggle" })' "$HYPR_LUA"; then
-  fail 'Hyprland per-window floating toggle returned'
-fi
+# Manual per-window control remains available with or without the preference.
+contains "$HYPR_LUA" '{ "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },' \
+  'existing SUPER+F per-window floating toggle changed or disappeared'
 
 # The native window-behavior control belongs directly beside the existing title
 # bar control and must not introduce another plugin or privileged workflow.
@@ -59,7 +58,7 @@ contains "$CARD" 'GLOBAL MODE ACTIVE: new windows open floating by default.' \
   'Floating Windows card does not explain enabled behavior'
 contains "$CARD" 'Existing windows keep their current state.' \
   'Floating Windows card does not explain map-time behavior'
-contains "$CARD" 'Use this setting to change the global spawn mode.' \
+contains "$CARD" 'Use this setting to change the global spawn mode; SUPER+F only changes the focused window.' \
   'Floating Windows card does not make Quick Settings ownership clear'
 if grep -Fq 'SUPER+ALT+F' "$CARD"; then
   fail 'Floating Windows card still advertises the removed persistent-mode hotkey'
