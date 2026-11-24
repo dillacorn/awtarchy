@@ -17,6 +17,7 @@ import tempfile
 import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
+from update_transaction import ComponentTransaction, regular_bytes
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config_merge import merge_config, stock_path, regular as regular_stock
 
@@ -429,12 +430,18 @@ def reconcile(repo: Path, home: Path, mode: str):
     if home.is_symlink() or not home.is_dir():
         raise ValueError("Unsafe home directory")
     safe_directories(home)
+    with ComponentTransaction(home, "umbriel", mode == "apply") as transaction:
+        reconcile_profile(repo, home, mode, transaction)
+
+
+def reconcile_profile(repo, home, mode, transaction):
     state = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
     previous_state = home / ".local/state/awtarchy/umbriel-trial-baseline.json"
     for candidate in (state, previous_state):
         if candidate.is_symlink() or (candidate.exists() and (
                 not candidate.is_file() or candidate.stat().st_uid != os.geteuid())):
             raise ValueError("Unsafe Umbriel managed baseline")
+    baseline_bytes, _ = regular_bytes(state)
     baseline = {}
     config_base = None
     # Adopt the existing exact-hash manifest; retain it as rollback evidence.
@@ -652,7 +659,8 @@ def reconcile(repo: Path, home: Path, mode: str):
                        "WOULD MIGRATE PERSONAL ") + str(destination.relative_to(home)))
                 if mode == "apply":
                     destination.parent.mkdir(parents=True, exist_ok=True)
-                    atomic_write(destination, old_bytes, False)
+                    transaction.write(destination, old_bytes, atomic_write, False,
+                                      expected=None, check_expected=True)
         content = personalized.get(target, desired[target])
         if target == main_config:
             content = merged_main
@@ -669,7 +677,9 @@ def reconcile(repo: Path, home: Path, mode: str):
                       " (" + merge_reason + ")")
                 if mode == "apply":
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    atomic_write(target, content, existing is not None)
+                    transaction.write(target, content, atomic_write, existing is not None,
+                                      expected=digest(existing) if existing is not None else None,
+                                      check_expected=True)
                 changes += 1
             continue
         if existing == content:
@@ -684,7 +694,8 @@ def reconcile(repo: Path, home: Path, mode: str):
                    "INSTALL " if mode == "apply" else "WOULD INSTALL ") + key)
             if mode == "apply":
                 target.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write(target, content, False)
+                transaction.write(target, content, atomic_write, False,
+                                  expected=None, check_expected=True)
                 if not is_personal_migration:
                     updated[key] = expected
             continue
@@ -700,13 +711,17 @@ def reconcile(repo: Path, home: Path, mode: str):
             # Never turn a stale baseline into authority over a newer edit.
             if target.is_symlink() or not target.is_file() or target.read_bytes() != existing:
                 raise ValueError("Umbriel file changed during update; preserving " + key)
-            atomic_write(target, content, True)
+            transaction.write(target, content, atomic_write, True,
+                              expected=digest(existing), check_expected=True)
             updated[key] = expected
     if mode == "apply":
         state.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(state, (json.dumps({"version": 1, "hashes": updated,
+        transaction.write(state, (json.dumps({"version": 1, "hashes": updated,
                      "config_base_sha256": digest(stock)},
-                     indent=2, sort_keys=True) + "\n").encode(), bool(state.exists()))
+                     indent=2, sort_keys=True) + "\n").encode(), atomic_write, bool(state.exists()),
+                     expected=digest(baseline_bytes) if baseline_bytes is not None else None,
+                     check_expected=True)
+        transaction.commit()
         snapshot_menu_stock(home, "umbriel", updated)
         atomic_write(status, b"merged\n" if merged_main != stock else b"current\n", False)
     print("Umbriel files: new=%s updated=%s preserved=%s"
