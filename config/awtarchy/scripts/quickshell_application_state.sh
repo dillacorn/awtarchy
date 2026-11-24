@@ -57,7 +57,7 @@ trap cleanup EXIT
 bootstrap_state() {
     mkdir -p "$(dirname "$STATE_FILE")"
 
-    if [[ ! -s "$STATE_FILE" ]] || ! jq -e 'type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
+    if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
         if [[ -x "$QUICKSHELL_SCRIPT" ]]; then
             "$QUICKSHELL_SCRIPT" dump-state >/dev/null 2>&1 || true
         fi
@@ -65,8 +65,14 @@ bootstrap_state() {
 }
 
 ensure_state_locked() {
-    if [[ ! -s "$STATE_FILE" ]] || ! jq -e 'type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
-        printf '{"enabled":true,"monitors":{},"launcher_sizes":{},"update_notifications_enabled":true}\n' >"$STATE_FILE"
+    if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
+        new_tmp
+        printf '{"enabled":true,"monitors":{},"launcher_sizes":{},"update_notifications_enabled":true}\n' >"$TMP_FILE"
+        commit_tmp
+    elif [[ -L "$STATE_FILE" || ! -f "$STATE_FILE" ]] ||
+        ! jq -es 'length == 1 and (.[0] | type == "object")' "$STATE_FILE" >/dev/null 2>&1; then
+        printf 'Invalid Quickshell state; preserved for recovery: %s\n' "$STATE_FILE" >&2
+        return 1
     fi
 }
 
@@ -1376,9 +1382,12 @@ lock_size() {
     jq \
         --arg monitor "$monitor" \
         --argjson width "$width" \
-        --argjson height "$height" '
+        --argjson height "$height" \
+        --argjson save_version "$SAVE_VERSION" '
+        def accepted: type == "object" and
+            ((.saved == true and ((.save_version | tonumber?) // 0) >= $save_version) or .locked == true);
         .launcher_sizes = (if (.launcher_sizes | type) == "object" then .launcher_sizes else {} end)
-        | .launcher_sizes[$monitor] = ((if (.launcher_sizes[$monitor] | type) == "object"
+        | .launcher_sizes[$monitor] = ((if (.launcher_sizes[$monitor] | accepted)
             then .launcher_sizes[$monitor] else {} end) + {
             width:$width,
             height:$height,
@@ -1881,7 +1890,9 @@ copy_view() {
         | .launcher_sizes = reduce $targets[] as $monitor
             (.launcher_sizes;
                 .[$monitor] as $current
-                | .[$monitor] = (((if ($current | type) == "object" then $current else {} end) + {
+                | .[$monitor] = (((if ($current | type) == "object" and
+                    (($current.saved == true and (($current.save_version | tonumber?) // 0) >= $save_version)
+                        or $current.locked == true) then $current else {} end) + {
                     width:$width,
                     height:$height,
                     text_scale:$text_scale,
