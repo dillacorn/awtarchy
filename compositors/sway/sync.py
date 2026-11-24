@@ -615,10 +615,12 @@ def main():
             # A new managed asset may have been installed by setup.sh after
             # the original baseline was recorded. Adopt only byte-for-byte
             # source matches, never arbitrary existing user files.
-            if key not in original:
+            if original.get(key) != target:
                 print(("ADOPT: " if args.mode == "apply" else "WOULD ADOPT: ")
                       + key + " (exact source match; no file write)")
                 if args.mode == "apply":
+                    if path.is_symlink() or not path.is_file() or sha(path.read_bytes()) != target:
+                        raise ValueError("Sway file changed during baseline reconciliation: " + key)
                     updated[key] = target
             counts["unchanged"] += 1
             continue
@@ -839,6 +841,8 @@ def main():
         counts["update"] += 1
         print(("UPDATE: " if args.mode == "apply" else "WOULD UPDATE: ") + key)
         if args.mode == "apply":
+            if path.is_symlink() or not path.is_file() or sha(path.read_bytes()) != current:
+                raise ValueError("Sway file changed during update; refusing: " + key)
             atomic_replace(path, body)
             updated[key] = target
             changed_keys.add(key)
