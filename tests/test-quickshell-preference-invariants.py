@@ -206,6 +206,58 @@ class PreferenceTests(unittest.TestCase):
                 self.run_helper(helper, *args, "5", "automatic")
                 self.assertEqual(self.read()["notification_popup_positions"], {"DP-2": "top-left"})
 
+    def test_cross_monitor_copy_is_atomic(self):
+        order = ["brightness", "output-volume", "bar", "display-effects",
+                 "submap", "wallpaper", "awtarchy", "smtty", "scheduler",
+                 "numlock", "title-bars"]
+        for helper in HELPERS:
+            for role, command, collection, options in (
+                ("notifications", "copy-flyout-with-popup-position",
+                 "notification_views", ["top-right"]),
+                ("quick-settings", "copy-flyout-with-layout",
+                 "quick_settings_views", [json.dumps(order), '["scheduler"]']),
+            ):
+                with self.subTest(helper=helper, role=role):
+                    self.seed({collection: {"DP-1": {"width": 900}},
+                               "capture_allowed": {"notifications": False},
+                               "notification_popup_positions": {"DP-1": "bottom-left"},
+                               "quick_settings_layouts": {"DP-1": {"order": order}},
+                               "unrelated": 42})
+                    before = self.state.read_bytes()
+                    args = [command, "420", "582", "100", "100"]
+                    invalid = ["invalid"] if role == "notifications" else ["[]", "[]"]
+                    bad = self.run_helper(helper, *args, *invalid, "DP-2", "DP-3", success=False)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertEqual(self.state.read_bytes(), before)
+                    fakebin = self.home / "fakebin"
+                    fakebin.mkdir(exist_ok=True)
+                    mv = fakebin / "mv"
+                    mv.write_text("#!/bin/sh\nprintf 'injected copy failure\\n' >&2\nexit 71\n")
+                    mv.chmod(0o755)
+                    old_path = self.env["PATH"]
+                    self.env["PATH"] = str(fakebin) + os.pathsep + old_path
+                    try:
+                        bad = self.run_helper(helper, *args, *options, "DP-2", "DP-3", success=False)
+                        self.assertNotEqual(bad.returncode, 0)
+                        self.assertIn("injected copy failure", bad.stderr)
+                        self.assertEqual(self.state.read_bytes(), before)
+                    finally:
+                        self.env["PATH"] = old_path
+                    self.run_helper(helper, *args, *options, "DP-2", "DP-3")
+                    after = self.read()
+                    self.assertEqual(after[collection]["DP-1"], {"width": 900})
+                    for monitor in ("DP-2", "DP-3"):
+                        self.assertEqual(after[collection][monitor]["width"], 420)
+                        if role == "notifications":
+                            self.assertEqual(after["notification_popup_positions"][monitor], "top-right")
+                        else:
+                            self.assertEqual(after["quick_settings_layouts"][monitor]["order"], order)
+                            self.assertEqual(after["quick_settings_layouts"][monitor]["hidden"], ["scheduler"])
+                    self.assertEqual(after["capture_allowed"], {"notifications": False})
+                    self.assertEqual(after["unrelated"], 42)
+                    self.assertEqual(after["notification_popup_positions"]["DP-1"], "bottom-left")
+                    self.assertEqual(after["quick_settings_layouts"]["DP-1"], {"order": order})
+
     def test_fish_and_bash_troubleshooting_wrapper(self):
         # The outer command is pasteable into either shell. Bash syntax is
         # inside the quoted child program, not interpreted by the login shell.
