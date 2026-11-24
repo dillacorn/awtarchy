@@ -181,6 +181,95 @@ class ComponentTests(unittest.TestCase):
         self.record("sway", "pending", "v4.4.7", self.a)
         self.assertEqual(self.read("sway")["applied_revision"], self.b)
 
+    def test_optional_component_orchestration_matrix(self):
+        # Execute the actual primary runtime's optional staging block. Only
+        # the compositor subprocesses and package inventory are simulated.
+        # The real component-record writer publishes state into a fixture.
+        source = RUNTIME.read_text()
+        start = source.index("  local optional_update_failed=0 component_failed=0 phase")
+        end = source.index("  # Only after the approved live update is committed:", start)
+        block = source[start:end]
+        script = "\n".join((
+            "set -euo pipefail",
+            function(RUNTIME, "state_value"),
+            function(RUNTIME, "record_component_update"),
+            'HOME_DIR="$1"; STATE_DIR="$HOME_DIR/.local/state/awtarchy"; repo_dir="$2"',
+            'source_label="$3"; archive_revision="$4"; installed_umbriel="$5"; failure="$6"',
+            'log() { :; }; warn() { printf "%s\\n" "$*" >&2; }',
+            'pacman() { [[ "$1" == -Qq && "$2" == umbriel && "$installed_umbriel" == yes ]]; }',
+            '''run_target() {
+  local name=""
+  case "$*" in
+    *compositors/sway/sync.py*) name=sway ;;
+    *compositors/umbriel/sync.py*) name=umbriel ;;
+    *session-wrapper-update.sh*) name=wrapper ;;
+    *legacy-session-cleanup.sh*) name=cleanup ;;
+    *) return 99 ;;
+  esac
+  printf 'called=%s\n' "$name"
+  case "$name" in
+    sway|umbriel)
+      grep -Fxq state=pending "$STATE_DIR/$name-component-update" || return 98
+      grep -Fxq "attempted_revision=$archive_revision" "$STATE_DIR/$name-component-update" || return 98
+      [[ ! -e /proc/$$/fd/9 ]] || return 97
+      ;;
+  esac
+  [[ "$name" != "$failure" ]]
+}''',
+            'stage() {',
+            block,
+            'return "$optional_update_failed"',
+            '}',
+            'exec 9>"$STATE_DIR/fixture.lock"; stage',
+        ))
+        for sway, umbriel in ((False, False), (True, False), (False, True), (True, True)):
+            failures = [""]
+            if sway:
+                failures.extend(("sway", "wrapper", "cleanup"))
+            if umbriel:
+                failures.append("umbriel")
+            for failure in failures:
+                with self.subTest(sway=sway, umbriel=umbriel, failure=failure):
+                    with tempfile.TemporaryDirectory(dir=self.state) as temporary:
+                        home = Path(temporary) / "home"
+                        state = home / ".local/state/awtarchy"
+                        state.mkdir(parents=True)
+                        repo = Path(temporary) / "repo"
+                        for relative in ("sway/sync.py", "sway/session-wrapper-update.sh",
+                                         "sway/legacy-session-cleanup.sh", "umbriel/sync.py"):
+                            file = repo / "compositors" / relative
+                            file.parent.mkdir(parents=True, exist_ok=True)
+                            file.touch()
+                        for component, enabled in (("sway", sway), ("umbriel", umbriel)):
+                            if enabled:
+                                (state / f"{component}-managed-baseline.json").write_text("{}")
+                                (state / f"{component}-component-update").write_text(
+                                    "state=current\napplied=v4.4.5\napplied_revision=" + self.a + "\n")
+                        label = "test/branch@" + self.b if failure else "v4.4.6"
+                        result = subprocess.run(
+                            ["bash", "-c", script, "fixture", str(home), str(repo), label,
+                             self.b, "yes" if umbriel else "no", failure],
+                            capture_output=True, text=True, timeout=5)
+                        self.assertEqual(result.returncode, int(bool(failure)),
+                                         result.stdout + result.stderr)
+                        for component, enabled in (("sway", sway), ("umbriel", umbriel)):
+                            record = state / f"{component}-component-update"
+                            if not enabled:
+                                self.assertFalse(record.exists())
+                                self.assertNotIn("called=" + component, result.stdout)
+                                continue
+                            values = dict(line.split("=", 1) for line in record.read_text().splitlines())
+                            self.assertEqual(values["attempted"], label)
+                            self.assertEqual(values["attempted_revision"], self.b)
+                            failed = failure == component or (
+                                component == "sway" and failure in ("wrapper", "cleanup"))
+                            self.assertEqual(values["state"], "review-required" if failed else "current")
+                            self.assertEqual(values["applied_revision"], self.a if failed else self.b)
+                        # Primary and unrelated configuration never belongs to
+                        # the optional transaction; even a failed component
+                        # cannot prevent the other one from being attempted.
+                        self.assertEqual(list(home.glob(".config/*")), [])
+
     def test_component_staging_follows_primary_rollback_and_stamp(self):
         # Ordering invariant complements the real state helper tests above.
         source = RUNTIME.read_text()
