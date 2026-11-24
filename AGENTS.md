@@ -124,6 +124,15 @@ Physical confirmation of launcher geometry and Qt theming on the affected
 CachyOS machine is still outstanding. Require successful candidate and exact
 main CI before publication.
 
+### v4.4.6 stability scope: #397 deferred
+
+On 2026-11-24 the maintainer explicitly requested resolving the stability
+issues before the next release, excluding the upstream Umbriel OBS picker
+limitation (#397). Carry only that issue forward for v4.4.6. This is a
+scope decision, not authorization to merge, tag, or publish. All other
+non-permanent issues and all PRs must satisfy the normal release gate;
+require exact candidate CI and final version-specific approval.
+
 ## Supplemental LLM working guidance
 
 The project maintainer also publishes general evidence-first LLM working guidance at:
