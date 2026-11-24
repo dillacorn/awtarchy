@@ -21,7 +21,13 @@ function fixture(name, role) {
     let remaps = 0;
     const context = {
         activeMonitorName: "DP-1", settingsDirty: true, displaySettingsGeneration: 1,
-        pendingDisplaySave: null, stateCommandQueue: [], activeStateCommand: "",
+        pendingDisplaySave: null, pendingDisplayCopy: null, stateCommandQueue: [], activeStateCommand: "",
+        copyTargetNames() { return ["DP-2", "DP-3"]; }, targetSelected() { return true; },
+        clearCopyTargets() {}, copySettingsOpen: true,
+        layoutOrderDraft: ["brightness", "output-volume", "bar", "display-effects",
+                           "submap", "wallpaper", "awtarchy", "smtty", "scheduler",
+                           "numlock", "title-bars"],
+        layoutHiddenDraft: ["scheduler"],
         savedView: { width: 400, height: 500, textScale: 100, iconScale: 100, captureAllowed: false },
         liveWidth: 420, liveHeight: 582, livePanelWidth: 420, livePanelHeight: 582,
         configuredPanelWidth: 420, configuredPanelHeight: 582,
@@ -41,7 +47,8 @@ function fixture(name, role) {
     context[processId] = proc;
     context.root = context;
     vm.createContext(context);
-    for (const fn of ["acceptDraftAsSaved", "finishDisplaySave", "saveDisplaySettings", "queueStateCommand", "runNextStateCommand"]) {
+    for (const fn of ["acceptDraftAsSaved", "finishDisplaySave", "saveDisplaySettings", "queueStateCommand", "runNextStateCommand",
+                      "finishDisplayCopy", role === "launcher" ? "applyCopySettings" : "copyDisplaySettings"]) {
         const pattern = new RegExp("    function " + fn + "\\([^\\n]*\\) \\{[\\s\\S]*?\\n    \\}");
         const match = src.match(pattern);
         assert.ok(match, name + " lacks " + fn);
@@ -115,5 +122,32 @@ for (const [name, role] of roles) {
     assert.equal(c.savedView.width, 700, name);
     assert.equal(c.settingsMessage, "", name);
     assert.equal(c.pendingDisplaySave, null, name);
-    console.log("PASS: " + name + " failure, snapshot, retry and monitor isolation");
+    // Cross-monitor copies must acknowledge one successful write, not
+    // optimistic success or a partial second operation.
+    f = fixture(name, role); c = f.context;
+    const copy = () => role === "launcher" ? c.applyCopySettings() : c.copyDisplaySettings(["DP-2", "DP-3"]);
+    copy();
+    assert.equal(f.calls.length, 1, name);
+    assert.match(c.settingsMessage, /^Copying /, name);
+    copy();
+    assert.equal(f.calls.length, 1, name + " duplicate copy");
+    f.finish(1, 0);
+    assert.match(c.settingsMessage, /Copy failed/, name);
+    assert.equal(c.pendingDisplayCopy, null, name);
+    copy();
+    f.finish(0, 0);
+    assert.match(c.settingsMessage, /^Copied .* to 2 displays$/, name);
+    assert.equal(f.calls.length, 2, name);
+    assert.equal(c.savedView.width, 400, name + " source view must remain unchanged");
+    if (role === "notifications")
+        assert.equal(f.calls[0][2], "copy-flyout-with-popup-position");
+    if (role === "quick-settings")
+        assert.equal(f.calls[0][2], "copy-flyout-with-layout");
+    copy();
+    c.activeMonitorName = "DP-4";
+    c.displaySettingsGeneration++;
+    c.settingsMessage = "";
+    f.finish(0, 0);
+    assert.equal(c.settingsMessage, "", name + " old copy completion");
+    console.log("PASS: " + name + " save/copy failure, snapshot, retry and monitor isolation");
 }
