@@ -17,6 +17,9 @@ on:
       - 'compositors/umbriel/sync.py'
       - 'tests/test-compositor-update-transaction.py'
       - 'tests/test-quickshell-preference-invariants.py'
+      - 'tests/test-flyout-save-acknowledgment.js'
+      - 'compositors/sway/render-quickshell.py'
+      - 'compositors/umbriel/capture-flyouts.py'
       - '.github/workflows/validate-quickshell-preference-invariants.yml'
   push:
     branches: [main]
@@ -35,6 +38,9 @@ on:
       - 'compositors/umbriel/sync.py'
       - 'tests/test-compositor-update-transaction.py'
       - 'tests/test-quickshell-preference-invariants.py'
+      - 'tests/test-flyout-save-acknowledgment.js'
+      - 'compositors/sway/render-quickshell.py'
+      - 'compositors/umbriel/capture-flyouts.py'
       - '.github/workflows/validate-quickshell-preference-invariants.yml'
   workflow_dispatch:
 
@@ -58,3 +64,4 @@ jobs:
           python3 tests/test-quickshell-preference-invariants.py
           python3 tests/test-multicompositor-update-state.py
           python3 tests/test-compositor-update-transaction.py
+          node tests/test-flyout-save-acknowledgment.js
