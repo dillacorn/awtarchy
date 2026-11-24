@@ -912,6 +912,20 @@ print_version_status() {
   printf 'Config release:     %s\n' "$config"
   printf 'Latest release:     %s\n' "${latest:-unavailable}"
   printf 'Config status:      %s\n' "$config_status"
+  local umbriel_config="${HOME}/.config/umbriel/awtarchy/config/config.toml"
+  local umbriel_state="${HOME}/.local/state/awtarchy"
+  if [[ -f "$umbriel_config" ]]; then
+    if [[ -f "$umbriel_state/umbriel-config-update-status" && ! -L "$umbriel_state/umbriel-config-update-status" ]] &&
+       grep -Fxq 'review-required' "$umbriel_state/umbriel-config-update-status"; then
+      printf 'Umbriel config:     Update incomplete; manual review required\n'
+    elif command -v jq >/dev/null 2>&1 &&
+         ! jq -e '(.config_base_sha256 // .hashes[".config/umbriel/awtarchy/config/config.toml"]) | strings | test("^[0-9a-f]{64}$")' \
+             "$umbriel_state/umbriel-managed-baseline.json" >/dev/null 2>&1; then
+      printf 'Umbriel config:     Untracked; review required\n'
+    else
+      printf 'Umbriel config:     Tracked separately (personal settings may be retained)\n'
+    fi
+  fi
   printf 'Git testing:        %s\n' "$git_status"
   if [[ $git_status == active ]]; then
     printf 'Git branch:         %s\n' "$git_branch"

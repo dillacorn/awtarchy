@@ -17,6 +17,8 @@ import tempfile
 import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config_merge import merge_config, stock_path, regular as regular_stock
 
 
 
@@ -434,6 +436,7 @@ def reconcile(repo: Path, home: Path, mode: str):
                 not candidate.is_file() or candidate.stat().st_uid != os.geteuid())):
             raise ValueError("Unsafe Umbriel managed baseline")
     baseline = {}
+    config_base = None
     # Adopt the existing exact-hash manifest; retain it as rollback evidence.
     source_state = state if state.is_file() else previous_state
     if source_state.is_file():
@@ -442,6 +445,10 @@ def reconcile(repo: Path, home: Path, mode: str):
                 or not isinstance(contents.get("hashes"), dict)):
             raise ValueError("Invalid Umbriel baseline manifest")
         baseline = contents["hashes"]
+        config_base = contents.get("config_base_sha256")
+        if config_base is not None and (not isinstance(config_base, str)
+                or re.fullmatch(r"[0-9a-f]{64}", config_base) is None):
+            raise ValueError("Invalid Umbriel configuration base checksum")
         if any(not isinstance(k, str) or not isinstance(v, str)
                or not re.fullmatch(r"[0-9a-f]{64}", v) for k, v in baseline.items()):
             raise ValueError("Invalid Umbriel baseline entries")
@@ -560,7 +567,75 @@ def reconcile(repo: Path, home: Path, mode: str):
         if baseline.get(str(previous.relative_to(home))) != digest(old_data):
             personalized[modern] = old_data
 
+    # Resolve the main configuration before touching any installed shell files.
+    # The manifest records the pristine upstream hash, not merged user bytes.
+    main_config = target_root / "config/config.toml"
+    stock = desired[main_config]
+    main_key = str(main_config.relative_to(home))
+    main_config_was_present = main_config.is_file()
+    local_main = main_config.read_bytes() if main_config_was_present else personalized.get(main_config)
+    merged_main = stock
+    merge_reason = "stock"
+    if local_main is not None:
+        recorded = config_base or baseline.get(main_key)
+        if not main_config.exists():
+            for old in (target_root / "config.toml", legacy_root / "config/config.toml"):
+                if old.is_file() and baseline.get(str(old.relative_to(home))):
+                    recorded = baseline[str(old.relative_to(home))]
+                    break
+        merged_main, merge_reason = merge_config(repo, state.parent, recorded, local_main, stock)
+    snapshot = stock_path(state.parent, stock)
+    if regular_stock(snapshot) and snapshot.read_bytes() != stock:
+        raise ValueError("Umbriel stock snapshot checksum mismatch")
+    status = state.parent / "umbriel-config-update-status"
+    if status.is_symlink() or (status.exists() and (
+            not status.is_file() or status.stat().st_uid != os.geteuid())):
+        raise ValueError("Unsafe Umbriel update status file")
+    # Validate the actual planned native include stack, including preserved
+    # fragments and the optional user-owned display editor file.
+    with tempfile.TemporaryDirectory(prefix="umbriel-effective-") as temp:
+        root = Path(temp) / "umbriel"
+        for target in (native, *(target_root / "config" / name for name in
+                ("config.toml", "theme.toml", "display.toml", "capture-rules.toml",
+                 "floating-rules.toml"))):
+            data = desired[target]
+            if target == main_config:
+                data = merged_main
+            elif target.exists() and baseline.get(str(target.relative_to(home))) != digest(target.read_bytes()):
+                data = target.read_bytes() if target != native else desired[target]
+            elif target in personalized:
+                data = personalized[target]
+            dest = root / target.relative_to(native.parent)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tomllib.loads(data.decode("utf-8"))
+            dest.write_bytes(data)
+        optional = target_root / "config/display-settings.toml"
+        if optional.is_symlink() or (optional.exists() and
+                (not optional.is_file() or optional.stat().st_uid != os.geteuid())):
+            raise ValueError("Unsafe Umbriel display settings")
+        optional_data = optional.read_bytes() if optional.is_file() else (
+            extra_display[1] if extra_display else None)
+        if optional_data is not None:
+            tomllib.loads(optional_data.decode("utf-8"))
+            (root / optional.relative_to(native.parent)).write_bytes(optional_data)
+        if shutil.which("umbriel") is not None:
+            check = subprocess.run(["umbriel", "config", "validate"],
+                env={**os.environ, "XDG_CONFIG_HOME": temp},
+                capture_output=True, text=True, timeout=12)
+            if check.returncode:
+                raise ValueError("Umbriel rejected merged native configuration: " +
+                                 (check.stderr or check.stdout).strip()[:2500])
+    print("Umbriel main config: " + merge_reason)
     updated = dict(baseline)
+    if merged_main == stock:
+        updated[main_key] = digest(stock)
+    else:
+        # A merge ancestor is not authority to restore personalized files.
+        updated.pop(main_key, None)
+    if mode == "apply":
+        state.parent.mkdir(parents=True, exist_ok=True)
+        if not snapshot.exists():
+            atomic_write(snapshot, stock, False)
     new_files = changes = preserved = 0
     # Install display state before publishing the native include that references it.
     # On an already running Umbriel session this avoids an incomplete reload.
@@ -579,10 +654,24 @@ def reconcile(repo: Path, home: Path, mode: str):
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     atomic_write(destination, old_bytes, False)
         content = personalized.get(target, desired[target])
+        if target == main_config:
+            content = merged_main
         key = str(target.relative_to(home))
         is_personal_migration = target in personalized
         expected = digest(content)
         existing = target.read_bytes() if target.exists() else None
+        if target == main_config:
+            # Never replace a main file modified since preflight.
+            if target.is_symlink() or (main_config_was_present and existing != local_main) or (not main_config_was_present and existing is not None):
+                raise ValueError("Umbriel main config changed during update; preserving it")
+            if existing != content:
+                print(("MERGE " if mode == "apply" else "WOULD MERGE ") + key +
+                      " (" + merge_reason + ")")
+                if mode == "apply":
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write(target, content, existing is not None)
+                changes += 1
+            continue
         if existing == content:
             if (mode == "apply" and not is_personal_migration
                     and (target != home / ".config/umbriel/awtarchy/config/display.toml"
@@ -615,9 +704,11 @@ def reconcile(repo: Path, home: Path, mode: str):
             updated[key] = expected
     if mode == "apply":
         state.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(state, (json.dumps({"version": 1, "hashes": updated},
+        atomic_write(state, (json.dumps({"version": 1, "hashes": updated,
+                     "config_base_sha256": digest(stock)},
                      indent=2, sort_keys=True) + "\n").encode(), bool(state.exists()))
         snapshot_menu_stock(home, "umbriel", updated)
+        atomic_write(status, b"merged\n" if merged_main != stock else b"current\n", False)
     print("Umbriel files: new=%s updated=%s preserved=%s"
           % (new_files, changes, preserved))
     print("Other compositor configurations and installed packages are untouched.")
@@ -633,4 +724,16 @@ if __name__ == "__main__":
     except (ValueError, OSError, UnicodeError, json.JSONDecodeError,
             subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         print("Umbriel staging: " + str(error), file=sys.stderr)
+        if args.mode == "apply" and os.geteuid() != 0:
+            try:
+                home = Path.home().resolve()
+                safe_directories(home)
+                directory = home / ".local/state/awtarchy"
+                status = directory / "umbriel-config-update-status"
+                if directory.is_dir() and not status.is_symlink() and (
+                        not status.exists() or status.is_file() and
+                        status.stat().st_uid == os.geteuid()):
+                    atomic_write(status, b"review-required\n", False)
+            except (ValueError, OSError):
+                pass
         sys.exit(1)

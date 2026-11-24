@@ -21,6 +21,17 @@ There is no preferred compositor. The initial installer currently preselects Hyp
 Umbriel's managed configuration lives at `~/.config/umbriel/awtarchy`; legacy
 `awtarchy-trial` files are preserved during the upgrade.
 
+From **v4.4.5**, normal Umbriel updates three-way merge direct edits to
+`~/.config/umbriel/awtarchy/config/config.toml` against a trusted stock baseline.
+You can continue editing that file; no separate custom configuration is required.
+Monitor profiles and display-editor settings remain separately preserved. The
+updater can recover known historical configurations with independently verified
+personal edits. If the old baseline cannot be established or changes overlap,
+the Umbriel update stops before replacing its configuration or shell files;
+review the reported conflict manually. The original file is backed up before a
+successful replacement. `awtarchy version` reports Umbriel-specific update state
+separately from the overall configuration release.
+
 ### Migrating an existing Sway trial
 
 The older trial launcher blocks ordinary stable updates until it is refreshed.
