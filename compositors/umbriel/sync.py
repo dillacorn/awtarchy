@@ -436,6 +436,7 @@ def reconcile(repo: Path, home: Path, mode: str):
                 not candidate.is_file() or candidate.stat().st_uid != os.geteuid())):
             raise ValueError("Unsafe Umbriel managed baseline")
     baseline = {}
+    config_base = None
     # Adopt the existing exact-hash manifest; retain it as rollback evidence.
     source_state = state if state.is_file() else previous_state
     if source_state.is_file():
@@ -444,6 +445,10 @@ def reconcile(repo: Path, home: Path, mode: str):
                 or not isinstance(contents.get("hashes"), dict)):
             raise ValueError("Invalid Umbriel baseline manifest")
         baseline = contents["hashes"]
+        config_base = contents.get("config_base_sha256")
+        if config_base is not None and (not isinstance(config_base, str)
+                or re.fullmatch(r"[0-9a-f]{64}", config_base) is None):
+            raise ValueError("Invalid Umbriel configuration base checksum")
         if any(not isinstance(k, str) or not isinstance(v, str)
                or not re.fullmatch(r"[0-9a-f]{64}", v) for k, v in baseline.items()):
             raise ValueError("Invalid Umbriel baseline entries")
@@ -567,11 +572,12 @@ def reconcile(repo: Path, home: Path, mode: str):
     main_config = target_root / "config/config.toml"
     stock = desired[main_config]
     main_key = str(main_config.relative_to(home))
-    local_main = main_config.read_bytes() if main_config.is_file() else personalized.get(main_config)
+    main_config_was_present = main_config.is_file()
+    local_main = main_config.read_bytes() if main_config_was_present else personalized.get(main_config)
     merged_main = stock
     merge_reason = "stock"
     if local_main is not None:
-        recorded = baseline.get(main_key)
+        recorded = config_base or baseline.get(main_key)
         if not main_config.exists():
             for old in (target_root / "config.toml", legacy_root / "config/config.toml"):
                 if old.is_file() and baseline.get(str(old.relative_to(home))):
@@ -581,6 +587,10 @@ def reconcile(repo: Path, home: Path, mode: str):
     snapshot = stock_path(state.parent, stock)
     if regular_stock(snapshot) and snapshot.read_bytes() != stock:
         raise ValueError("Umbriel stock snapshot checksum mismatch")
+    status = state.parent / "umbriel-config-update-status"
+    if status.is_symlink() or (status.exists() and (
+            not status.is_file() or status.stat().st_uid != os.geteuid())):
+        raise ValueError("Unsafe Umbriel update status file")
     # Validate the actual planned native include stack, including preserved
     # fragments and the optional user-owned display editor file.
     with tempfile.TemporaryDirectory(prefix="umbriel-effective-") as temp:
@@ -617,7 +627,15 @@ def reconcile(repo: Path, home: Path, mode: str):
                                  (check.stderr or check.stdout).strip()[:2500])
     print("Umbriel main config: " + merge_reason)
     updated = dict(baseline)
-    updated[main_key] = digest(stock)
+    if merged_main == stock:
+        updated[main_key] = digest(stock)
+    else:
+        # A merge ancestor is not authority to restore personalized files.
+        updated.pop(main_key, None)
+    if mode == "apply":
+        state.parent.mkdir(parents=True, exist_ok=True)
+        if not snapshot.exists():
+            atomic_write(snapshot, stock, False)
     new_files = changes = preserved = 0
     # Install display state before publishing the native include that references it.
     # On an already running Umbriel session this avoids an incomplete reload.
@@ -644,7 +662,7 @@ def reconcile(repo: Path, home: Path, mode: str):
         existing = target.read_bytes() if target.exists() else None
         if target == main_config:
             # Never replace a main file modified since preflight.
-            if existing is not None and existing != local_main:
+            if target.is_symlink() or (main_config_was_present and existing != local_main) or (not main_config_was_present and existing is not None):
                 raise ValueError("Umbriel main config changed during update; preserving it")
             if existing != content:
                 print(("MERGE " if mode == "apply" else "WOULD MERGE ") + key +
@@ -686,14 +704,10 @@ def reconcile(repo: Path, home: Path, mode: str):
             updated[key] = expected
     if mode == "apply":
         state.parent.mkdir(parents=True, exist_ok=True)
-        if not snapshot.exists():
-            atomic_write(snapshot, stock, False)
-        atomic_write(state, (json.dumps({"version": 1, "hashes": updated},
+        atomic_write(state, (json.dumps({"version": 1, "hashes": updated,
+                     "config_base_sha256": digest(stock)},
                      indent=2, sort_keys=True) + "\n").encode(), bool(state.exists()))
         snapshot_menu_stock(home, "umbriel", updated)
-        status = state.parent / "umbriel-config-update-status"
-        if status.is_symlink() or (status.exists() and not status.is_file()):
-            raise ValueError("Unsafe Umbriel update status file")
         atomic_write(status, b"merged\n" if merged_main != stock else b"current\n", False)
     print("Umbriel files: new=%s updated=%s preserved=%s"
           % (new_files, changes, preserved))

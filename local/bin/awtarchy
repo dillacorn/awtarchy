@@ -919,7 +919,7 @@ print_version_status() {
        grep -Fxq 'review-required' "$umbriel_state/umbriel-config-update-status"; then
       printf 'Umbriel config:     Update incomplete; manual review required\n'
     elif command -v jq >/dev/null 2>&1 &&
-         ! jq -e '.hashes[".config/umbriel/awtarchy/config/config.toml"] | strings | test("^[0-9a-f]{64}$")' \
+         ! jq -e '(.config_base_sha256 // .hashes[".config/umbriel/awtarchy/config/config.toml"]) | strings | test("^[0-9a-f]{64}$")' \
              "$umbriel_state/umbriel-managed-baseline.json" >/dev/null 2>&1; then
       printf 'Umbriel config:     Untracked; review required\n'
     else

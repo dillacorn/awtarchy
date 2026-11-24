@@ -66,6 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
         data = json.loads(manifest.read_text())
         key = str(primary.relative_to(home))
         data["hashes"].pop(key)
+        data.pop("config_base_sha256")
         manifest.write_text(json.dumps(data))
         primary.write_bytes(local)
         display = primary.parent / "display.toml"
@@ -76,14 +77,16 @@ with tempfile.TemporaryDirectory() as tmp:
         sync.reconcile(ROOT, home, "apply")
         assert primary.read_bytes() == merged
         assert any(p.read_bytes() == local for p in primary.parent.glob("config.toml.backup-*"))
-        assert json.loads(manifest.read_text())["hashes"][key] == hashlib.sha256(stock).hexdigest()
+        record = json.loads(manifest.read_text())
+        assert key not in record["hashes"], "Personal file must not be stock-repair authority"
+        assert record["config_base_sha256"] == hashlib.sha256(stock).hexdigest()
         assert stock_path(state, stock).read_bytes() == stock
         assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
         sync.reconcile(ROOT, home, "apply")
         assert primary.read_bytes() == merged
         # Fail before any shell staging if the ancestor is unknown.
         data = json.loads(manifest.read_text())
-        data["hashes"][key] = "0"*64
+        data["config_base_sha256"] = "0"*64
         manifest.write_text(json.dumps(data))
         manager = home / ".config/umbriel/awtarchy/scripts/quickshell.sh"
         manager.unlink()

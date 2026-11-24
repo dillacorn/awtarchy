@@ -129,7 +129,10 @@ def replay_personal(base: bytes, local: bytes, target: bytes) -> bytes | None:
 def merge_config(repo: Path, state: Path, recorded: str | None,
                  local: bytes, target: bytes) -> tuple[bytes, str]:
     """Return merged text; never silently keep stale config on conflict."""
+    if max(len(local), len(target)) > 2 * 1024 * 1024:
+        raise ValueError("Umbriel main configuration exceeds merge limit")
     tomllib.loads(local.decode("utf-8"))
+    tomllib.loads(target.decode("utf-8"))
     if local == target or recorded == digest(local):
         return target, "stock"
     candidates = {digest(target): target}
