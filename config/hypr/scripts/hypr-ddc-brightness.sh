@@ -700,23 +700,25 @@ backend=""
 controller_id=""
 
 while :; do
-  while :; do
+  # Read batch timing and drain its requests under the same queue lock.
+  # An arriving client cannot shorten/extend the batch between the
+  # debounce decision and dequeue, nor expose a partially written record.
+  lock_acquire "$queue_lock" || exit 1
+  pending="$(read_int_file "$pending_file" 0)"
+  if [[ "$pending" != 0 ]]; then
     now="$(now_ms)"
     last="$(read_uint_file "$last_file" 0)"
     first="$(read_uint_file "$first_file" 0)"
-
     idle_age=$((now - last))
     elapsed=$(( first > 0 ? now - first : 0 ))
     batch_debounce="$(read_uint_file "$debounce_file" "$DEBOUNCE_MS")"
     batch_max_wait="$(read_uint_file "$max_wait_file" "$MAX_WAIT_MS")"
-
-    if (( idle_age >= batch_debounce )); then break; fi
-    if (( first > 0 && elapsed >= batch_max_wait )); then break; fi
-    sleep 0.02
-  done
-
-  lock_acquire "$queue_lock" || exit 1
-  pending="$(read_int_file "$pending_file" 0)"
+    if (( idle_age < batch_debounce && (first == 0 || elapsed < batch_max_wait) )); then
+      lock_release
+      sleep 0.02
+      continue
+    fi
+  fi
   batch_notify="$(read_uint_file "$notify_file" 0)"
   printf '0\n' >"$pending_file"
   printf '0\n' >"$notify_file"
