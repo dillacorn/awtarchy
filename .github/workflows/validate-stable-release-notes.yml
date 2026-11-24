@@ -16,6 +16,7 @@ on:
       - RELEASE_NOTES/v4.4.3.md
       - RELEASE_NOTES/v4.4.4.md
       - RELEASE_NOTES/v4.4.5.md
+      - RELEASE_NOTES/v4.4.6.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -35,6 +36,7 @@ on:
       - RELEASE_NOTES/v4.4.3.md
       - RELEASE_NOTES/v4.4.4.md
       - RELEASE_NOTES/v4.4.5.md
+      - RELEASE_NOTES/v4.4.6.md
       - .github/workflows/validate-stable-release-notes.yml
       - tests/test-stable-release-notes-validator.sh
       - tests/test-install-update-docs.sh
@@ -88,6 +90,13 @@ jobs:
             --title "Awtarchy v4.4.5: Preserve Personal Umbriel Configuration" \
             --notes RELEASE_NOTES/v4.4.5.md \
             --previous RELEASE_NOTES/v4.4.4.md
+      - name: Check exact v4.4.6 candidate title, notes and previous release
+        run: |
+          python3 .github/scripts/validate-stable-release-notes.py \
+            --version v4.4.6 \
+            --title "Awtarchy v4.4.6: Configuration Preservation and Update Recovery" \
+            --notes RELEASE_NOTES/v4.4.6.md \
+            --previous RELEASE_NOTES/v4.4.5.md
       - name: Canonical installation and update docs
         run: bash tests/test-install-update-docs.sh
       - name: Release readiness and publication safety contracts
