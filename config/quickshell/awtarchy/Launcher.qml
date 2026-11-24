@@ -84,6 +84,9 @@ Singleton {
     property var copyTargets: ({})
     property int copySelectionRevision: 0
     property var stateCommandQueue: []
+    property string activeStateCommand: ""
+    property int displaySettingsGeneration: 0
+    property var pendingDisplaySave: null
     property string settingsMessage: ""
     property bool privacyRemapPending: false
     property bool resetResizePending: false
@@ -243,6 +246,7 @@ Singleton {
     }
 
     function loadSavedView(targetScreen, placement) {
+        displaySettingsGeneration += 1;
         const monitor = targetScreen ? targetScreen.name : targetMonitorName;
         const persisted = BarState.launcherViewFor(monitor);
         const width = Math.min(safeMaximumWidth(targetScreen),
@@ -264,16 +268,25 @@ Singleton {
         captureAllowedOverride = savedView.captureAllowed ? 1 : 0;
     }
 
-    function acceptDraftAsSaved() {
-        savedView = ({
-            width: liveWidth,
-            height: liveHeight,
-            textScale: effectiveTextScale,
-            iconScale: effectiveIconScale,
-            centered: centerOnScreen,
-            captureAllowed: captureAllowed
-        });
-        savedPlacement = requestedPlacement;
+    function acceptDraftAsSaved(snapshot) {
+        // A successful write acknowledges exactly the values sent, never
+        // edits made while the asynchronous state writer was running.
+        savedView = Object.assign({}, snapshot.view, { captureAllowed: savedView.captureAllowed });
+        savedPlacement = snapshot.placement;
+    }
+
+    function finishDisplaySave(success) {
+        const snapshot = pendingDisplaySave;
+        pendingDisplaySave = null;
+        if (!snapshot || snapshot.generation !== displaySettingsGeneration
+                || snapshot.monitor !== activeMonitorName)
+            return;
+        if (success) {
+            acceptDraftAsSaved(snapshot);
+            settingsMessage = "Saved launcher settings for " + snapshot.monitor;
+        } else {
+            settingsMessage = "Settings write failed; changes were not saved";
+        }
     }
 
     function discardDraft() {
@@ -290,21 +303,27 @@ Singleton {
 
     function saveDisplaySettings() {
         const monitor = activeMonitorName;
-        if (monitor.length === 0 || !settingsDirty)
+        if (monitor.length === 0 || !settingsDirty || pendingDisplaySave !== null)
             return;
-
+        const view = ({
+            width: liveWidth,
+            height: liveHeight,
+            textScale: effectiveTextScale,
+            iconScale: effectiveIconScale,
+            centered: centerOnScreen
+        });
+        pendingDisplaySave = ({
+            monitor: monitor, generation: displaySettingsGeneration, view: view,
+            placement: requestedPlacement
+        });
+        settingsMessage = "Saving launcher settings for " + monitor;
         queueStateCommand([
-            "save-view",
-            monitor,
-            String(liveWidth),
-            String(liveHeight),
-            String(effectiveTextScale),
-            String(effectiveIconScale),
-            centerOnScreen ? "true" : "false",
-            captureAllowed ? "true" : "false"
+            "save-view", monitor,
+            String(view.width), String(view.height),
+            String(view.textScale), String(view.iconScale),
+            view.centered ? "true" : "false",
+            "keep"
         ]);
-        acceptDraftAsSaved();
-        settingsMessage = "Saved launcher settings for " + monitor;
     }
 
     function toggleCenteredPlacement() {
@@ -340,12 +359,15 @@ Singleton {
     }
 
     function runNextStateCommand() {
-        if (sizeStateWriter.running || stateCommandQueue.length === 0)
+        if (sizeStateWriter.running || activeStateCommand.length > 0 || stateCommandQueue.length === 0)
             return;
 
         const nextCommand = stateCommandQueue[0];
         stateCommandQueue = stateCommandQueue.slice(1);
-        sizeStateWriter.exec([stateScript, ...nextCommand]);
+        activeStateCommand = nextCommand[0];
+        // Invoke the known shell so a missing backend produces an exit
+        // status rather than a failed-to-start Process with no acknowledgment.
+        sizeStateWriter.exec(["bash", stateScript, ...nextCommand]);
     }
 
     function adjustTextScale(delta) {
@@ -790,7 +812,14 @@ Singleton {
 
     Process {
         id: sizeStateWriter
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
+            const success = exitCode === 0 && exitStatus === 0;
+            const finished = root.activeStateCommand;
+            root.activeStateCommand = "";
+            if (finished === "save-view")
+                root.finishDisplaySave(success);
+            else if (!success)
+                root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
             if (root.resetResizePending && root.stateCommandQueue.length === 0) {
                 root.resetResizePending = false;
@@ -799,7 +828,8 @@ Singleton {
                 if (launcherWindow.visible && !root.privacyRemapPending)
                     positionTimer.restart();
             }
-            privacyRuleUpdater.exec([root.runtimeRulesScript]);
+            if (success)
+                privacyRuleUpdater.exec([root.runtimeRulesScript]);
             Qt.callLater(() => root.runNextStateCommand());
         }
     }
