@@ -407,7 +407,8 @@ assert config["layout"]["mode"] == "dwindle"
 assert config["general"]["mod_key"] == "Alt"
 keybinds = config["keybinds"]
 assert keybinds["Super+1"] == "workspace-switch --name 1"
-assert "window-toggle-floating" not in keybinds.values()
+for chord in ("Super+F", "Alt+F", "submap[noalt],Super+F", "submap[vm],Super+Alt+F"):
+    assert keybinds[chord] == "window-toggle-floating"
 assert keybinds["Super+Alt+A"].endswith("toggle-utility.py default-apps")
 assert keybinds["Alt+1"] == "workspace-switch --name 1"
 assert keybinds["Alt+Shift+B"].endswith("toggle-utility.py btop")
