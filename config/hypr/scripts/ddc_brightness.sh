@@ -133,7 +133,8 @@ read_cached_status() {
 
 adjustment_outstanding() (
   local monitor="$1" pending="" queue_fd worker_fd rc=0
-  local runtime="${XDG_RUNTIME_DIR:-/tmp}/hypr-ddc-brightness-$(id -u)"
+  local runtime
+  runtime="${XDG_RUNTIME_DIR:-/tmp}/hypr-ddc-brightness-$(id -u)" || return 1
   local lock="$runtime/worker_${monitor}.lock" queue="$runtime/queue_${monitor}.lock"
   [[ -d "$runtime" && ! -L "$runtime" && -O "$runtime" ]] || return 1
 
