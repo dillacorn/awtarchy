@@ -13,6 +13,7 @@ import tempfile
 from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
+from update_transaction import ComponentTransaction, regular_bytes
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -522,6 +523,11 @@ def main():
     repo = args.repo.resolve()
     if not (repo / "compositors/sway/setup.sh").is_file():
         raise ValueError("Sway source checkout not found")
+    with ComponentTransaction(home, "sway", args.mode != "review") as transaction:
+        sync_profile(args, home, repo, transaction)
+
+
+def sync_profile(args, home, repo, transaction):
     state = home / ".local/state/awtarchy"
     manifest = state / "sway-managed-baseline.json"
     if manifest.is_symlink() or state.is_symlink():
@@ -575,13 +581,16 @@ def main():
         state.mkdir(parents=True, exist_ok=True)
         if manifest.exists():
             raise ValueError("Existing Sway baseline cannot be silently adopted")
-        atomic_replace(manifest, json.dumps(baseline, indent=2, sort_keys=True).encode() + b"\n")
+        transaction.write(manifest, json.dumps(baseline, indent=2, sort_keys=True).encode() + b"\n",
+                          atomic_replace, expected=None, check_expected=True)
+        transaction.commit()
         snapshot_menu_stock(home, "sway", baseline)
         print("PASS: recorded exact initial Sway source baseline")
         return
     if not manifest.is_file():
         raise ValueError("Missing Sway baseline; refusing to assume personalized files are unmodified")
-    original = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest_bytes, _ = regular_bytes(manifest)
+    original = json.loads(manifest_bytes)
     if not isinstance(original, dict):
         raise ValueError("Invalid Sway baseline")
     # A previous installed Sway may still keep its config under
@@ -643,7 +652,8 @@ def main():
             if args.mode == "apply":
                 if sha(path.read_bytes()) != current:
                     raise ValueError("Sway config changed during update; refusing")
-                atomic_replace(path, candidate)
+                transaction.write(path, candidate, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = sha(candidate)
                 changed_keys.add(key)
             continue
@@ -668,7 +678,8 @@ def main():
                     if (path.exists() or path.is_symlink()
                             or old_path.read_bytes() != old_bytes):
                         raise ValueError("Sway migration source/destination changed; refusing")
-                    atomic_replace(path, migration)
+                    transaction.write(path, migration, atomic_replace,
+                                      expected=None, check_expected=True)
                     if managed:
                         updated[key] = sha(migration)
                     changed_keys.add(key)
@@ -799,7 +810,8 @@ def main():
                             bin_dir.exists() and not bin_dir.is_dir()):
                         raise ValueError("Unsafe ~/.local/bin destination")
                     bin_dir.mkdir(mode=0o700, exist_ok=True)
-                atomic_replace(path, body)
+                transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = target
                 changed_keys.add(key)
             continue
@@ -815,7 +827,8 @@ def main():
             if args.mode == "apply":
                 if sha(path.read_bytes()) != current:
                     raise ValueError("Sway manual hotfix changed during update; refusing")
-                atomic_replace(path, body)
+                transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = target
                 changed_keys.add(key)
             continue
@@ -830,7 +843,8 @@ def main():
             if args.mode == "apply":
                 if git_blob_sha1(path.read_bytes()) not in LEGACY_MANAGER_GIT_BLOBS:
                     raise ValueError("Trial manager changed during update; refusing")
-                atomic_replace(path, body)
+                transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
                 updated[key] = target
                 changed_keys.add(key)
             continue
@@ -843,11 +857,14 @@ def main():
         if args.mode == "apply":
             if path.is_symlink() or not path.is_file() or sha(path.read_bytes()) != current:
                 raise ValueError("Sway file changed during update; refusing: " + key)
-            atomic_replace(path, body)
+            transaction.write(path, body, atomic_replace,
+                                  expected=current, check_expected=True)
             updated[key] = target
             changed_keys.add(key)
     if args.mode == "apply":
-        atomic_replace(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n")
+        transaction.write(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n",
+                          atomic_replace, expected=sha(manifest_bytes), check_expected=True)
+        transaction.commit()
         snapshot_menu_stock(home, "sway", updated)
     print("Summary: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     print("Personal config and user-modified files were never overwritten.")
