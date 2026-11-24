@@ -1495,7 +1495,7 @@ save_view() {
     esac
 
     case "$capture_value" in
-        "") capture=null ;;
+        ""|keep) capture=null ;;
         1|true|on) capture=true ;;
         0|false|off) capture=false ;;
         *)
@@ -1602,12 +1602,16 @@ set_capture() {
 }
 
 save_flyout() {
-    local flyout="$1" monitor="$2" width="$3" height="$4" text_scale="$5" icon_scale="$6" capture_value="$7" popup_limit="${8:-}"
+    local flyout="$1" monitor="$2" width="$3" height="$4" text_scale="$5" icon_scale="$6" capture_value="$7" popup_limit="${8:-}" popup_position="${9:-}"
     local view_key surface_key capture popup_limit_json=null
     [[ -n "$monitor" ]] || { printf 'monitor is required\n' >&2; exit 2; }
     view_key="$(flyout_key "$flyout")"
     surface_key="$(capture_key "$flyout")"
-    capture="$(parse_bool "$capture_value" 'capture allowed')"
+    if [[ "$capture_value" == keep ]]; then
+        capture=null
+    else
+        capture="$(parse_bool "$capture_value" 'capture allowed')"
+    fi
     validate_int_range "$width" "$MIN_WIDTH" "$MAX_WIDTH" 'width'
     validate_int_range "$height" "$MIN_HEIGHT" "$MAX_HEIGHT" 'height'
     validate_int_range "$text_scale" "$MIN_TEXT_SCALE" "$MAX_TEXT_SCALE" 'text scale'
@@ -1618,6 +1622,13 @@ save_flyout() {
     elif [[ -n "$popup_limit" ]]; then
         printf 'popup limit is only valid for notifications\n' >&2
         exit 2
+    fi
+    if [[ -n "$popup_position" ]]; then
+        [[ "$flyout" == notifications ]] || { printf 'popup position is only valid for notifications\n' >&2; exit 2; }
+        case "$popup_position" in
+            automatic|top-left|top-center|top-right|bottom-left|bottom-center|bottom-right) ;;
+            *) printf 'invalid notification popup position: %s\n' "$popup_position" >&2; exit 2 ;;
+        esac
     fi
 
     new_tmp
@@ -1631,6 +1642,7 @@ save_flyout() {
         --argjson icon_scale "$icon_scale" \
         --argjson capture "$capture" \
         --argjson popup_limit "$popup_limit_json" \
+        --arg popup_position "$popup_position" \
         --argjson save_version "$SAVE_VERSION" '
         .[$view_key] = (if (.[$view_key] | type) == "object" then .[$view_key] else {} end)
         | .[$view_key][$monitor] = {
@@ -1641,8 +1653,10 @@ save_flyout() {
             saved:true,
             save_version:$save_version
         }
-        | .capture_allowed = (if (.capture_allowed | type) == "object" then .capture_allowed else {} end)
-        | .capture_allowed[$surface_key] = $capture
+        | if $capture == null then . else
+            .capture_allowed = (if (.capture_allowed | type) == "object" then .capture_allowed else {} end)
+            | .capture_allowed[$surface_key] = $capture
+          end
         | if $popup_limit == null then . else
             .notification_popup_limit = $popup_limit
             | .notification_popup_limit_save_version = $save_version
@@ -1650,6 +1664,12 @@ save_flyout() {
                 then .notification_views else {} end)
                 | with_entries(.value = (if (.value | type) == "object"
                     then (.value | del(.popup_limit)) else .value end)))
+          end
+        | if $popup_position == "" then . else
+            .notification_popup_positions = (if (.notification_popup_positions | type) == "object"
+                then .notification_popup_positions else {} end)
+            | if $popup_position == "automatic" then del(.notification_popup_positions[$monitor])
+              else .notification_popup_positions[$monitor] = $popup_position end
           end
     ' "$STATE_FILE" >"$TMP_FILE"
     commit_tmp
@@ -2147,7 +2167,7 @@ case "$cmd" in
         ;;
     save-flyout)
         [[ -n ${2:-} && -n ${3:-} && -n ${4:-} && -n ${5:-} && -n ${6:-} && -n ${7:-} && -n ${8:-} ]] || exit 2
-        save_flyout "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${9:-}"
+        save_flyout "$2" "$3" "$4" "$5" "$6" "$7" "$8" "${9:-}" "${10:-}"
         ;;
     set-update-notifications)
         [[ -n ${2:-} ]] || exit 2
