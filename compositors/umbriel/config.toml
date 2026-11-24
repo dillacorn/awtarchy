@@ -330,8 +330,6 @@ numlock_toggle = false
 "Super+Escape" = "session-quit"
 "Alt+Tab" = "window-focus-next"
 "Alt+Shift+Tab" = "window-focus-previous"
-"Super+F" = "window-toggle-floating"
-"Alt+F" = "window-toggle-floating"
 "Super+Ctrl+F" = "window-toggle-fullscreen"
 # Umbriel can toggle Dwindle split orientation but cannot exactly swap
 # the two children of the focused Hyprland split with a single native action.
@@ -545,7 +543,6 @@ numlock_toggle = false
 "submap[noalt],Alt+Tab" = "window-focus-next"
 "submap[noalt],Alt+Shift+Tab" = "window-focus-previous"
 "submap[noalt],Super+Shift+Q" = "window-close"
-"submap[noalt],Super+F" = "window-toggle-floating"
 "submap[noalt],Super+Ctrl+F" = "window-toggle-fullscreen"
 "submap[noalt],Super+Shift+R" = "layout-toggle-split"
 "submap[noalt],Super+Y" = "window-toggle-pinned"
@@ -638,7 +635,6 @@ numlock_toggle = false
 
 # Leave bare Escape for the VM and Quickshell; host actions use Super+Alt.
 "submap[vm],Super+Alt+Q" = "window-close"
-"submap[vm],Super+Alt+F" = "window-toggle-floating"
 "submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
 "submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc qalc"
@@ -746,6 +742,23 @@ match.app_id = "^(awtarchy-qalc)$"
 default_floating = true
 default_floating_size = { width = 0.45, height = 0.50 }
 default_position = { x = 0, y = 0, anchor = "center" }
+
+# Ordinary flyouts also have an exact title-based geometry fallback. Some
+# Qt/Quickshell builds or launch environments can publish an unexpected app
+# ID. Keep these specific surfaces floating and undecorated even in that
+# case. Never grant capture access by title alone: the canonical app-id
+# Public exception below is still the only permitted opt-in.
+[[window_rule]]
+match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center) (Pending|Protected|Public)$"
+default_floating = true
+default_maximize = false
+default_fullscreen = false
+border_width = 0
+outer_border_width = 0
+corner_radius = 0
+title_bar = "off"
+shadow = false
+block_capture = true
 
 # Umbriel's capture API excludes XDG windows, not Quickshell layer-shell.
 # The dedicated WireGuard FloatingWindow in the Awtarchy Umbriel Quickshell

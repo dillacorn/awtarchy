@@ -3,8 +3,8 @@
 
 All open issues block releases except #229 and #295. Only named, exact-version
 deferral sets can be used for a maintainer-authorized release. The v4.4.0 and
-v4.4.1 exceptions are historical. The proposed v4.4.2 three-item set requires
-explicit final approval before merge/publication. All open PRs, including
+v4.4.1 and v4.4.2 exceptions are historical. The maintainer approved
+only #397 for v4.4.3. All open PRs, including
 drafts, block every release. Use again before each release write.
 """
 from __future__ import annotations
@@ -18,14 +18,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ALLOWED_OPEN_ISSUES = frozenset({229, 295})
-# Historical approved v4.4.0 and v4.4.1 exceptions plus a separate proposed
-# one-release v4.4.2 exception requiring exact maintainer approval before
-# merge/publish. These never close an issue or exempt an unrelated issue/PR.
+# Historical version-specific exceptions and the approved v4.4.3-only #397
+# deferral. These never close an issue or exempt an unrelated issue/PR.
 VERSION_DEFERRED_ISSUES = {
     "v4.4.0": frozenset({347, 348, 349, 352, 354, 355,
                         383, 384, 386, 389, 396, 397}),
     "v4.4.1": frozenset({383, 386, 397}),
     "v4.4.2": frozenset({383, 386, 397}),
+    "v4.4.3": frozenset({397}),
 }
 MAX_PAGES = 100
 MAX_BYTES = 16 * 1024 * 1024

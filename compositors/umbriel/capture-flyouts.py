@@ -185,7 +185,11 @@ def render_floating(text: str, original: str, filename: str, sway) -> str:
         "                    if (!captureMappedOnce) captureRevealDelay.restart();\n"
         "                } else {\n"
         f'                    console.warn("Umbriel could not position {role} flyout");\n'
-        f"                    {window}.visible = false;\n"
+        "                    // A failed live re-anchor must not dismiss a flyout\n"
+        "                    // already placed by the native opening rule.\n"
+        "                    // An unrevealed surface still fails closed.\n"
+        "                    if (!captureMappedOnce || !capturePositionReady)\n"
+        f"                        {window}.visible = false;\n"
         "                }\n"
         "            }\n"
         "        }\n"

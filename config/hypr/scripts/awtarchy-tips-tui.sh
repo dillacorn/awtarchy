@@ -468,7 +468,7 @@ TEXT
 Window and workspace basics
 
   SUPER+Q                      Close window
-  SUPER+F                      Toggle floating
+  Quick Settings               Floating Windows mode
   SUPER+CTRL+F                 Toggle fullscreen
   SUPER+arrow / SUPER+hjkl     Move focus
   SUPER+SHIFT+arrow / hjkl     Move window

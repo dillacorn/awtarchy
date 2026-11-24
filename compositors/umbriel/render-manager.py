@@ -21,6 +21,20 @@ def render(repo, destination):
     )
     for old, new in replacements:
         body = body.replace(old, new)
+    # Pin the managed shell's XDG identity at process launch as well as in
+    # shell.qml. Do not inherit a distro/user QS_APP_ID override and do not
+    # export it to other commands or unrelated Quickshell configurations.
+    launch = '    nohup qs -c "$CONFIG_NAME" 7>&- 8>&- >>"$LOG_FILE" 2>&1 &'
+    if body.count(launch) != 1:
+        raise ValueError("Umbriel Quickshell launch path changed")
+    body = body.replace(launch, (
+        '    if [[ "$CONFIG_NAME" == awtarchy-umbriel ]]; then\n'
+        '        nohup env QS_APP_ID=awtarchy-umbriel-quickshell qs -c "$CONFIG_NAME" '
+        '7>&- 8>&- >>"$LOG_FILE" 2>&1 &\n'
+        '    else\n'
+        '    ' + launch + '\n'
+        '    fi'
+    ), 1)
     if 'need swaymsg' in body or 'swaymsg ' in body or 'hyprctl ' in body:
         raise ValueError("Unported compositor-specific manager call")
     destination.write_text(body, encoding="utf-8")

@@ -848,11 +848,11 @@ PanelWindow {
             BarControl {
                 visible: FloatingWindowsState.enabled
                 label: "Floating"
-                tooltip: "New windows open floating by default\nClick to restore normal tiling"
+                tooltip: "New windows open floating by default\nClick to open Quick Settings"
                 normalBackground: Theme.subtleActive
                 hoverBackground: Theme.strongHover
-                onClicked: FloatingWindowsState.setEnabled(false)
-                onRightClicked: FloatingWindowsState.setEnabled(false)
+                onClicked: QuickSettings.openForScreen(bar.screen)
+                onRightClicked: QuickSettings.openForScreen(bar.screen)
             }
 
             BarControl {
@@ -1129,11 +1129,11 @@ PanelWindow {
                 vertical: true; fixedWidth: bar.barSize
                 label: "Float"
                 fontPixelSize: 9
-                tooltip: "New windows open floating by default\nClick to restore normal tiling"
+                tooltip: "New windows open floating by default\nClick to open Quick Settings"
                 normalBackground: Theme.subtleActive
                 hoverBackground: Theme.strongHover
-                onClicked: FloatingWindowsState.setEnabled(false)
-                onRightClicked: FloatingWindowsState.setEnabled(false)
+                onClicked: QuickSettings.openForScreen(bar.screen)
+                onRightClicked: QuickSettings.openForScreen(bar.screen)
             }
         }
 
