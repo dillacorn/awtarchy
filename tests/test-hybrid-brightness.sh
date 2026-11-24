@@ -36,7 +36,7 @@ while time.monotonic() < deadline:
         try:
             if entry.stat().st_uid != os.getuid():
                 continue
-            argv = (entry / "cmdline").read_bytes().split(b"\\0")
+            argv = (entry / "cmdline").read_bytes().split(b"\0")
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
         if controller in argv:
@@ -348,29 +348,21 @@ sleep 0.4
 [[ ! -s "$notify_log" ]] \
   || fail "silent brightness adjustment emitted a routine notification"
 
-# A previous test used a fast asynchronous worker. Do not let its final
-# hardware write race the next case's optimistic two-scroll assertions.
-worker_pid_file="$runtime_dir/hypr-ddc-brightness-$(id -u)/worker_LVDS-1.pid"
-worker_settled=false
+# Wait for kernel ownership to become available, not for a diagnostic
+# PID that may be stale or reused by another process.
+preview_runtime="$runtime_dir/hypr-ddc-brightness-$(id -u)"
+preview_worker_lock="$preview_runtime/worker_LVDS-1.lock"
 for _ in {1..120}; do
-  worker_pid=""
-  if [[ -r "$worker_pid_file" ]]; then
-    IFS= read -r worker_pid <"$worker_pid_file" || true
-  fi
-  if [[ ! "$worker_pid" =~ ^[0-9]+$ ]] \
-      || ! kill -0 "$worker_pid" 2>/dev/null; then
-    worker_settled=true
-    break
-  fi
+  if flock -n "$preview_worker_lock" true; then break; fi
   sleep 0.05
 done
-[[ "$worker_settled" == true ]] \
-  || fail "previous brightness worker did not settle before preview test"
+# Hold ownership ourselves so both requests are deterministically queued.
+# No scheduler timing or arbitrary debounce delay decides this fixture.
+exec {preview_worker_fd}>>"$preview_worker_lock"
+flock -w 5 "$preview_worker_fd" || fail "previous brightness worker did not settle before preview test"
 
-# Bar preview should advance immediately per wheel event, independently of the
-# hardware worker's delayed DDC/backlight write. Use a longer test-only
-# debounce so loaded CI cannot run the first worker between two process
-# invocations; interactive runtime behavior and default delays are unchanged.
+# Bar preview must advance even when a pending worker has not yet applied
+# its previous request. Keep the production timing defaults unchanged.
 env \
   PATH="${fakebin}:$PATH" \
   HOME="$TMP" \
@@ -388,7 +380,7 @@ env \
   AWTARCHY_TEST_NOTIFY_LOG="$notify_log" \
   AWTARCHY_TEST_DDC_STATE="$ddc_state" \
   AWTARCHY_TEST_DDC_LOG="$ddc_log" \
-  "$BAR_MODULE" up
+  "$BAR_MODULE" up {preview_worker_fd}>&-
 preview_file="$cache_home/hypr-ddc-brightness/preview_LVDS-1.tsv"
 read -r preview_once preview_max _preview_ts <"$preview_file"
 # Reproduce the reported CI race: a previous asynchronous hardware-cache write
@@ -396,6 +388,9 @@ read -r preview_once preview_max _preview_ts <"$preview_file"
 # brightness value. The next scroll must advance from the live preview.
 state_file="$cache_home/hypr-ddc-brightness/state_LVDS-1.tsv"
 read -r previous_cur previous_max _previous_ts <"$state_file"
+# Simulate a delayed second event without sleeping or depending on CI load.
+# The previous fixed 1s window drops this preview even with work pending.
+printf '%s\t%s\t%s\n' "$preview_once" "$preview_max" "$((_preview_ts - 1500))" >"$preview_file"
 printf '%s\t%s\t%s\n' "$previous_cur" "$previous_max" "$((_preview_ts + 1))" >"$state_file"
 env \
   PATH="${fakebin}:$PATH" \
@@ -414,12 +409,20 @@ env \
   AWTARCHY_TEST_NOTIFY_LOG="$notify_log" \
   AWTARCHY_TEST_DDC_STATE="$ddc_state" \
   AWTARCHY_TEST_DDC_LOG="$ddc_log" \
-  "$BAR_MODULE" up
+  "$BAR_MODULE" up {preview_worker_fd}>&-
 read -r preview_twice preview_max _preview_ts <"$preview_file"
 (( preview_twice == preview_once + 5 )) \
   || fail "bar brightness preview did not advance for consecutive wheel events: first=$preview_once second=$preview_twice"
 [[ "$preview_max" == 100 ]] \
   || fail "bar brightness preview lost the logical maximum"
+
+[[ $(<"$preview_runtime/pending_LVDS-1.txt") == 10 ]] ||
+  fail "bar did not queue exactly two five-point adjustments"
+flock -u "$preview_worker_fd"
+exec {preview_worker_fd}>&-
+# Start the real worker only after both previews have been checked.
+run_controller_mode 0 0 500 --worker LVDS-1 &
+preview_worker_pid=$!
 
 state_file="$cache_home/hypr-ddc-brightness/state_LVDS-1.tsv"
 settled=false
@@ -435,8 +438,50 @@ for _ in {1..160}; do
 done
 [[ "$settled" == true ]] \
   || fail "hardware brightness state did not converge to the optimistic bar target"
+wait "$preview_worker_pid" || fail "preview worker did not exit cleanly"
 [[ ! -s "$notify_log" ]] \
   || fail "bar brightness scrolling emitted a routine notification"
+
+# A backend that completes immediately must not cause the bar to add the
+# same increment a second time. Use an isolated connector/cache record.
+fast_backend="$TMP/fast-brightness-backend"
+cat >"$fast_backend" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == --monitor && "$2" == DP-preview && "$3" == up ]] || exit 2
+[[ "$4" == 5 ]] || exit 2
+file="$XDG_CACHE_HOME/hypr-ddc-brightness/state_DP-preview.tsv"
+read -r cur max _ <"$file"
+if [[ "${AWTARCHY_TEST_FAST_FAIL:-0}" == 1 ]]; then exit 71; fi
+tmp="$(mktemp "$file.tmp.XXXXXX")"
+printf '%s\t%s\t%s\n' "$((cur + 5))" "$max" "$(date +%s%3N)" >"$tmp"
+mv -f -- "$tmp" "$file"
+SH
+chmod 0755 "$fast_backend"
+fast_cache="$cache_home/hypr-ddc-brightness"
+printf '40\t100\t%s\n' "$(date +%s%3N)" >"$fast_cache/state_DP-preview.tsv"
+run_fast_bar() {
+  env HOME="$TMP" XDG_CACHE_HOME="$cache_home" XDG_RUNTIME_DIR="$runtime_dir" \
+    HYPR_BRIGHTNESS_SCRIPT="$fast_backend" AWTARCHY_OUTPUT_NAME=DP-preview \
+    AWTARCHY_TEST_FAST_FAIL="${1:-0}" "$BAR_MODULE" up
+}
+run_fast_bar
+read -r fast_preview _ _ <"$fast_cache/preview_DP-preview.tsv"
+[[ "$fast_preview" == 45 ]] || fail "fast hardware write double-counted preview"
+run_fast_bar &
+fast_client_a=$!
+run_fast_bar &
+fast_client_b=$!
+wait "$fast_client_a" || fail "first concurrent bar request failed"
+wait "$fast_client_b" || fail "second concurrent bar request failed"
+read -r fast_preview _ _ <"$fast_cache/preview_DP-preview.tsv"
+read -r fast_actual _ _ <"$fast_cache/state_DP-preview.tsv"
+[[ "$fast_preview" == 55 && "$fast_actual" == 55 ]] ||
+  fail "concurrent bar clients failed to serialize preview and hardware requests"
+cp -- "$fast_cache/preview_DP-preview.tsv" "$TMP/preview-before-failure"
+if run_fast_bar 1; then fail "failed backend reported success"; fi
+cmp -s -- "$TMP/preview-before-failure" "$fast_cache/preview_DP-preview.tsv" ||
+  fail "failed backend published an optimistic preview"
 
 edp_target="${TMP}/sys/devices/pci0000:00/0000:00:02.0/drm/card2/card2-eDP-1/intel_backlight"
 mkdir -p "$edp_target"
