@@ -30,7 +30,7 @@ contains "$QUICK_SETTINGS" 'FlyoutEdgeLayout.sectionRow(bottomEdgeLayout, index,
   'Quick Settings custom order no longer preserves existing top/bottom edge inversion'
 contains "$QUICK_SETTINGS" '"save-quick-settings-layout"' \
   'Quick Settings Save does not persist the current layout draft'
-contains "$QUICK_SETTINGS" '"copy-quick-settings-layout"' \
+contains "$QUICK_SETTINGS" '"copy-flyout-with-layout"' \
   'Copy to Displays does not include the current Quick Settings layout draft'
 contains "$QUICK_SETTINGS" '"reset-quick-settings-layout"' \
   'Reset Quick Settings does not restore the stock layout'
