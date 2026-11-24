@@ -66,6 +66,7 @@ discard = function_body(quick, "discardDraft")
 close = function_body(quick, "close")
 load = function_body(quick, "loadSavedView")
 snapshot = function_body(quick, "acceptDraftAsSaved")
+finish = function_body(quick, "finishDisplaySave")
 required = {
     "reset computes defaults for the active display":
         "BarState.quickSettingsDefaultSizeFor(activeMonitorName)" in size_reset,
@@ -85,12 +86,14 @@ required = {
     "saving the reset uses requested full-sized width and height":
         "resetSizeDraftPending ? configuredPanelWidth : livePanelWidth" in save_body
         and "resetSizeDraftPending ? configuredPanelHeight : livePanelHeight" in save_body
-        and "String(width), String(height)" in save_body,
+        and "String(view.width), String(view.height)" in save_body,
     "saved snapshot matches persisted dimensions":
-        "acceptDraftAsSaved(width, height);" in save_body
-        and "width: width" in snapshot and "height: height" in snapshot,
-    "save clears the reset draft":
-        "resetSizeDraftPending = false;" in save_body,
+        "width: width" in save_body and "height: height" in save_body
+        and "snapshot.view" in snapshot and "acceptDraftAsSaved(snapshot);" in finish
+        and "if (success)" in finish and "acceptDraftAsSaved(" not in save_body,
+    "confirmed save clears the matching reset draft":
+        "resetSizeDraftPending = false;" in snapshot
+        and "resetSizeDraftPending = false;" not in save_body,
     "discard clears the reset draft":
         "resetSizeDraftPending = false;" in discard,
     "monitor change clears the old reset draft":
