@@ -136,6 +136,76 @@ class PreferenceTests(unittest.TestCase):
                 self.assertNotEqual(p.returncode, 0)
                 self.assertEqual(self.state.read_bytes(), before)
 
+    def test_visual_saves_never_change_capture_state(self):
+        for helper in HELPERS:
+            with self.subTest(helper=helper):
+                # The older displayed preference can be true while another
+                # component has since protected the surface. Geometry must
+                # not write a stale copy of that independent setting.
+                capture = {"launcher": False, "clipboard": True,
+                           "network": False, "quick_settings": True}
+                self.seed({"capture_allowed": capture, "unrelated": 42})
+                self.run_helper(helper, "save-view", "DP-1", "420", "582",
+                                "100", "100", "false", "keep")
+                for role in FLYOUTS:
+                    self.run_helper(helper, "save-flyout", role, "DP-1", "420",
+                                    "582", "100", "100", "keep")
+                    self.assertEqual(self.read()["capture_allowed"], capture)
+                self.assertEqual(self.read()["unrelated"], 42)
+                # Backward compatibility: an explicit privacy argument still
+                # sets the permission for callers that intentionally own it.
+                self.run_helper(helper, "save-view", "DP-1", "420", "582",
+                                "100", "100", "false", "true")
+                self.assertIs(self.read()["capture_allowed"]["launcher"], True)
+                self.run_helper(helper, "save-flyout", "clipboard", "DP-1",
+                                "420", "582", "100", "100", "false")
+                self.assertIs(self.read()["capture_allowed"]["clipboard"], False)
+
+    def test_notification_save_is_one_validated_write(self):
+        for helper in HELPERS:
+            with self.subTest(helper=helper):
+                self.seed({"notification_views": {"DP-2": {"width": 999}},
+                           "notification_popup_positions": {"DP-2": "top-left"},
+                           "notification_popup_limit": 2,
+                           "capture_allowed": {"notifications": False},
+                           "unrelated": 42})
+                before = self.state.read_bytes()
+                args = ("save-flyout", "notifications", "DP-1", "420", "582",
+                        "100", "100", "keep")
+                bad = self.run_helper(helper, *args, "5", "invalid", success=False)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertEqual(self.state.read_bytes(), before)
+                bad = self.run_helper(helper, *args, "21", "top-right", success=False)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertEqual(self.state.read_bytes(), before)
+                # Fault injection at the only state-file rename. A failure
+                # must not publish any part of the proposed settings.
+                fakebin = self.home / "fakebin"
+                fakebin.mkdir(exist_ok=True)
+                mv = fakebin / "mv"
+                mv.write_text("#!/bin/sh\nprintf 'injected mv failure\\n' >&2\nexit 71\n")
+                mv.chmod(0o755)
+                old_path = self.env["PATH"]
+                self.env["PATH"] = str(fakebin) + os.pathsep + old_path
+                try:
+                    bad = self.run_helper(helper, *args, "5", "top-right", success=False)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertIn("injected mv failure", bad.stderr)
+                    self.assertEqual(self.state.read_bytes(), before)
+                finally:
+                    self.env["PATH"] = old_path
+                self.run_helper(helper, *args, "5", "top-right")
+                after = self.read()
+                self.assertEqual(after["notification_views"]["DP-1"]["width"], 420)
+                self.assertEqual(after["notification_views"]["DP-2"]["width"], 999)
+                self.assertEqual(after["notification_popup_limit"], 5)
+                self.assertEqual(after["notification_popup_positions"],
+                                 {"DP-1": "top-right", "DP-2": "top-left"})
+                self.assertEqual(after["capture_allowed"], {"notifications": False})
+                self.assertEqual(after["unrelated"], 42)
+                self.run_helper(helper, *args, "5", "automatic")
+                self.assertEqual(self.read()["notification_popup_positions"], {"DP-2": "top-left"})
+
     def test_fish_and_bash_troubleshooting_wrapper(self):
         # The outer command is pasteable into either shell. Bash syntax is
         # inside the quoted child program, not interpreted by the login shell.
