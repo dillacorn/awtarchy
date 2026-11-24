@@ -13,7 +13,7 @@ import tempfile
 from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
-from update_transaction import ComponentTransaction, regular_bytes, sync_dir
+from update_transaction import ComponentTransaction, managed_mode, regular_bytes, sync_dir
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -418,27 +418,23 @@ def atomic_replace(target, body):
         raise ValueError("Sway destination parent missing: " + str(target.parent))
     if target.exists() and not target.is_file():
         raise ValueError("Sway destination is not a file")
-    previous = target.read_bytes() if target.exists() else None
+    previous, previous_mode = regular_bytes(target)
+    mode = managed_mode(target, previous_mode)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     if previous is not None:
         backup = target.with_name(target.name + ".backup-" + stamp)
         with backup.open("xb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
             handle.write(previous)
             handle.flush()
             os.fsync(handle.fileno())
-        backup.chmod(0o600)
     fd, name = tempfile.mkstemp(prefix=".sway-managed-", dir=target.parent)
     try:
         with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), mode)
             handle.write(body)
             handle.flush()
             os.fsync(handle.fileno())
-        executable = (target.suffix == ".sh" or
-                      (target.name == "sway" and target.parent.name == "bin"
-                       and target.parent.parent.name == ".local"))
-        mode = (target.stat().st_mode & 0o777 if target.exists()
-                else 0o755 if executable else 0o644)
-        os.chmod(name, mode)
         os.replace(name, target)
     finally:
         if os.path.exists(name):
