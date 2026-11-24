@@ -21,6 +21,16 @@ def digest(data):
     return None if data is None else hashlib.sha256(data).hexdigest()
 
 
+def managed_mode(path, previous_mode):
+    """Preserve existing ordinary permissions; use managed defaults for new files."""
+    if previous_mode is not None:
+        return previous_mode & 0o777
+    executable = (path.suffix == ".sh" or
+                  (path.name in ("sway", "umbriel") and path.parent.name == "bin"
+                   and path.parent.parent.name == ".local"))
+    return 0o755 if executable else 0o644
+
+
 def sync_dir(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -148,7 +158,8 @@ class ComponentTransaction:
                 shutil.rmtree(stage)
         self.started = True
 
-    def write(self, path, data, writer, *args, expected=None, check_expected=False):
+    def write(self, path, data, writer, *args, expected=None, check_expected=False,
+              after_mode=None):
         if not self.writable:
             raise ValueError("Read-only compositor transaction")
         path = Path(path)
@@ -160,6 +171,8 @@ class ComponentTransaction:
             raise ValueError("Compositor file changed during update: " + key)
         if previous == data:
             return
+        if after_mode is None:
+            after_mode = managed_mode(path, mode)
         if not self.started:
             self.begin()
         entry = self.pending / (hashlib.sha256(key.encode()).hexdigest() + ".json")
@@ -170,12 +183,14 @@ class ComponentTransaction:
             "before": None if previous is None else base64.b64encode(previous).decode(),
             "mode": mode,
             "after": digest(data),
+            "after_mode": after_mode,
         }
         durable_replace(entry, json.dumps(record, separators=(",", ":")).encode())
         if regular_bytes(path) != (previous, mode):
             raise ValueError("Compositor file changed during update: " + key)
         writer(path, data, *args)
-        if digest(regular_bytes(path)[0]) != record["after"]:
+        written, written_mode = regular_bytes(path)
+        if (digest(written), written_mode) != (record["after"], after_mode):
             raise ValueError("Compositor write verification failed: " + key)
         sync_dir(path.parent)
 
@@ -184,8 +199,10 @@ class ComponentTransaction:
         # Cleanup after that boundary cannot turn a commit into a rollback.
         retired = self.state / (".compositor-finished-" + uuid.uuid4().hex)
         os.rename(self.pending, retired)
-        sync_dir(self.state)
+        # The rename has already crossed the commit boundary. Do not
+        # attempt rollback from a missing journal if directory fsync fails.
         self.started = False
+        sync_dir(self.state)
         shutil.rmtree(retired, ignore_errors=True)
 
     def recover(self):
@@ -210,7 +227,9 @@ class ComponentTransaction:
             before = None if row["before"] is None else base64.b64decode(row["before"], validate=True)
             mode = row["mode"]
             after = row["after"]
-            if (not isinstance(after, str) or len(after) != 64
+            after_mode = row.get("after_mode")
+            if (type(after_mode) is not int or not 0 <= after_mode <= 0o777
+                    or not isinstance(after, str) or len(after) != 64
                     or any(c not in "0123456789abcdef" for c in after)
                     or (before is None and mode is not None)
                     or (before is not None and (type(mode) is not int or not 0 <= mode <= 0o7777))):
@@ -218,7 +237,7 @@ class ComponentTransaction:
             current, current_mode = regular_bytes(path)
             if (current, current_mode) == (before, mode):
                 continue
-            if digest(current) != after:
+            if (digest(current), current_mode) != (after, after_mode):
                 raise ValueError("Interrupted update conflicts with a newer edit; preserving journal and file: " + key)
             entries.append((path, before, mode, current, current_mode))
         # Preflight every entry before touching any affected file.
