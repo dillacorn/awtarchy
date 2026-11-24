@@ -21,7 +21,13 @@ function fixture(name, role) {
     let remaps = 0;
     const context = {
         activeMonitorName: "DP-1", settingsDirty: true, displaySettingsGeneration: 1,
-        pendingDisplaySave: null, pendingDisplayCopy: null, stateCommandQueue: [], activeStateCommand: "",
+        pendingDisplaySave: null, pendingDisplayCopy: null, pendingCaptureSave: null,
+        pendingUpdateNotificationSave: null, pendingLayoutSave: null,
+        stateCommandQueue: [], activeStateCommand: "",
+        captureAllowedOverride: 1, privacyRemapPending: false,
+        updateNotificationsEnabled: true, updateNotificationsOverride: 1,
+        savedLayout: { order: ["bar", "brightness"], hidden: [] },
+        alignContentToBar() {},
         copyTargetNames() { return ["DP-2", "DP-3"]; }, targetSelected() { return true; },
         clearCopyTargets() {}, copySettingsOpen: true,
         layoutOrderDraft: ["brightness", "output-volume", "bar", "display-effects",
@@ -47,8 +53,12 @@ function fixture(name, role) {
     context[processId] = proc;
     context.root = context;
     vm.createContext(context);
-    for (const fn of ["acceptDraftAsSaved", "finishDisplaySave", "saveDisplaySettings", "queueStateCommand", "runNextStateCommand",
-                      "finishDisplayCopy", role === "launcher" ? "applyCopySettings" : "copyDisplaySettings"]) {
+    const functions = ["acceptDraftAsSaved", "finishDisplaySave", "saveDisplaySettings", "queueStateCommand", "runNextStateCommand",
+                      "finishDisplayCopy", role === "launcher" ? "applyCopySettings" : "copyDisplaySettings",
+                      "toggleCaptureAllowed", "finishCaptureSave"];
+    if (role === "notifications") functions.push("toggleUpdateNotifications", "finishUpdateNotificationSave");
+    if (role === "quick-settings") functions.push("persistQuickSettingsLayout", "resetQuickSettingsLayout", "finishLayoutSave");
+    for (const fn of functions) {
         const pattern = new RegExp("    function " + fn + "\\([^\\n]*\\) \\{[\\s\\S]*?\\n    \\}");
         const match = src.match(pattern);
         assert.ok(match, name + " lacks " + fn);
@@ -149,5 +159,59 @@ for (const [name, role] of roles) {
     c.settingsMessage = "";
     f.finish(0, 0);
     assert.equal(c.settingsMessage, "", name + " old copy completion");
-    console.log("PASS: " + name + " save/copy failure, snapshot, retry and monitor isolation");
+    // Immediate controls persist without a separate Save click, but a failed
+    // write must not change the acknowledged preference or remap the window.
+    f = fixture(name, role); c = f.context;
+    c.savedView.captureAllowed = true;
+    c.toggleCaptureAllowed();
+    assert.equal(c.captureAllowedOverride, 1, name);
+    assert.equal(c.savedView.captureAllowed, true, name);
+    assert.equal(c.privacyRemapPending, false, name);
+    c.toggleCaptureAllowed();
+    assert.equal(f.calls.length, 1, name);
+    f.finish(1, 0);
+    assert.equal(c.captureAllowedOverride, 1, name);
+    assert.equal(c.savedView.captureAllowed, true, name);
+    assert.equal(f.remaps(), 0, name);
+    assert.match(c.settingsMessage, /failed/, name);
+    c.toggleCaptureAllowed();
+    f.finish(0, 0);
+    assert.equal(c.captureAllowedOverride, 0, name);
+    assert.equal(c.savedView.captureAllowed, false, name);
+    assert.equal(c.privacyRemapPending, true, name);
+    assert.equal(f.remaps(), 1, name);
+    if (role === "notifications") {
+        f = fixture(name, role); c = f.context;
+        c.toggleUpdateNotifications();
+        assert.equal(c.updateNotificationsOverride, 1);
+        f.finish(1, 0);
+        assert.equal(c.updateNotificationsOverride, 1);
+        c.toggleUpdateNotifications();
+        f.finish(0, 0);
+        assert.equal(c.updateNotificationsOverride, 0);
+    }
+    if (role === "quick-settings") {
+        f = fixture(name, role); c = f.context;
+        c.persistQuickSettingsLayout();
+        assert.deepEqual(Array.from(c.savedLayout.hidden), []);
+        f.finish(1, 0);
+        assert.deepEqual(Array.from(c.layoutHiddenDraft), []);
+        assert.deepEqual(Array.from(c.layoutOrderDraft), ["bar", "brightness"]);
+        c.layoutHiddenDraft = ["brightness"];
+        c.persistQuickSettingsLayout();
+        f.finish(0, 0);
+        assert.deepEqual(Array.from(c.savedLayout.hidden), ["brightness"]);
+        c.layoutHiddenDraft = [];
+        c.resetQuickSettingsLayout();
+        f.finish(1, 0);
+        assert.deepEqual(Array.from(c.savedLayout.hidden), ["brightness"]);
+        assert.deepEqual(Array.from(c.layoutHiddenDraft), ["brightness"]);
+        c.resetQuickSettingsLayout();
+        c.activeMonitorName = "DP-4";
+        c.displaySettingsGeneration++;
+        c.savedLayout = { order: ["bar"], hidden: ["brightness"] };
+        f.finish(0, 0);
+        assert.deepEqual(Array.from(c.savedLayout.order), ["bar"]);
+    }
+    console.log("PASS: " + name + " save/copy/immediate failure, snapshot, retry and monitor isolation");
 }
