@@ -633,11 +633,23 @@ def sync_profile(args, home, repo, transaction):
             # the original baseline was recorded. Adopt only byte-for-byte
             # source matches, never arbitrary existing user files.
             if original.get(key) != target:
+                # User-owned display state can intentionally equal the stock
+                # stub (e.g. after clearing all workspace assignments).
+                # Matching bytes alone do not grant ownership of these files.
+                if key in (".config/sway/workspaces",
+                           ".config/sway/awtarchy/config/outputs"):
+                    counts["preserve"] += 1
+                    print("PRESERVE user-owned Sway display/workspace file: " + key)
+                    continue
+                # Reuse the transaction's ancestor, ownership and regular-file
+                # guards even though adoption only changes the manifest.
+                checked = transaction.path_for(key)
+                existing, _ = regular_bytes(checked)
+                if existing is None or sha(existing) != target:
+                    raise ValueError("Sway file changed during baseline reconciliation: " + key)
                 print(("ADOPT: " if args.mode == "apply" else "WOULD ADOPT: ")
                       + key + " (exact source match; no file write)")
                 if args.mode == "apply":
-                    if path.is_symlink() or not path.is_file() or sha(path.read_bytes()) != target:
-                        raise ValueError("Sway file changed during baseline reconciliation: " + key)
                     updated[key] = target
             counts["unchanged"] += 1
             continue
