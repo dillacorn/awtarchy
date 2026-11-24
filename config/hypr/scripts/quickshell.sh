@@ -66,13 +66,18 @@ exec 8>"$STATE_LOCK_FILE"
 ensure_state() {
     local monitors tmp
 
-    if [[ ! -s "$STATE_FILE" ]] || ! jq -e '.' "$STATE_FILE" >/dev/null 2>&1; then
+    if [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]]; then
+        tmp="$(mktemp "${STATE_FILE}.tmp.XXXXXX")"
         if [[ -s "$LEGACY_STATE_FILE" ]] && jq -e 'type == "object" and (.monitors | type == "object")' "$LEGACY_STATE_FILE" >/dev/null 2>&1; then
-            jq '{enabled:(if .enabled == null then true else .enabled end), monitors:(.monitors // {})}' "$LEGACY_STATE_FILE" >"$STATE_FILE"
-            rm -rf -- "${CACHE_HOME}/waybar"
+            jq '{enabled:(if .enabled == null then true else .enabled end), monitors:(.monitors // {})}' "$LEGACY_STATE_FILE" >"$tmp" || { rm -f -- "$tmp"; return 1; }
         else
-            printf '{"enabled":true,"monitors":{}}\n' >"$STATE_FILE"
+            printf '{"enabled":true,"monitors":{}}\n' >"$tmp" || { rm -f -- "$tmp"; return 1; }
         fi
+        mv -f -- "$tmp" "$STATE_FILE" || { rm -f -- "$tmp"; return 1; }
+    elif [[ -L "$STATE_FILE" || ! -f "$STATE_FILE" ]] ||
+        ! jq -es 'length == 1 and (.[0] | type == "object")' "$STATE_FILE" >/dev/null 2>&1; then
+        printf 'Invalid Quickshell state; preserved for recovery: %s\n' "$STATE_FILE" >&2
+        return 1
     fi
 
     monitors="$(hyprctl monitors -j 2>/dev/null | jq -c '[.[].name]' 2>/dev/null || printf '[]')"
@@ -268,7 +273,11 @@ start_shell() {
     # Quickshell constructs QML. Lock only the state normalization itself so a
     # launcher/flyout state writer can never lose an update.
     flock -x 8
-    ensure_state
+    if ! ensure_state; then
+        flock -u 8
+        flock -u 7
+        return 1
+    fi
     flock -u 8
 
     if is_running; then
@@ -856,7 +865,7 @@ case "$cmd" in
     stop) stop_shell ;;
     restart) restart_shell ;;
     status) status ;;
-    enable) set_global_enabled true; start_shell start ;;
+    enable) set_global_enabled true; flock -u 8; start_shell start ;;
     disable) set_global_enabled false ;;
     dump-state) ensure_state; cat "$STATE_FILE" ;;
     list-monitors) list_monitors ;;
