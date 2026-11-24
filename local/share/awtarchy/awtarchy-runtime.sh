@@ -6552,10 +6552,18 @@ plan_changes_yazi() {
 
 acquire_lock() {
   need_cmd flock
-  local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u "$TARGET_USER")}"
-  mkdir -p -- "$runtime" 2>/dev/null || true
-  exec 9>"${runtime}/awtarchy-update.lock"
-  flock -n 9 || die "Another Awtarchy update is already running."
+  # Use a home-scoped lock, not session-specific XDG_RUNTIME_DIR. The
+  # standalone stable compositor manager holds this same lock.
+  local lock="${STATE_DIR}/awtarchy-update.lock"
+  [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && -O "$STATE_DIR" &&
+     ! -L "$lock" ]] || die "Unsafe Awtarchy update lock path."
+  if [[ -e "$lock" ]]; then
+    [[ -f "$lock" && -O "$lock" && "$(stat -c %h -- "$lock")" == 1 ]] ||
+      die "Unsafe Awtarchy update lock file."
+  fi
+  (umask 077; touch -- "$lock") || die "Cannot create Awtarchy update lock."
+  exec 9>>"$lock"
+  flock -n 9 || die "Another Awtarchy update or compositor operation is already running."
 }
 
 copy_target() {
@@ -8698,13 +8706,22 @@ refresh_cursor_assets() {
 }
 
 write_version_stamp() {
-  local tag="$1" dest="${HOME_DIR}/.local/state/awtarchy/config-version"
-  mkdir -p -- "$(dirname "$dest")"
-  {
-    printf 'tag=%s\n' "$tag"
-    printf 'updated_at=%s\n' "$(ts)"
-  } >"$dest"
-  [[ "${EUID}" -eq 0 ]] && chown "${TARGET_USER}:${TARGET_USER}" "$dest" 2>/dev/null || true
+  local tag="$1" revision="$2" dest="${HOME_DIR}/.local/state/awtarchy/config-version" tmp
+  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [[ ! -L "$dest" && ( ! -e "$dest" || ( -f "$dest" && -O "$dest" ) ) ]] || return 1
+  tmp="$(mktemp "${dest}.tmp.XXXXXX")" || return 1
+  if ! printf 'tag=%s\nrevision=%s\nupdated_at=%s\n' "$tag" "$revision" "$(ts)" >"$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if (( EUID == 0 )) && ! chown "${TARGET_USER}:${TARGET_USER}" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -Tf -- "$tmp" "$dest"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
 }
 
 stable_release_before_git_test() {
@@ -10593,15 +10610,20 @@ confirm_live_update_result() {
     return 0
   fi
 
-  local choice="" confirmation_text="Update applied and live validation passed."
-  if hyprland_session_needs_restart; then
-    confirmation_text="Update applied. Hyprland config validation is deferred until a fresh compositor login."
+  local choice="" confirmation_text="Primary managed configuration applied and live Hyprland validation passed."
+  if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    confirmation_text="Primary managed configuration applied and file validation passed. No active Hyprland session was validated."
+  elif hyprland_session_needs_restart; then
+    confirmation_text="Primary managed configuration applied. Hyprland config validation is deferred until a fresh compositor login."
   fi
   choice="$(single_select_menu \
     "${confirmation_text}
 
-Check the desktop before Awtarchy finalizes the update.
-If anything looks wrong, choose rollback now." \
+Check the primary desktop configuration before Awtarchy finalizes it.
+If anything looks wrong, choose rollback now.
+
+Separately managed Sway and Umbriel profiles are staged after acceptance.
+Their failures are reported separately; inactive sessions take effect on next login." \
     0 \
     "Keep changes" \
     "Roll back managed config changes")" || choice=1
@@ -11031,11 +11053,11 @@ main() {
   write_hardware_state
   [[ -n "$active_theme" ]] && printf '%s\n' "$active_theme" >"$ACTIVE_THEME_FILE"
   if [[ -n "$source_revision" ]]; then
-    write_version_stamp "$source_label"
+    write_version_stamp "$source_label" "$archive_revision" || die "Could not record the primary config revision; retry update after inspection."
     write_git_testing_state "$TESTING_BRANCH" "$source_revision" "$stable_predecessor"
   else
     clear_git_testing_state
-    write_version_stamp "$source_label"
+    write_version_stamp "$source_label" "$archive_revision" || die "Could not record the primary config revision; retry update after inspection."
   fi
   write_audit "$source_label" "$active_theme"
   [[ "${EUID}" -eq 0 ]] && chown -R "${TARGET_USER}:${TARGET_USER}" "$STATE_DIR" 2>/dev/null || true
@@ -11052,7 +11074,7 @@ main() {
       if [[ -f "$repo_dir/compositors/sway/sync.py" &&
             ! -L "$repo_dir/compositors/sway/sync.py" ]]; then
         log "Updating separately managed Sway configuration from ${source_label}..."
-        if ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir"; then
+        if ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir" 9>&-; then
           component_failed=1
           warn "Sway config update did not finish; inspect its backups and retry."
           warn "A later Update configs can retry this Sway component; check the reported failure first."
@@ -11103,7 +11125,7 @@ main() {
             ! -L "$repo_dir/compositors/umbriel/sync.py" ]]; then
         log "Updating separately managed Umbriel configuration from ${source_label}..."
         if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
-            python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir"; then
+            python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir" 9>&-; then
           component_failed=1
           warn "Umbriel config update did not finish; inspect its backups and retry."
           warn "A later Update configs can retry this Umbriel component after inspection."
