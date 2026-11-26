@@ -42,6 +42,12 @@ if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
     bash "$theme_restore" ||
         printf 'Umbriel: selected theme could not be restored; keeping existing application colors.\n' >&2
 fi
+# Replay the saved Bibata choice through Umbriel IPC, before Quickshell
+# paints its first frame. Never alter the user's native configuration files.
+if [[ -f "$trial/cursor-theme.py" && ! -L "$trial/cursor-theme.py" ]]; then
+    python3 "$trial/cursor-theme.py" reapply ||
+        printf 'Umbriel: saved cursor could not be restored; check native cursor settings.\n' >&2
+fi
 manager="$trial/quickshell.sh"
 quickshell_ready=0
 if [[ ! -L "$manager" && -f "$manager" ]]; then

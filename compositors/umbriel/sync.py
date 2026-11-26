@@ -235,7 +235,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
             else:
                 result[home / ".local/state/awtarchy/active-theme-umbriel"] = (
                     name + "\n").encode()
-    for name in ("session.sh", "application-state.sh", "diagnose-session.sh", "awtwall.sh", "login-sound.sh", "ipc.sh", "monitor-info.py", "workspace-state.py",
+    for name in ("session.sh", "application-state.sh", "cursor-theme.py", "diagnose-session.sh", "awtwall.sh", "login-sound.sh", "ipc.sh", "monitor-info.py", "workspace-state.py",
                  "workspace-events.py", "capture.sh", "toggle-utility.py",
                  "display-settings.py", "lock.sh", "lock-manager.sh", "lock-capture.sh",
                  "idle-action.sh", "idle-manager.py", "swayidle.conf",

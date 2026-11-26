@@ -6122,6 +6122,12 @@ reapply_active_compositor_theme_after_update() {
 
 reapply_cursor_theme_after_update() {
   local helper="${HOME_DIR}/.config/hypr/scripts/quickshell_cursor_theme.sh"
+  local interpreter=bash desktop="${XDG_CURRENT_DESKTOP:-}"
+  desktop="${desktop,,}"
+  if [[ "$desktop" == umbriel && -n ${WAYLAND_DISPLAY:-} ]]; then
+    helper="${HOME_DIR}/.config/umbriel/awtarchy/scripts/cursor-theme.py"
+    interpreter=python3
+  fi
   [[ -f "$helper" && ! -L "$helper" ]] || return 0
 
   log "Applying saved Bibata cursor theme to the current session..."
@@ -6131,8 +6137,8 @@ reapply_cursor_theme_after_update() {
     "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
     "XDG_CACHE_HOME=${HOME_DIR}/.cache" \
     "XDG_DATA_HOME=${HOME_DIR}/.local/share" \
-    bash "$helper" reapply; then
-    warn "Bibata cursor settings were saved, but the current Hyprland session could not be switched live."
+    "$interpreter" "$helper" reapply; then
+    warn "Bibata cursor settings could not be reapplied in the current session."
   fi
 }
 
