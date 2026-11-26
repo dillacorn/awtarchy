@@ -33,7 +33,8 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Foot terminal utility / smtty | Shared `~/.config/awtarchy/scripts/default_terminal.sh` (avoids Hyprland-only files); runtime verify | Same shared helper; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
 | Window placement preview tint | Native Sway behavior | `colors.insert_hint` follows selected active border, 50% alpha; runtime verify |
-| Personal file/config preservation | Managed | Managed checksum |
+| Personal file/config preservation | Managed checksum; direct native edits retained | Three-way main TOML merge; managed checksum |
+| Explicit managed reset | Private config, scripts/assets and shell code restored with backups; separate display/workspace files preserved | Same reset contract; separate display/preferences preserved |
 
 The compositor menu presents **Install Umbriel** when the package is absent
 and **Remove Umbriel** only when Hyprland or Sway remains installed. To retry

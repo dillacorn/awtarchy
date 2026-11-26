@@ -198,6 +198,11 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     primary.write_bytes(desired[primary] + b"\n# personal config\n")
     qml.write_bytes(b"// personal QML\n")
     personalized.write_bytes(b"# personal script\n")
+    # The normal manifest already records most stock hashes; force an actual
+    # manifest replacement by simulating a previously untracked private file.
+    reset_baseline = json.loads(manifest.read_text())
+    reset_baseline.pop(str(qml.relative_to(home)))
+    manifest.write_text(json.dumps(reset_baseline, indent=2) + "\n")
     before_reset = {p: p.read_bytes() for p in
                     (primary, qml, personalized, native, custom_outputs,
                      custom_workspaces, unknown, manifest)}

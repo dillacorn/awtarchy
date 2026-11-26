@@ -281,6 +281,73 @@ class ComponentTests(unittest.TestCase):
                         # cannot prevent the other one from being attempted.
                         self.assertEqual(list(home.glob(".config/*")), [])
 
+    def test_optional_reset_preflight_and_approval(self):
+        # Run the real preflight block, not a reimplementation of its flags.
+        source = RUNTIME.read_text()
+        start = source.index("  local -a optional_reset_args=()")
+        end = source.index('  if ! review_plan "$plan_file" update; then', start)
+        block = source[start:end]
+        script = "\n".join((
+            "set -euo pipefail",
+            'HOME_DIR="$1"; repo_dir="$2"; UPDATE_MODE="$3"; failure="$4"; consent="$5"',
+            'log() { :; }; die() { printf "%s\\n" "$*" >&2; exit 42; }',
+            'pacman() { [[ "$1" == -Qq && "$2" == umbriel ]]; }',
+            '''run_target() {
+  local component=""
+  case "$*" in
+    *compositors/sway/sync.py*' review '*) component=sway ;;
+    *compositors/umbriel/sync.py*' preview '*) component=umbriel ;;
+    *) return 91 ;;
+  esac
+  [[ " $* " == *" --reset-managed "* ]] || return 92
+  printf 'preview=%s\\n' "$component"
+  [[ "$component" != "$failure" ]]
+}''',
+            'ask_yes_no() { printf "approval\\n"; [[ "$consent" == yes ]]; }',
+            'preflight() {',
+            block,
+            'printf "ready=%s\\n" "${optional_reset_args[*]}"',
+            '}',
+            'preflight',
+        ))
+        for sway, umbriel in ((False, False), (True, False), (False, True), (True, True)):
+            for mode, failure, consent in (
+                    ("preserve", "", "yes"), ("clean", "", "yes"),
+                    ("clean", "", "no"), ("clean", "sway", "yes"),
+                    ("clean", "umbriel", "yes")):
+                with self.subTest(sway=sway, umbriel=umbriel, mode=mode,
+                                  failure=failure, consent=consent):
+                    with tempfile.TemporaryDirectory(dir=self.state) as temporary:
+                        home = Path(temporary) / "home"
+                        state = home / ".local/state/awtarchy"
+                        state.mkdir(parents=True)
+                        repo = Path(temporary) / "repo"
+                        for component, enabled in (("sway", sway), ("umbriel", umbriel)):
+                            if enabled:
+                                (state / f"{component}-managed-baseline.json").write_text("{}")
+                                helper = repo / f"compositors/{component}/sync.py"
+                                helper.parent.mkdir(parents=True)
+                                helper.touch()
+                        result = subprocess.run(
+                            ["bash", "-c", script, "fixture", str(home), str(repo),
+                             mode, failure, consent], capture_output=True, text=True, timeout=5)
+                        blocked = mode == "clean" and (
+                            failure == "sway" and sway or
+                            failure == "umbriel" and umbriel or
+                            consent == "no" and (sway or umbriel))
+                        self.assertEqual(result.returncode, 42 if blocked else 0,
+                                         result.stdout + result.stderr)
+                        if mode == "preserve":
+                            self.assertEqual(result.stdout, "ready=\n")
+                        elif not blocked:
+                            self.assertEqual("preview=sway" in result.stdout, sway)
+                            self.assertEqual("preview=umbriel" in result.stdout, umbriel)
+                            self.assertEqual("approval" in result.stdout, sway or umbriel)
+                            self.assertIn("ready=--reset-managed", result.stdout)
+                        else:
+                            self.assertNotIn("ready=", result.stdout)
+                        self.assertFalse((home / ".config").exists())
+
     def test_component_staging_follows_primary_rollback_and_stamp(self):
         # Ordering invariant complements the real state helper tests above.
         source = RUNTIME.read_text()
