@@ -38,6 +38,12 @@ Singleton {
         return true;
     }
 
+    function unavailable() {
+        savedState = "unavailable";
+        listenerReady = false;
+        watcher.running = false;
+    }
+
     function clearFeedback() {
         message = "";
         errorMessage = "";
@@ -70,7 +76,7 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 if (!root.acceptState(text))
-                    root.savedState = "unavailable";
+                    root.unavailable();
             }
         }
         stderr: StdioCollector {
@@ -81,7 +87,7 @@ Singleton {
         }
         onExited: (exitCode, exitStatus) => {
             if (exitCode !== 0)
-                root.savedState = "unavailable";
+                root.unavailable();
         }
     }
 

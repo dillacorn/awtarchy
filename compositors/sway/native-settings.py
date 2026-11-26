@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shlex
 import socket
 import stat
 import struct
@@ -120,10 +121,13 @@ def profile_files():
     if main is None:
         raise ValueError("Private Sway configuration missing")
     source = main.decode("utf-8")
-    includes = re.findall(r"(?m)^[ \t]*include[ \t]+([^#\n]+?)\s*$", source)
-    if includes != ["outputs", "../../workspaces"]:
+    lines = source.splitlines()
+    includes = [(i, line.strip()) for i, line in enumerate(lines)
+                if not line.lstrip().startswith("#")
+                and re.search(r"(?:^|[;, \t])include(?:[ \t]|$)", line)]
+    if [line for _, line in includes] != ["include outputs", "include ../../workspaces"]:
         raise ValueError("Custom Sway include chain; use nwg-displays")
-    after = source.split("include outputs", 1)[1]
+    after = "\n".join(lines[includes[0][0] + 1:])
     if re.search(r"(?m)^[ \t]*(?:output\b[^\n]*\bscale\b|scale[ \t]+)", after):
         raise ValueError("Custom scale directive follows the saved output include")
     if workspace is not None:
@@ -163,8 +167,30 @@ def scale_text(value):
 def scale_candidate(before, selector, value):
     """Replace only this helper's exact marked scale directive, not layout."""
     text = before.decode("utf-8")
-    if "\0" in text or text.rstrip().endswith("\\"):
+    if "\0" in text:
         raise ValueError("Unsupported output file syntax")
+    # nwg-displays emits top-level output commands or balanced output blocks.
+    # Never append into a continuation, nested block or custom include chain.
+    block = False
+    for line in text.splitlines():
+        if line.rstrip().endswith("\\"):
+            raise ValueError("Continued output directive; use nwg-displays")
+        words = shlex.split(line, comments=True)
+        if not words:
+            continue
+        if block:
+            if words == ["}"]:
+                block = False
+            elif any(word in ("{", "}") for word in words):
+                raise ValueError("Unexpected nested output block")
+        elif words[0] != "output" or len(words) < 3:
+            raise ValueError("Custom output file syntax; use nwg-displays")
+        elif words[-1] == "{" and len(words) == 3:
+            block = True
+        elif any(word in ("{", "}") for word in words):
+            raise ValueError("Unsupported output block syntax")
+    if block:
+        raise ValueError("Unclosed Sway output block")
     key = hashlib.sha256(selector.encode()).hexdigest()
     marker = "# Awtarchy Quick Settings scale " + key
     pattern = (r"(?m)^" + re.escape(marker) + r"\noutput "
@@ -231,6 +257,9 @@ def set_scale(name, raw):
         validate_profile(files, candidate)
         if snapshot(OUTPUTS)[0] != before or profile_files() != files:
             raise RuntimeError("Sway profile changed concurrently; retry")
+        current = selected_output(name)
+        if target_identity(current) != target_identity(item) or abs(output_status(current)["scale"] - previous) > 0.000001:
+            raise RuntimeError("Live Sway output changed concurrently; retry")
         attempted = False
         try:
             attempted = True

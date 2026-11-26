@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.I3
 
 Item {
     id: root
@@ -14,7 +15,6 @@ Item {
     property real displayScale: 1
     property int monitorPixelWidth: 0
     property int monitorPixelHeight: 0
-    property real pendingDisplayScale: 1
     property string displayScaleError: ""
     property bool customScaleOpen: false
     property string customScaleText: "1"
@@ -90,7 +90,6 @@ Item {
         if (monitorName.length === 0 || scaleWriter.running || scaleStatusRunner.running || !displayScaleValid(scale)
                 || Math.abs(displayScale - scale) < 0.001)
             return;
-        pendingDisplayScale = scale;
         displayScaleError = "";
         message = "Display scale " + displayScaleLabel(scale) + " · " + monitorName;
         writeMonitor = monitorName;
@@ -107,6 +106,14 @@ Item {
     onActiveChanged: {
         if (active)
             refreshDisplayScale();
+    }
+
+    Connections {
+        target: I3
+        function onRawEvent(event) {
+            if (event.type === "output")
+                root.refreshDisplayScale();
+        }
     }
 
     Process {

@@ -69,6 +69,8 @@ Automated checks cover source and configuration; hardware-specific behavior stil
 | Theme picker and window borders | Super+T toggles Sway Quickshell picker; selected active/inactive theme border colors apply through Sway IPC and on compositor reload |
 | Persistent monitor modes | Guarded one-time Hyprland import; Super+Ctrl+M opens native `nwg-displays`, whose private Sway `outputs` and `workspaces` includes persist adjustments without changing Hyprland |
 | Saved wallpaper through Sway reload | Awtwall/awww retains background ownership; no competing `output * bg` swaybg layer and `swaybg_command -` prevents new compositor-managed backgrounds |
+| Quick Settings display scale | Native per-output IPC with verified live scale; persist only the selected scale in the user-owned `outputs` file. Presets and custom scale (1–4); native editor remains available for layout and custom profiles. |
+| Global floating preference | Quick Settings saves a Sway-only preference. A single event-driven listener runs while enabled and Quickshell is active, floats new ordinary windows only, and preserves native fullscreen, automatic floating and focused-window toggles. |
 | Quick Settings brightness per output | The Sway renderer sends the selected DP-1/DP-3 brightness target separately from the flyout's own output, preserving the readback after selection and updates |
 | Cursor image/theme/size | Native Sway seat settings |
 | Mouse acceleration | Explicit `accel_profile flat`, `pointer_accel 0`, matching Hyprland; maccel remains independent |
