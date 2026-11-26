@@ -96,7 +96,7 @@ contains "$CURSOR_SCRIPT" 'hyprcursor-util --extract' \
   'cursor helper does not convert the installed XCursor theme for live Hyprland switching'
 contains "$CURSOR_SCRIPT" 'hyprcursor-util --create' \
   'cursor helper does not compile the converted Bibata hyprcursor theme'
-contains "$CURSOR_SCRIPT" 'hyprctl setcursor "$theme" "$CURSOR_SIZE"' \
+contains "$CURSOR_SCRIPT" 'command(["hyprctl", "setcursor", theme, hsize])' \
   'cursor helper does not use Hyprland current-session cursor switching'
 contains "$RUNTIME" 'reapply_cursor_theme_after_update' \
   'updater does not reapply the cursor to the current session'
