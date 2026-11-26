@@ -73,6 +73,11 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-gpu-") as tmp:
 printf 'query\\n' >> "$QUERY_LOG"
 case "$MOCK_MODE" in
   good) printf 'N/A\\n57\\n83\\n999\\n' ;;
+  fractional) printf '42.43\\n42.37\\n' ;;
+  mixed) printf 'N/A\\n57\\n83.99\\n999\\n150.01\\n-20.01\\n' ;;
+  invalid) printf 'N/A\\nNaN\\n42.\\n.42\\n42.4junk\\n42.4.3\\n1e2\\n150.01\\n-20.01\\n999.9\\n' ;;
+  boundary) printf '%s\\n' '-20.00' '150.00' ;;
+  negative) printf '%s\\n' '-0.43' ;;
   fail) printf '99\\n'; exit 1 ;;
   timeout) sleep 30 ;;
 esac
@@ -102,6 +107,13 @@ esac
         subprocess.run(["bash", "-n", str(backend)], check=True)
         log.write_text("")
         assert "GPU_TEMP 83°" in run(backend).stdout
+        assert "GPU_TEMP 42°" in run(backend, "fractional").stdout
+        assert "GPU_TEMP 83°" in run(backend, "mixed").stdout
+        assert "GPU_TEMP N/A" in run(backend, "invalid").stdout
+        assert "GPU_TEMP 150°" in run(backend, "boundary").stdout
+        assert "GPU_TEMP 0°" in run(backend, "negative").stdout
+        details = run(backend, "fractional", "").stdout
+        assert "TEMP\tGPU\tNVIDIA\t42°" in details and "GPU_TEMP 42°" in details
         assert "GPU_TEMP N/A" in run(backend, "fail").stdout
         intel = sensor("i915", 41000)
         log.write_text("")
@@ -115,6 +127,7 @@ esac
         runtime.write_text("active")
         assert "GPU_TEMP 83°" in run(backend).stdout
         assert "TEMP\tGPU\tNVIDIA\t83°" in run(backend, "good", "").stdout
+        assert "GPU_TEMP 42°" in run(backend, "fractional").stdout
         assert "GPU_TEMP 41°" in run(backend, "fail").stdout
         started = time.monotonic()
         assert "GPU_TEMP 41°" in run(backend, "timeout").stdout
