@@ -137,5 +137,3 @@ def optional_application_settings(theme, size):
                 command(args, env=environment)
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 print(f"Cursor applied; {args[0]} refresh unavailable: {exc}", file=sys.stderr)
-
-
