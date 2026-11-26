@@ -218,7 +218,7 @@ query_status_unlocked() {
 }
 
 query_status() {
-  local monitor="$1" lock_file lock_fd result rc=0
+  local monitor="$1" fresh="${2:-0}" lock_file lock_fd result rc=0
 
   mkdir -p "$CACHE_DIR"
   lock_file="${CACHE_DIR}/query_$(safe_name "$monitor").lock"
@@ -235,7 +235,13 @@ query_status() {
   fi
 
   # Another bar instance may have refreshed this display while we waited.
-  if result="$(read_cached_status "$monitor")"; then
+  if [[ "$fresh" == 1 ]]; then
+    # Coalesce closely spaced hover/open requests, not the regular 30s TTL.
+    result="$(CACHE_MAX_AGE_MS=500 read_cached_status "$monitor" || true)"
+  else
+    result="$(read_cached_status "$monitor" || true)"
+  fi
+  if [[ -n "$result" ]]; then
     exec {lock_fd}>&-
     printf '%s\n' "$result"
     return 0
@@ -249,16 +255,17 @@ query_status() {
 }
 
 print_status_for_monitor() {
-  local monitor="$1" cur max percent tooltip preview=false
+  local monitor="$1" fresh="${2:-0}" cur max percent tooltip preview=false
   # A valid live reply means startup succeeded even if the backend has not
   # published a readable state cache yet.
   DDC_LAST_STATUS_OK=false
 
-  if read -r cur max < <(read_preview_status "$monitor"); then
+  if { [[ "$fresh" != 1 ]] || adjustment_outstanding "$monitor"; } &&
+      read -r cur max < <(read_preview_status "$monitor"); then
     preview=true
   else
-    if ! read -r cur max < <(read_cached_status "$monitor"); then
-      if ! read -r cur max < <(query_status "$monitor"); then
+    if [[ "$fresh" == 1 ]] || ! read -r cur max < <(read_cached_status "$monitor"); then
+      if ! read -r cur max < <(query_status "$monitor" "$fresh"); then
         jq -cn \
           --arg monitor "$monitor" \
           '{
@@ -305,7 +312,7 @@ print_status() {
     return 0
   }
 
-  print_status_for_monitor "$monitor"
+  print_status_for_monitor "$monitor" "${1:-0}"
 }
 
 watch_state_events() {
@@ -536,6 +543,9 @@ case "${1:-status}" in
   status|"")
     print_status
     ;;
+  refresh)
+    print_status 1
+    ;;
   watch)
     watch_status
     ;;
@@ -549,7 +559,7 @@ case "${1:-status}" in
     toggle_quick_settings
     ;;
   *)
-    printf 'Usage: %s {status|watch|up|down|menu}\n' "$0" >&2
+    printf 'Usage: %s {status|refresh|watch|up|down|menu}\n' "$0" >&2
     exit 2
     ;;
 esac

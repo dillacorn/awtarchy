@@ -200,6 +200,26 @@ backlight_sysfs_dir="${HYPR_BACKLIGHT_SYSFS_DIR:-/sys/class/backlight}"
   exit 1
 }
 
+# Serialize physical I/O and cache publication across status, absolute
+# writes and the relative adjustment worker. Never wait while holding queue.
+hardware_acquire() {
+  local conn="$1" lock
+  [[ "$conn" =~ ^[A-Za-z0-9._:-]+$ ]] || return 1
+  lock="$rundir/hardware_${conn}.lock"
+  [[ ! -L "$lock" ]] || return 1
+  [[ ! -e "$lock" || ( -f "$lock" && -O "$lock" ) ]] || return 1
+  exec 7>>"$lock" || return 1
+  if ! flock -w 5 7; then
+    exec 7>&-
+    return 1
+  fi
+}
+
+hardware_release() {
+  flock -u 7
+  exec 7>&-
+}
+
 state_path_for_conn() { printf '%s/state_%s.tsv\n' "$cachedir" "$1"; }
 
 read_state() {
@@ -532,6 +552,7 @@ brightness_set_abs_fast() {
 if [[ "$MODE" == "client" && "$cmd" == "status" ]]; then
   focused_line="$(must_focused_info)"
   IFS=$'\t' read -r conn make model serial desc <<<"$focused_line"
+  hardware_acquire "$conn" || { echo "hypr-ddc-brightness: hardware busy" >&2; exit 1; }
 
   controller="$(controller_for_conn "$conn" "$make" "$model" "$serial" "$desc" || true)"
   IFS=$'\t' read -r backend controller_id <<<"$controller"
@@ -556,6 +577,7 @@ fi
 if [[ "$MODE" == "client" && ( "$cmd" == "set" || "$cmd" == "set-percent" ) ]]; then
   focused_line="$(must_focused_info)"
   IFS=$'\t' read -r conn make model serial desc <<<"$focused_line"
+  hardware_acquire "$conn" || { echo "hypr-ddc-brightness: hardware busy" >&2; exit 1; }
 
   controller="$(controller_for_conn "$conn" "$make" "$model" "$serial" "$desc" || true)"
   IFS=$'\t' read -r backend controller_id <<<"$controller"
@@ -698,6 +720,7 @@ printf '%s\n' "$$" >"$pid_file"
 idle_loops=0
 backend=""
 controller_id=""
+initial_read_needed=1
 
 while :; do
   # Read batch timing and drain its requests under the same queue lock.
@@ -727,6 +750,34 @@ while :; do
   if [[ "$pending" == "0" ]]; then
     idle_loops=$((idle_loops + 1))
     if (( idle_loops >= 6 )); then
+      # Retire stale previews after the burst. Match bar-client lock order:
+      # preview then queue. Recheck pending requests before relinquishing
+      # ownership so a concurrent scroll cannot be lost.
+      lock_release
+      preview_lock="$cachedir/preview_${conn}.lock"
+      preview_fd=""
+      if [[ ! -L "$preview_lock" &&
+            ( ! -e "$preview_lock" || ( -f "$preview_lock" && -O "$preview_lock" ) ) ]]; then
+        if exec {preview_fd}>>"$preview_lock"; then
+          if ! flock -w 2 "$preview_fd"; then
+            exec {preview_fd}>&-
+            preview_fd=""
+          fi
+        fi
+      fi
+      lock_acquire "$queue_lock" || exit 1
+      if [[ "$(read_int_file "$pending_file" 0)" != 0 ]]; then
+        lock_release
+        if [[ -n "$preview_fd" ]]; then exec {preview_fd}>&-; fi
+        idle_loops=0
+        continue
+      fi
+      if [[ -n "$preview_fd" ]]; then
+        preview_path="$cachedir/preview_${conn}.tsv"
+        if [[ -f "$preview_path" && ! -L "$preview_path" && -O "$preview_path" ]]; then
+          rm -f -- "$preview_path"
+        fi
+      fi
       rm -f -- "$pid_file"
       # Publish worker availability BEFORE releasing the queue. Clients
       # can then safely start a new owner after adding their request.
@@ -741,6 +792,12 @@ while :; do
   fi
   lock_release
   idle_loops=0
+
+  if ! hardware_acquire "$conn"; then
+    notify "$NOTIFY_MS" "Brightness $conn" "hardware busy" "hypr-ddc-$conn"
+    initial_read_needed=1
+    continue
+  fi
 
   if [[ -z "${backend:-}" || -z "${controller_id:-}" ]]; then
     monitor_info="$(
@@ -758,6 +815,7 @@ while :; do
       backend=""
       controller_id=""
       notify "$NOTIFY_MS" "Brightness $conn" "controller unavailable" "hypr-ddc-$conn"
+      hardware_release
       continue
     fi
   fi
@@ -769,7 +827,9 @@ while :; do
 
   now="$(now_ms)"
   need_sync=1
-  if [[ -n "${cur:-}" && -n "${max:-}" && "$cur" =~ ^[0-9]+$ && "$max" =~ ^[0-9]+$ && "$max" -gt 0 && "$ts" =~ ^[0-9]+$ ]]; then
+  # A fresh worker starts a new interaction. A physical profile change
+  # can invalidate even a recent cache. Later batches reuse this worker.
+  if (( initial_read_needed == 0 )) && [[ -n "${cur:-}" && -n "${max:-}" && "$cur" =~ ^[0-9]+$ && "$max" =~ ^[0-9]+$ && "$max" -gt 0 && "$ts" =~ ^[0-9]+$ ]]; then
     age=$((now - ts))
     (( age <= STATE_TTL_MS )) && need_sync=0
   fi
@@ -777,9 +837,10 @@ while :; do
   if (( need_sync == 1 )); then
     if ! read -r cur max < <(brightness_get_curmax "$backend" "$controller_id"); then
       notify "$NOTIFY_MS" "Brightness $conn" "read failed" "hypr-ddc-$conn"
+      hardware_release
+      initial_read_needed=1
       continue
     fi
-    write_state "$conn" "$cur" "$max"
   fi
 
   current_percent=$(( (cur * 100 + max / 2) / max ))
@@ -790,10 +851,15 @@ while :; do
 
   if ! brightness_set_abs_fast "$backend" "$controller_id" "$target"; then
     notify "$NOTIFY_MS" "Brightness $conn" "write failed" "hypr-ddc-$conn"
+    if (( need_sync == 1 )); then write_state "$conn" "$cur" "$max"; fi
+    hardware_release
+    initial_read_needed=1
     continue
   fi
 
   write_state "$conn" "$target" "$max"
+  hardware_release
+  initial_read_needed=0
   if (( batch_notify == 1 )); then
     notify_level "$conn" "$target" "$max"
   fi

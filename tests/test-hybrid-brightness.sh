@@ -508,6 +508,23 @@ IFS=' ' read -r ddc_current ddc_maximum <"$ddc_state"
   || fail "external DDC brightness invoked brightnessctl"
 grep -Fq -- '--bus 7' "$ddc_log" || fail "external DDC command did not retain its bus selection"
 
+# Simulate a monitor profile change within the ordinary cache lifetime.
+printf '%s\n' '65 100' >"$ddc_state"
+printf '45\t100\t%s\n' "$(( $(date +%s%3N) - 1000 ))" >"$cache_home/hypr-ddc-brightness/state_DP-1.tsv"
+run_external_bar() {
+  env PATH="${fakebin}:$PATH" HOME="$TMP" XDG_CONFIG_HOME="$config_home" \
+    XDG_CACHE_HOME="$cache_home" XDG_RUNTIME_DIR="$runtime_dir" \
+    HYPR_BRIGHTNESS_SCRIPT="$CONTROLLER" HYPR_BACKLIGHT_SYSFS_DIR="$backlight_root" \
+    AWTARCHY_OUTPUT_NAME=DP-1 AWTARCHY_TEST_MONITOR_JSON="$monitor_json" \
+    AWTARCHY_TEST_DDC_STATE="$ddc_state" AWTARCHY_TEST_DDC_LOG="$ddc_log" \
+    "$BAR_MODULE" "$@"
+}
+[[ $(run_external_bar status | jq -r '.percentage') == 45 ]] ||
+  fail "ordinary status did not use the cached value"
+[[ $(run_external_bar refresh | jq -r '.percentage') == 65 ]] ||
+  fail "interaction refresh did not discover physical brightness within TTL"
+run_controller --monitor DP-1 set 45
+
 # Scroll/keybind steps are percentage points, even when the monitor exposes a
 # native DDC range other than 0-100.
 printf '%s\n' '80 200' >"$ddc_state"
@@ -539,6 +556,23 @@ for _ in {1..120}; do
   sleep 0.05
 done
 flock -n "$worker_lock" true || fail "external worker did not settle"
+# First scroll after idle must read actual hardware even with fresh cache.
+printf '%s\n' '120 200' >"$ddc_state"
+run_controller --monitor DP-1 up 5
+for _ in {1..100}; do
+  IFS=' ' read -r ddc_current ddc_maximum <"$ddc_state"
+  [[ $ddc_current == 130 && $ddc_maximum == 200 ]] && break
+  sleep 0.05
+done
+[[ $ddc_current == 130 && $ddc_maximum == 200 ]] ||
+  fail "first scroll used stale brightness"
+for _ in {1..120}; do
+  if flock -n "$worker_lock" true; then break; fi
+  sleep 0.05
+done
+flock -n "$worker_lock" true || fail "external refresh worker did not settle"
+run_controller --monitor DP-1 set 100
+reads_before_burst="$(grep -c getvcp "$ddc_log")"
 printf '%s\n' "$$" >"$worker_dir/worker_DP-1.pid"
 mkdir -p "$worker_dir/lock_DP-1.d" # legacy orphan mkdir lock
 clients=()
@@ -559,6 +593,8 @@ for _ in {1..120}; do
   sleep 0.05
 done
 flock -n "$worker_lock" true || fail "burst worker did not settle"
+[[ $(grep -c getvcp "$ddc_log") == "$((reads_before_burst + 1))" ]] ||
+  fail "a single wheel burst should read physical brightness once"
 
 # Interrupt a test-owned worker before debounce drains its pending batch.
 # A subsequent request must recover the queue without killing or trusting
