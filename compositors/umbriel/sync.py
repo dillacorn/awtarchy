@@ -245,6 +245,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
                  "sensitive-capture.sh", "vpn-position.py",
                  "floating-windows.sh", "floating-windows.py", "position.sh", "runtime-rules.sh", "theme-apply.sh", "theme-colors.py"):
         sources[target_scripts / name] = src / name
+    sources[target_scripts / "cursor_common.py"] = repo / "compositors/cursor_common.py"
     # Native wrapper dispatches Quickshell save/copy/reset through the one
     # shared implementation; its compositor-specific manager path is explicit.
     # Default applications are a genuinely shared helper, not Hyprland state.

@@ -6127,6 +6127,8 @@ reapply_cursor_theme_after_update() {
   if [[ "$desktop" == umbriel && -n ${WAYLAND_DISPLAY:-} ]]; then
     helper="${HOME_DIR}/.config/umbriel/awtarchy/scripts/cursor-theme.py"
     interpreter=python3
+  elif [[ "$desktop" == sway && -n ${SWAYSOCK:-} && -n ${WAYLAND_DISPLAY:-} ]]; then
+    helper="${HOME_DIR}/.config/sway/awtarchy/scripts/cursor-theme.sh"
   fi
   [[ -f "$helper" && ! -L "$helper" ]] || return 0
 

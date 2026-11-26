@@ -194,6 +194,7 @@ TRANSLATIONS = {
     "/hypr/scripts/quickshell_flyout_prepare.sh": "/sway/awtarchy/scripts/position.sh",
     "/hypr/scripts/hypr_quicksettings.sh": "/sway/awtarchy/scripts/quicksettings.sh",
     "/hypr/scripts/quickshell_application_state.sh": "/sway/awtarchy/scripts/application-state.sh",
+    "/hypr/scripts/quickshell_cursor_theme.sh": "/sway/awtarchy/scripts/cursor-theme.sh",
     "/hypr/scripts/quickshell_sensitive_capture.sh": "/sway/awtarchy/scripts/sensitive-capture.sh",
     "/hypr/scripts/quickshell_wireguard.sh": "/awtarchy/scripts/quickshell_wireguard.sh",
     "/hypr/scripts/quickshell_bar_drag_runtime.sh": "/sway/awtarchy/scripts/runtime-rules.sh",
@@ -240,6 +241,28 @@ def render(source: Path, destination: Path, trial: Path):
                         guard, 'readonly property bool vpnLayerCaptureSupported: false', 1)
                 for old, new in TRANSLATIONS.items():
                     text = text.replace(old, new)
+                if path.name == "CursorThemeSettings.qml":
+                    replacements = (
+                        ('property string cursorVariant: "ice"', 'property string cursorVariant: ""', 1),
+                        ('if (writer.running || variant === cursorVariant',
+                         'if (writer.running || statusRunner.running', 1),
+                        ('if (root.supportedVariants.indexOf(value) >= 0)\n                    root.cursorVariant = value;',
+                         'root.cursorVariant = root.supportedVariants.indexOf(value) >= 0 ? value : "";', 1),
+                        ('active: root.cursorColor ===', 'active: root.cursorVariant.length > 0 && root.cursorColor ===', 3),
+                        ('active: !root.cursorSharp', 'active: root.cursorVariant.length > 0 && !root.cursorSharp', 1),
+                        ('active: root.cursorSharp', 'active: root.cursorVariant.length > 0 && root.cursorSharp', 1),
+                        ('active: !root.cursorRightHand', 'active: root.cursorVariant.length > 0 && !root.cursorRightHand', 1),
+                        ('active: root.cursorRightHand', 'active: root.cursorVariant.length > 0 && root.cursorRightHand', 1),
+                        ('available: !writer.running', 'available: !writer.running && !statusRunner.running', 7),
+                        ('root.message = "Bibata cursor applied";',
+                         'root.message = root.runnerError.length > 0 ? root.runnerError.split("\\n")[0] : "Sway accepted the cursor theme";', 1),
+                        ('property string message: ""',
+                         'property string message: "Saved preference; Sway has no live cursor readback"', 1),
+                    )
+                    for old, new, count in replacements:
+                        if text.count(old) != count:
+                            raise ValueError("Sway cursor UI source drift: " + old)
+                        text = text.replace(old, new)
                 if path.name in SWAY_LAYER_FLYOUTS:
                     text = render_layer_flyout(text, path.name)
                     # Sway layer-shell positions belong to the target output.

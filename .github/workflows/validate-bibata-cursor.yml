@@ -20,3 +20,4 @@ jobs:
           bash tests/test-bibata-cursor-migration.sh
           bash tests/test-bibata-cursor-options.sh
           python3 tests/test-umbriel-cursor-theme.py
+          python3 tests/test-sway-cursor-theme.py

@@ -47,7 +47,8 @@ def render(repo: Path, destination: Path):
             elif source.name == "ScreenSharePicker.qml":
                 text = (bridge_dir / "ScreenSharePicker.qml").read_text(encoding="utf-8")
             elif source.name == "CursorThemeSettings.qml":
-                text = source.read_text(encoding="utf-8")
+                # Start with stock QML, not the Sway-specific cursor adapter.
+                text = (root / "config/quickshell/awtarchy" / source.name).read_text(encoding="utf-8")
                 replacements = (
                     ('/hypr/scripts/quickshell_cursor_theme.sh',
                      '/umbriel/awtarchy/scripts/cursor-theme.py', 1),
