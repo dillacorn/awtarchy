@@ -11,6 +11,7 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared screenshot/login sound preferences and playback | `~/.config/awtarchy/scripts/screenshot_sound.sh` |
 | Shared Sway/Umbriel login-sound playback | `~/.config/awtarchy/scripts/login_sound.sh` |
 | Shared default terminal launcher | `~/.config/awtarchy/scripts/default_terminal.sh` |
+| Shared media play/pause priority | `~/.config/awtarchy/scripts/play_pause.sh` |
 | Shared audio volume and output limit | `~/.config/awtarchy/scripts/quickshell_volume.sh` |
 | Shared Awtwall wallpaper bridge | `~/.config/awtarchy/scripts/awtwall.sh` |
 | Shared Sway/Umbriel WireGuard backend (Hyprland keeps its native entrypoint) | `~/.config/awtarchy/scripts/quickshell_wireguard.sh` |

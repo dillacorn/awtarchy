@@ -14,6 +14,7 @@ on:
       - "RELEASE_NOTES/**"
       - "tests/test-sway-*.py"
       - "tests/test-compositor-workspace-routing-parity.py"
+      - "tests/test-shared-media-play-pause.py"
       - "tests/test-hybrid-brightness.sh"
       - "config/hypr/hyprland.lua"
       - "config/hypr/scripts/quickshell.sh"
@@ -37,6 +38,7 @@ on:
       - "RELEASE_NOTES/**"
       - "tests/test-sway-*.py"
       - "tests/test-compositor-workspace-routing-parity.py"
+      - "tests/test-shared-media-play-pause.py"
       - "tests/test-hybrid-brightness.sh"
       - "config/hypr/hyprland.lua"
       - "config/hypr/scripts/quickshell.sh"
@@ -76,6 +78,7 @@ jobs:
           python tests/test-sway-single-session.py
           python tests/test-sway-trial.py
           python tests/test-compositor-workspace-routing-parity.py
+          python tests/test-shared-media-play-pause.py
           python tests/test-sway-ipc.py
           python tests/test-sway-focus-cycle.py
           python tests/test-sway-modes.py

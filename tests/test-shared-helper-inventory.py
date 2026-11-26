@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SHARED = (
     "default_applications.py",
     "default_terminal.sh",
+    "play_pause.sh",
     "foot_theme_live.py",
     "quickshell_theme_restore.sh",
     "quickshell_application_state.sh",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -37,8 +38,11 @@ sway_sync = (ROOT / "compositors/sway/sync.py").read_text()
 umbriel_sync = (ROOT / "compositors/umbriel/sync.py").read_text()
 for text in (sway_setup, sway_sync, umbriel_sync, RUNTIME):
     assert "default_terminal.sh" in text
-assert RUNTIME.count("for helper in default_applications.py default_terminal.sh") == 1
-assert RUNTIME.count("for shared_helper in default_applications.py default_terminal.sh") == 1
+for variable in ("helper", "shared_helper"):
+    inventories = re.findall(r"(?m)^\s*for " + variable + r" in ([^;\n]+); do$", RUNTIME)
+    inventories = [entry.split() for entry in inventories if "default_applications.py" in entry.split()]
+    assert len(inventories) == 1, (variable, inventories)
+    assert "default_terminal.sh" in inventories[0]
 for managed in (".config/hypr/scripts/default_terminal.sh", entry):
     assert f'[[ "$rel" == "{managed}" ]]' in RUNTIME
 yazi_init = (ROOT / "config/yazi/init.lua").read_text()

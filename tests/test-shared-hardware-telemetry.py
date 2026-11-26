@@ -3,6 +3,7 @@
 from pathlib import Path
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -50,8 +51,12 @@ for name in NAMES:
     assert '"' + rel + '"' in runtime, "Missing preserve-mode guard: " + name
     assert '"' + rel + '"' in launcher, "Missing menu health inventory: " + name
     assert rel in history, "Missing managed-stock history: " + name
-assert runtime.count("for helper in default_applications.py default_terminal.sh screenshot_sound.sh") == 1
-assert runtime.count("for shared_helper in default_applications.py default_terminal.sh screenshot_sound.sh") == 1
+for variable in ("helper", "shared_helper"):
+    inventories = re.findall(r"(?m)^\s*for " + variable + r" in ([^;\n]+); do$", runtime)
+    # Other loops use expansions or unrelated lists; identify the shared inventory.
+    inventories = [entry.split() for entry in inventories if "default_applications.py" in entry.split()]
+    assert len(inventories) == 1, (variable, inventories)
+    assert set(NAMES) | {"default_applications.py", "default_terminal.sh", "screenshot_sound.sh"} <= set(inventories[0])
 
 # Exercise actual shell output with a controlled sysfs and nvidia-smi.
 # No host GPU or driver is required and secondary telemetry is not polled.
