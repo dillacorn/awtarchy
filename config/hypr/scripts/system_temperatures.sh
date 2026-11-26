@@ -207,8 +207,15 @@ emit_gpu() {
     if output="$(query_nvidia_temperatures 2>/dev/null)"; then
       while IFS= read -r c; do
         c="$(printf '%s' "$c" | sanitize)"
-        [[ "$c" =~ ^-?(0|[1-9][0-9]{0,2})$ ]] || continue
+        # Recent NVIDIA drivers can report fractional Celsius values.
+        # Validate the entire field, then truncate like the hwmon path.
+        [[ "$c" =~ ^(-?(0|[1-9][0-9]{0,2}))([.][0-9]+)?$ ]] || continue
+        c="${BASH_REMATCH[1]}"
         (( c >= -20 && c <= 150 )) || continue
+        if [[ "$c" == 150 || "$c" == -20 ]] && [[ "${BASH_REMATCH[3]:-}" == *[1-9]* ]]; then
+          continue
+        fi
+        c=$((c))
         if [[ -z "$best" ]] || (( c > best )); then
           best="$c"
         fi

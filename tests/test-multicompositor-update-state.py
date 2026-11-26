@@ -194,7 +194,8 @@ class ComponentTests(unittest.TestCase):
             function(RUNTIME, "state_value"),
             function(RUNTIME, "record_component_update"),
             'HOME_DIR="$1"; STATE_DIR="$HOME_DIR/.local/state/awtarchy"; repo_dir="$2"',
-            'source_label="$3"; archive_revision="$4"; installed_umbriel="$5"; failure="$6"',
+            'source_label="$3"; archive_revision="$4"; installed_umbriel="$5"; failure="$6"; UPDATE_MODE="$7"',
+            'optional_reset_args=(); [[ "$UPDATE_MODE" != clean ]] || optional_reset_args=(--reset-managed)',
             'log() { :; }; warn() { printf "%s\\n" "$*" >&2; }',
             'pacman() { [[ "$1" == -Qq && "$2" == umbriel && "$installed_umbriel" == yes ]]; }',
             '''run_target() {
@@ -207,6 +208,13 @@ class ComponentTests(unittest.TestCase):
     *) return 99 ;;
   esac
   printf 'called=%s\n' "$name"
+  if [[ "$name" == sway || "$name" == umbriel ]]; then
+    if [[ "$UPDATE_MODE" == clean ]]; then
+      [[ " $* " == *" --reset-managed "* ]] || return 96
+    else
+      [[ " $* " != *" --reset-managed "* ]] || return 96
+    fi
+  fi
   case "$name" in
     sway|umbriel)
       grep -Fxq state=pending "$STATE_DIR/$name-component-update" || return 98
@@ -222,14 +230,17 @@ class ComponentTests(unittest.TestCase):
             '}',
             'exec 9>"$STATE_DIR/fixture.lock"; stage',
         ))
-        for sway, umbriel in ((False, False), (True, False), (False, True), (True, True)):
+        for sway, umbriel, update_mode in (
+                (sway, umbriel, mode)
+                for sway, umbriel in ((False, False), (True, False), (False, True), (True, True))
+                for mode in ("preserve", "clean")):
             failures = [""]
             if sway:
                 failures.extend(("sway", "wrapper", "cleanup"))
             if umbriel:
                 failures.append("umbriel")
             for failure in failures:
-                with self.subTest(sway=sway, umbriel=umbriel, failure=failure):
+                with self.subTest(sway=sway, umbriel=umbriel, failure=failure, mode=update_mode):
                     with tempfile.TemporaryDirectory(dir=self.state) as temporary:
                         home = Path(temporary) / "home"
                         state = home / ".local/state/awtarchy"
@@ -248,7 +259,7 @@ class ComponentTests(unittest.TestCase):
                         label = "test/branch@" + self.b if failure else "v4.4.6"
                         result = subprocess.run(
                             ["bash", "-c", script, "fixture", str(home), str(repo), label,
-                             self.b, "yes" if umbriel else "no", failure],
+                             self.b, "yes" if umbriel else "no", failure, update_mode],
                             capture_output=True, text=True, timeout=5)
                         self.assertEqual(result.returncode, int(bool(failure)),
                                          result.stdout + result.stderr)
@@ -269,6 +280,73 @@ class ComponentTests(unittest.TestCase):
                         # the optional transaction; even a failed component
                         # cannot prevent the other one from being attempted.
                         self.assertEqual(list(home.glob(".config/*")), [])
+
+    def test_optional_reset_preflight_and_approval(self):
+        # Run the real preflight block, not a reimplementation of its flags.
+        source = RUNTIME.read_text()
+        start = source.index("  local -a optional_reset_args=()")
+        end = source.index('  if ! review_plan "$plan_file" update; then', start)
+        block = source[start:end]
+        script = "\n".join((
+            "set -euo pipefail",
+            'HOME_DIR="$1"; repo_dir="$2"; UPDATE_MODE="$3"; failure="$4"; consent="$5"',
+            'log() { :; }; die() { printf "%s\\n" "$*" >&2; exit 42; }',
+            'pacman() { [[ "$1" == -Qq && "$2" == umbriel ]]; }',
+            '''run_target() {
+  local component=""
+  case "$*" in
+    *compositors/sway/sync.py*' review '*) component=sway ;;
+    *compositors/umbriel/sync.py*' preview '*) component=umbriel ;;
+    *) return 91 ;;
+  esac
+  [[ " $* " == *" --reset-managed "* ]] || return 92
+  printf 'preview=%s\\n' "$component"
+  [[ "$component" != "$failure" ]]
+}''',
+            'ask_yes_no() { printf "approval\\n"; [[ "$consent" == yes ]]; }',
+            'preflight() {',
+            block,
+            'printf "ready=%s\\n" "${optional_reset_args[*]}"',
+            '}',
+            'preflight',
+        ))
+        for sway, umbriel in ((False, False), (True, False), (False, True), (True, True)):
+            for mode, failure, consent in (
+                    ("preserve", "", "yes"), ("clean", "", "yes"),
+                    ("clean", "", "no"), ("clean", "sway", "yes"),
+                    ("clean", "umbriel", "yes")):
+                with self.subTest(sway=sway, umbriel=umbriel, mode=mode,
+                                  failure=failure, consent=consent):
+                    with tempfile.TemporaryDirectory(dir=self.state) as temporary:
+                        home = Path(temporary) / "home"
+                        state = home / ".local/state/awtarchy"
+                        state.mkdir(parents=True)
+                        repo = Path(temporary) / "repo"
+                        for component, enabled in (("sway", sway), ("umbriel", umbriel)):
+                            if enabled:
+                                (state / f"{component}-managed-baseline.json").write_text("{}")
+                                helper = repo / f"compositors/{component}/sync.py"
+                                helper.parent.mkdir(parents=True)
+                                helper.touch()
+                        result = subprocess.run(
+                            ["bash", "-c", script, "fixture", str(home), str(repo),
+                             mode, failure, consent], capture_output=True, text=True, timeout=5)
+                        blocked = mode == "clean" and (
+                            failure == "sway" and sway or
+                            failure == "umbriel" and umbriel or
+                            consent == "no" and (sway or umbriel))
+                        self.assertEqual(result.returncode, 42 if blocked else 0,
+                                         result.stdout + result.stderr)
+                        if mode == "preserve":
+                            self.assertEqual(result.stdout, "ready=\n")
+                        elif not blocked:
+                            self.assertEqual("preview=sway" in result.stdout, sway)
+                            self.assertEqual("preview=umbriel" in result.stdout, umbriel)
+                            self.assertEqual("approval" in result.stdout, sway or umbriel)
+                            self.assertIn("ready=--reset-managed", result.stdout)
+                        else:
+                            self.assertNotIn("ready=", result.stdout)
+                        self.assertFalse((home / ".config").exists())
 
     def test_component_staging_follows_primary_rollback_and_stamp(self):
         # Ordering invariant complements the real state helper tests above.

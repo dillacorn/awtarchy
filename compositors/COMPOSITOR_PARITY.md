@@ -33,7 +33,8 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Foot terminal utility / smtty | Shared `~/.config/awtarchy/scripts/default_terminal.sh` (avoids Hyprland-only files); runtime verify | Same shared helper; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
 | Window placement preview tint | Native Sway behavior | `colors.insert_hint` follows selected active border, 50% alpha; runtime verify |
-| Personal file/config preservation | Managed | Managed checksum |
+| Personal file/config preservation | Managed checksum; direct native edits retained | Three-way main TOML merge; managed checksum |
+| Explicit managed reset | Private config, scripts/assets and shell code restored with backups; separate display/workspace files preserved | Same reset contract; separate display/preferences preserved |
 
 The compositor menu presents **Install Umbriel** when the package is absent
 and **Remove Umbriel** only when Hyprland or Sway remains installed. To retry
@@ -95,7 +96,7 @@ display state takes priority. These source checks do not prove live behavior.
 | Alt+R / Super+R Hyprland `swapsplit` | Approximate `split toggle`, not child-swap parity | No exact native child-swap shortcut |
 | Alt+Tab, floating/fullscreen, scratchpad, pinned, window switching | Native or Sway-only helper, geometry differences | Native or Umbriel helper, geometry differences |
 | Default/noalt/mouse/vm modes | Native Sway modes; Alt-mouse still required in mouse mode | Native Umbriel submaps; Alt-mouse still required in mouse mode |
-| Media keys | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority | Native playerctl; lacks Hyprland Spotify/YTM play-pause priority |
+| Media keys | Shared Spotify / YouTube Music / other play-pause priority; native window PID adapter and metadata fallback | Same shared priority and native PID adapter; next/previous remain native playerctl |
 | Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
 | Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |
 | Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams inhibitors; native Firefox Wayland idle-inhibit env (runtime verify) | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind guards; native Firefox Wayland idle-inhibit env (GPU runtime verify) |

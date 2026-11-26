@@ -482,7 +482,7 @@ numlock_toggle = false
 "XF86AudioMicMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
 "XF86MonBrightnessUp" = "spawn brightnessctl -e4 -n2 set 5%+"
 "XF86MonBrightnessDown" = "spawn brightnessctl -e4 -n2 set 5%-"
-"XF86AudioPlay" = "spawn playerctl play-pause"
+"XF86AudioPlay" = "spawn bash ~/.config/awtarchy/scripts/play_pause.sh umbriel"
 "XF86AudioNext" = "spawn playerctl next"
 "XF86AudioPrev" = "spawn playerctl previous"
 
@@ -617,7 +617,7 @@ numlock_toggle = false
 "submap[noalt],XF86AudioMicMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
 "submap[noalt],XF86MonBrightnessUp" = "spawn brightnessctl -e4 -n2 set 5%+"
 "submap[noalt],XF86MonBrightnessDown" = "spawn brightnessctl -e4 -n2 set 5%-"
-"submap[noalt],XF86AudioPlay" = "spawn playerctl play-pause"
+"submap[noalt],XF86AudioPlay" = "spawn bash ~/.config/awtarchy/scripts/play_pause.sh umbriel"
 "submap[noalt],XF86AudioNext" = "spawn playerctl next"
 "submap[noalt],XF86AudioPrev" = "spawn playerctl previous"
 "submap[noalt],Super+A" = "spawn bash ~/.config/umbriel/awtarchy/scripts/animations.sh"

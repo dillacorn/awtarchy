@@ -146,6 +146,17 @@ must explicitly approve the version and these named deferrals after CI.
 All other non-permanent issues and all open PRs must satisfy the normal gate.
 No future release inherits this exception.
 
+### Proposed v4.4.8 compositor reset and media parity scope
+
+The two independently tested fixes (#438, #440) are staged for combined
+validation. Proposed v4.4.8-only deferrals are #397 (upstream OBS picker),
+#432 (remaining Quick Settings audit), and #433 (NVIDIA hardware confirmation).
+The final exact-version approval must explicitly cover these deferrals.
+Do not enable a publisher or merge to main before that approval. No open
+PR or other non-permanent issue may remain at publication. Require combined
+candidate and exact main CI; native desktop reset and media-key testing are
+not yet confirmed. No later release inherits this exception.
+
 ## Supplemental LLM working guidance
 
 The project maintainer also publishes general evidence-first LLM working guidance at:
@@ -357,6 +368,13 @@ upgrade paths, and test optional-compositor-only installations.
   effective native include stack, back up before replacing, and abort the
   Umbriel component on conflicts or untrusted ancestry before shell staging.
   Never mark a merged user file as pristine stock. Do not require custom.toml.
+- Explicit clean reset must reach all installed managed compositors. Preview
+  and approve optional profile resets before primary writes; use the existing
+  per-component transactions and backups. Reset known private main configs,
+  scripts, assets and shell code, not separately saved display/workspace state,
+  user-owned native entrypoints, shared personal helpers, or legacy originals.
+  Normal updates remain preservation-first; older release helpers that lack
+  reset support must not silently substitute preserve mode.
 
 ### Mandatory compositor-parity integration contract
 
