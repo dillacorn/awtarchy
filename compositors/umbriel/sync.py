@@ -301,7 +301,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         raise ValueError("Missing or unsafe shared WireGuard helper")
     result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
     # Umbriel-only installation must not depend on Hyprland dotfiles.
-    for name in ("cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
+    for name in ("play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
         source = repo / "config/awtarchy/scripts" / name
         if source.is_symlink() or not source.is_file():
             raise ValueError("Missing or unsafe shared hardware helper: " + name)

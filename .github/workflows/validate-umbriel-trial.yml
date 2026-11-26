@@ -19,6 +19,7 @@ on:
       - 'tests/test-umbriel-config-merge.py'
       - 'tests/test-umbriel-mode-persistence.py'
       - 'tests/test-compositor-workspace-routing-parity.py'
+      - 'tests/test-shared-media-play-pause.py'
       - 'tests/test-umbriel-display-persistence.py'
       - 'tests/test-umbriel-display-scale-unified.py'
       - 'tests/test-umbriel-launcher-activation.py'
@@ -65,6 +66,7 @@ jobs:
           python3 tests/test-umbriel-config-merge.py
           python3 tests/test-umbriel-mode-persistence.py
           python3 tests/test-compositor-workspace-routing-parity.py
+          python3 tests/test-shared-media-play-pause.py
           python3 tests/test-umbriel-display-persistence.py
           python3 tests/test-umbriel-display-scale-unified.py
           python3 tests/test-umbriel-launcher-activation.py
