@@ -221,6 +221,12 @@ def render(source: Path, destination: Path, trial: Path):
             if path.name == "ScreenShareGuardCard.qml":
                 shutil.copyfile(trial / path.name, destination / path.name)
                 continue
+            # Never call Hyprland configuration writers from a Sway session,
+            # including when Hyprland is also installed.
+            if path.name in ("TitleBarsCard.qml", "DisplayScaleSettings.qml",
+                             "FloatingWindowsCard.qml", "FloatingWindowsState.qml"):
+                shutil.copyfile(trial / path.name, destination / path.name)
+                continue
             text = path.read_text(encoding="utf-8")
             if path.suffix == ".qml":
                 text = text.replace("import Quickshell.Hyprland\n", "import Quickshell.Wayland\n")

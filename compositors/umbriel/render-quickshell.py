@@ -136,6 +136,14 @@ def render(repo: Path, destination: Path):
                         if text.count(before_numlock) != 1:
                             raise ValueError("Umbriel NumLock settings source changed")
                         text = text.replace(before_numlock, after_numlock, 1)
+                    if source.name in ("DisplayScaleSettings.qml", "FloatingWindowsState.qml",
+                                        "FloatingWindowsCard.qml"):
+                        # Restore stock controls before applying Umbriel's
+                        # native adapters; do not inherit Sway limitations.
+                        text = (root / "config/quickshell/awtarchy" /
+                                source.name).read_text(encoding="utf-8")
+                        for old, new in sway.TRANSLATIONS.items():
+                            text = text.replace(old, new)
                     if source.name == "DisplayScaleSettings.qml":
                         # Keep a single saved display state: wdisplays and Quick
                         # Settings use the same Umbriel display-settings helper.
