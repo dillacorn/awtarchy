@@ -59,6 +59,7 @@ assert gate.VERSION_DEFERRED_ISSUES == {
     "v4.4.5": frozenset({397}),
     "v4.4.6": frozenset({397}),
     "v4.4.7": frozenset({397, 432, 433}),
+    "v4.4.8": frozenset({397, 432, 433}),
 }
 assert gate.classify([issue(n) for n in sorted(deferred)],
                      version="v4.4.0") == ([], [])
@@ -93,8 +94,14 @@ assert gate.classify([issue(229), issue(295), issue(397), issue(432), issue(433)
 assert gate.classify([issue(397), issue(432), issue(433), issue(428),
                       issue(435, pr=True)], version="v4.4.7") == ([428], [435])
 assert gate.classify([issue(433, pr=True)], version="v4.4.7") == ([], [433])
+assert gate.classify([issue(229), issue(295), issue(397), issue(432), issue(433)],
+                     version="v4.4.8") == ([], [])
+assert gate.classify([issue(397), issue(432), issue(433), issue(438),
+                      issue(440), issue(439, pr=True), issue(441, pr=True)],
+                     version="v4.4.8") == ([438, 440], [439, 441])
+assert gate.classify([issue(433, pr=True)], version="v4.4.8") == ([], [433])
 assert gate.classify([issue(397), issue(432), issue(433)],
-                     version="v4.4.8") == ([397, 432, 433], [])
+                     version="v4.4.9") == ([397, 432, 433], [])
 assert gate.classify([issue(383), issue(386), issue(397),
                       issue(400), issue(418, pr=True)],
                      version="v4.4.2") == ([400], [418])

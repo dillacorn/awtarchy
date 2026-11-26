@@ -32,6 +32,8 @@ VERSION_DEFERRED_ISSUES = {
     "v4.4.6": frozenset({397}),
     # Proposed v4.4.7-only carry-forward; requires final explicit approval.
     "v4.4.7": frozenset({397, 432, 433}),
+    # Proposed v4.4.8-only deferrals; require separate final maintainer approval.
+    "v4.4.8": frozenset({397, 432, 433}),
 }
 MAX_PAGES = 100
 MAX_BYTES = 16 * 1024 * 1024
