@@ -69,6 +69,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "/umbriel/awtarchy/scripts/display-settings.py" in qml
     assert "/hypr/scripts/quickshell_display_scale.sh" not in qml
     assert '["bash", root.displayScaleScript,' not in qml
+    floating = (output / "FloatingWindowsState.qml").read_text(encoding="utf-8")
+    assert "/umbriel/awtarchy/scripts/floating-windows.sh" in floating
+    assert "/awtarchy-umbriel-floating-windows-state" in floating
+    assert "actionRunner.exec(" in floating
+    card = (output / "FloatingWindowsCard.qml").read_text(encoding="utf-8")
+    assert "FloatingWindowsState.toggle()" in card
+    title = (output / "TitleBarsCard.qml").read_text(encoding="utf-8")
+    assert "Umbriel Native Title Bars" in title
 
 sync = (ROOT / "compositors/umbriel/sync.py").read_text(encoding="utf-8")
 native = (ROOT / "compositors/umbriel/native-config.toml").read_text(encoding="utf-8")

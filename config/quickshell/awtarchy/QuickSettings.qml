@@ -14,6 +14,7 @@ Singleton {
     property var statusData: emptyStatus()
     property bool statusLoading: false
     property bool refreshPending: false
+    property bool brightnessRefreshPending: false
     property string actionMessage: ""
     property string actionError: ""
     property var actionQueue: []
@@ -129,12 +130,19 @@ Singleton {
         || savedView.textScale !== effectiveTextScale
         || savedView.iconScale !== effectiveIconScale
         || savedView.captureAllowed !== captureAllowed
-    readonly property var brightnessStatus: statusData.brightness || ({})
+    readonly property var brightnessStatus: {
+        const value = statusData.brightness || ({});
+        if (brightnessTarget.length > 0 && String(value.target || "") !== brightnessTarget)
+            return ({});
+        return value;
+    }
     readonly property var barStatus: statusData.bar || ({})
     readonly property var nightLightStatus: statusData.night_light || ({})
     readonly property var vibranceStatus: statusData.vibrance || ({})
     readonly property var schedulerStatus: statusData.sched_ext || ({ schedulers: [] })
     readonly property int brightnessPercent: {
+        if (brightnessStatus.current === null || brightnessStatus.current === undefined)
+            return -1;
         const current = Number(brightnessStatus.current);
         const maximum = Number(brightnessStatus.max);
         if (!Number.isFinite(current) || !Number.isFinite(maximum) || maximum <= 0)
@@ -397,7 +405,7 @@ Singleton {
         if (initialStatusWarmDone)
             quickSettingsOpenStatusRefresh.restart();
         else
-            refreshStatus();
+            refreshStatus(true);
         quickSettingsSecondaryCardsRefresh.restart();
     }
 
@@ -580,28 +588,32 @@ Singleton {
             queueAction(["scheduler-start", name], "Switching to " + name + "…");
     }
 
-    function requestStatus(targetScreen) {
+    function requestStatus(targetScreen, forceBrightness) {
         if (!targetScreen || !targetScreen.name)
             return;
         if (statusReader.running) {
             refreshPending = true;
+            brightnessRefreshPending = brightnessRefreshPending || forceBrightness === true;
             return;
         }
         const monitorName = String(targetScreen.name);
+        const refreshBrightness = forceBrightness === true || brightnessRefreshPending;
         statusLoading = true;
         refreshPending = false;
+        brightnessRefreshPending = false;
         statusReader.exec([
             backend,
             "--status-json",
             monitorName,
-            monitorName
+            (brightnessTarget.length > 0 ? brightnessTarget : monitorName),
+            refreshBrightness ? "refresh-brightness" : "cached-brightness"
         ]);
     }
 
-    function refreshStatus() {
+    function refreshStatus(forceBrightness) {
         if (!quickSettingsWindow.visible)
             return;
-        requestStatus(activeScreen);
+        requestStatus(activeScreen, forceBrightness);
     }
 
     function queueAction(commandArgs, message) {
@@ -1169,7 +1181,7 @@ Singleton {
         repeat: false
         onTriggered: {
             if (quickSettingsWindow.visible)
-                root.refreshStatus();
+                root.refreshStatus(true);
         }
     }
 
@@ -1441,7 +1453,7 @@ Singleton {
                         SettingsButton {
                             label: root.statusLoading ? "…" : "↻"
                             textSize: root.scaledText(11)
-                            onClicked: root.refreshStatus()
+                            onClicked: root.refreshStatus(true)
                         }
 
                         SettingsButton {
@@ -1648,7 +1660,7 @@ Singleton {
                                             onClicked: {
                                                 root.brightnessTarget = String(modelData);
                                                 root.brightnessPreviewPercent = -1;
-                                                root.refreshStatus();
+                                                root.refreshStatus(true);
                                             }
                                         }
                                     }

@@ -200,11 +200,12 @@ write_preview_status() {
 }
 
 query_status_unlocked() {
-  local monitor="$1"
-  local output cur max
+  local monitor="$1" fresh="${2:-0}"
+  local output cur max coalesce_ms=0
+  if [[ "$fresh" == 1 ]]; then coalesce_ms=500; fi
 
   output="$(
-    HYPR_DDC_NOTIFY=0 \
+    HYPR_DDC_NOTIFY=0 HYPR_DDC_STATUS_COALESCE_MS="$coalesce_ms" \
       "$BRIGHTNESS_SCRIPT" --monitor "$monitor" status 2>/dev/null
   )" || return 1
 
@@ -218,13 +219,13 @@ query_status_unlocked() {
 }
 
 query_status() {
-  local monitor="$1" lock_file lock_fd result rc=0
+  local monitor="$1" fresh="${2:-0}" lock_file lock_fd result rc=0
 
   mkdir -p "$CACHE_DIR"
   lock_file="${CACHE_DIR}/query_$(safe_name "$monitor").lock"
 
   if ! command -v flock >/dev/null 2>&1; then
-    query_status_unlocked "$monitor"
+    query_status_unlocked "$monitor" "$fresh"
     return $?
   fi
 
@@ -235,13 +236,19 @@ query_status() {
   fi
 
   # Another bar instance may have refreshed this display while we waited.
-  if result="$(read_cached_status "$monitor")"; then
+  if [[ "$fresh" == 1 ]]; then
+    # Coalesce closely spaced hover/open requests, not the regular 30s TTL.
+    result="$(CACHE_MAX_AGE_MS=500 read_cached_status "$monitor" || true)"
+  else
+    result="$(read_cached_status "$monitor" || true)"
+  fi
+  if [[ -n "$result" ]]; then
     exec {lock_fd}>&-
     printf '%s\n' "$result"
     return 0
   fi
 
-  result="$(query_status_unlocked "$monitor")" || rc=$?
+  result="$(query_status_unlocked "$monitor" "$fresh")" || rc=$?
   exec {lock_fd}>&-
 
   (( rc == 0 )) || return "$rc"
@@ -249,16 +256,26 @@ query_status() {
 }
 
 print_status_for_monitor() {
-  local monitor="$1" cur max percent tooltip preview=false
+  local monitor="$1" mode="${2:-0}" cur max percent tooltip preview=false fresh=0
+  if [[ "$mode" == 1 ]]; then fresh=1; fi
   # A valid live reply means startup succeeded even if the backend has not
   # published a readable state cache yet.
   DDC_LAST_STATUS_OK=false
 
-  if read -r cur max < <(read_preview_status "$monitor"); then
+  if { [[ "$fresh" != 1 ]] || adjustment_outstanding "$monitor"; } &&
+      read -r cur max < <(read_preview_status "$monitor"); then
     preview=true
   else
-    if ! read -r cur max < <(read_cached_status "$monitor"); then
-      if ! read -r cur max < <(query_status "$monitor"); then
+    if [[ "$mode" == cached ]]; then
+      if ! read -r cur max _ < <(read_status_record "$(state_file "$monitor")"); then
+        cur="" max=""
+      fi
+    elif [[ "$fresh" == 1 ]] || ! read -r cur max < <(read_cached_status "$monitor"); then
+      if ! read -r cur max < <(query_status "$monitor" "$fresh"); then
+        cur="" max=""
+      fi
+    fi
+    if [[ -z "$cur" || -z "$max" ]]; then
         jq -cn \
           --arg monitor "$monitor" \
           '{
@@ -267,7 +284,6 @@ print_status_for_monitor() {
             class:["error"]
           }'
         return 0
-      fi
     fi
   fi
 
@@ -305,7 +321,7 @@ print_status() {
     return 0
   }
 
-  print_status_for_monitor "$monitor"
+  print_status_for_monitor "$monitor" "${1:-0}"
 }
 
 watch_state_events() {
@@ -536,6 +552,12 @@ case "${1:-status}" in
   status|"")
     print_status
     ;;
+  refresh)
+    print_status 1
+    ;;
+  cached)
+    print_status cached
+    ;;
   watch)
     watch_status
     ;;
@@ -549,7 +571,7 @@ case "${1:-status}" in
     toggle_quick_settings
     ;;
   *)
-    printf 'Usage: %s {status|watch|up|down|menu}\n' "$0" >&2
+    printf 'Usage: %s {status|refresh|cached|watch|up|down|menu}\n' "$0" >&2
     exit 2
     ;;
 esac

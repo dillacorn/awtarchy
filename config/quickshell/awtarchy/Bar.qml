@@ -233,8 +233,7 @@ PanelWindow {
             const percentage = Number(data.percentage);
             if (Number.isFinite(percentage)) {
                 brightnessValue = Math.max(0, Math.min(100, Math.round(percentage)));
-                if (data.pending !== true && brightnessRequestedValue >= 0
-                        && brightnessValue === brightnessRequestedValue) {
+                if (data.pending !== true && brightnessRequestedValue >= 0) {
                     brightnessRequestedValue = -1;
                     brightnessOptimisticFallback.stop();
                 }
@@ -929,9 +928,18 @@ PanelWindow {
             BarControl {
                 label: bar.brightnessDisplayText
                 tooltip: bar.brightnessDisplayTooltip
-                onHoverEntered: QuickSettings.prewarmForScreen(bar.screen)
-                onClicked: QuickSettings.toggleForScreen(bar.screen)
-                onRightClicked: QuickSettings.toggleForScreen(bar.screen)
+                onHoverEntered: {
+                    bar.ddcAction("refresh");
+                    QuickSettings.prewarmForScreen(bar.screen);
+                }
+                onClicked: {
+                    bar.ddcAction("refresh");
+                    QuickSettings.toggleForScreen(bar.screen);
+                }
+                onRightClicked: {
+                    bar.ddcAction("refresh");
+                    QuickSettings.toggleForScreen(bar.screen);
+                }
                 onWheelUp: bar.ddcAction("up")
                 onWheelDown: bar.ddcAction("down")
             }
@@ -1188,9 +1196,18 @@ PanelWindow {
                 label: bar.brightnessDisplayValue >= 0
                     ? "\n" + bar.brightnessDisplayValue + "%" : ""
                 tooltip: bar.brightnessDisplayTooltip
-                onHoverEntered: QuickSettings.prewarmForScreen(bar.screen)
-                onClicked: QuickSettings.toggleForScreen(bar.screen)
-                onRightClicked: QuickSettings.toggleForScreen(bar.screen)
+                onHoverEntered: {
+                    bar.ddcAction("refresh");
+                    QuickSettings.prewarmForScreen(bar.screen);
+                }
+                onClicked: {
+                    bar.ddcAction("refresh");
+                    QuickSettings.toggleForScreen(bar.screen);
+                }
+                onRightClicked: {
+                    bar.ddcAction("refresh");
+                    QuickSettings.toggleForScreen(bar.screen);
+                }
                 onWheelUp: bar.ddcAction("up")
                 onWheelDown: bar.ddcAction("down")
             }

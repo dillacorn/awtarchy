@@ -38,6 +38,12 @@ if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
     bash "$theme_restore" ||
         printf 'Sway: selected theme could not be restored; keeping existing application colors.\n' >&2
 fi
+# On existing personalized profiles the new reload hook may be absent.
+# Reapply before Quickshell starts on login; the helper is serialized.
+if [[ -f "$trial/cursor-theme.sh" && ! -L "$trial/cursor-theme.sh" ]]; then
+    bash "$trial/cursor-theme.sh" reapply ||
+        printf 'Sway: saved cursor could not be restored.\n' >&2
+fi
 manager="$trial/quickshell.sh"
 # Align folder-opening XDG MIME with the existing Awtarchy file-manager
 # preference. Only inode/directory is changed, with a backup; any explicit

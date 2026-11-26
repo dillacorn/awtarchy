@@ -207,7 +207,10 @@ required_quick = (
     "interval: 160",
     "id: quickSettingsSecondaryCardsRefresh",
     "interval: 320",
-    "function requestStatus(targetScreen)",
+    "function requestStatus(targetScreen, forceBrightness)",
+    'refreshBrightness ? "refresh-brightness" : "cached-brightness"',
+    "requestStatus(targetScreen);",
+    "root.refreshStatus(true);",
 )
 for needle in required_quick:
     if needle not in quick:

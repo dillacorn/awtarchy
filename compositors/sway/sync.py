@@ -74,7 +74,8 @@ def expected_files(repo, home, temporary):
             home / ".config/xdg-desktop-portal-wlr/sway" if name == "screencast-chooser.conf" else
             home / ".config/sway/awtarchy/scripts" / name
         )
-        source = trial / name
+        source = (repo / "compositors/cursor_common.py" if name == "cursor_common.py"
+                  else trial / name)
         if source.is_symlink() or not source.is_file():
             raise ValueError("Unsafe Sway source file: " + str(source))
         content = source.read_bytes()

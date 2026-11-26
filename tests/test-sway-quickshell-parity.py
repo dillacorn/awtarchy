@@ -84,6 +84,16 @@ with tempfile.TemporaryDirectory(prefix="sway-ui-regression-") as directory:
     ], check=True, timeout=40)
     bar = (shell / "Bar.qml").read_text(encoding="utf-8")
     qml_shell = (shell / "shell.qml").read_text(encoding="utf-8")
+    # Prevent foreign compositor operations even on dual installs.
+    for name in ("TitleBarsCard.qml", "DisplayScaleSettings.qml",
+                 "FloatingWindowsCard.qml", "FloatingWindowsState.qml"):
+        rendered = (shell / name).read_text(encoding="utf-8")
+        assert rendered == (TRIAL / name).read_text(encoding="utf-8")
+        assert "/hypr/" not in rendered and "scxctl-helper" not in rendered
+        assert "Process {" not in rendered and "FileView {" not in rendered
+    assert 'readonly property bool available: false' in (
+        shell / "FloatingWindowsState.qml").read_text()
+    assert "nwg-displays" in (shell / "DisplayScaleSettings.qml").read_text()
     theme = (shell / "Theme.qml").read_text(encoding="utf-8")
     quicksettings = (shell / "QuickSettings.qml").read_text(encoding="utf-8")
     upstream_quicksettings = (
@@ -100,8 +110,10 @@ with tempfile.TemporaryDirectory(prefix="sway-ui-regression-") as directory:
     assert (
         '"--status-json",\n'
         '            monitorName,\n'
-        '            monitorName'
+        '            (brightnessTarget.length > 0 ? brightnessTarget : monitorName)'
     ) in upstream_quicksettings
+    for source in (quicksettings, upstream_quicksettings):
+        assert 'refreshBrightness ? "refresh-brightness" : "cached-brightness"' in source
     assert 'queueAction(["brightness-percent", target, String(next)]' in quicksettings
     picker = (shell / "ThemePicker.qml").read_text(encoding="utf-8")
     assert bar.count("acceptedModifiers: Qt.AltModifier") == 2
