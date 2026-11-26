@@ -10891,6 +10891,44 @@ main() {
     log "Selected update mode: clean"
   fi
 
+  # Optional compositor resets must be visible and explicitly approved,
+  # even when the primary managed-file plan has no differences. Older
+  # immutable release helpers reject the reset flag before primary writes.
+  local -a optional_reset_args=()
+  local optional_reset_previewed=0
+  if [[ "$UPDATE_MODE" == clean ]]; then
+    optional_reset_args=(--reset-managed)
+    if [[ -f "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" &&
+          ! -L "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" ]]; then
+      [[ -f "$repo_dir/compositors/sway/sync.py" &&
+         ! -L "$repo_dir/compositors/sway/sync.py" ]] ||
+        die "Selected release lacks a safe Sway reset helper; no reset applied."
+      log "Previewing Sway managed reset (separate display/workspace settings retained)..."
+      run_target python3 "$repo_dir/compositors/sway/sync.py" review --repo "$repo_dir" --reset-managed ||
+        die "Sway reset preview failed or selected release lacks reset support; no reset applied."
+      optional_reset_previewed=1
+    fi
+    if { pacman -Qq umbriel-git >/dev/null 2>&1 ||
+         pacman -Qq umbriel >/dev/null 2>&1; } &&
+       { [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+            ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
+         [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" &&
+            ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; }; then
+      [[ -f "$repo_dir/compositors/umbriel/sync.py" &&
+         ! -L "$repo_dir/compositors/umbriel/sync.py" ]] ||
+        die "Selected release lacks a safe Umbriel reset helper; no reset applied."
+      log "Previewing Umbriel managed reset (separate display/preferences retained)..."
+      run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+        python3 "$repo_dir/compositors/umbriel/sync.py" preview --repo "$repo_dir" --reset-managed ||
+        die "Umbriel reset preview failed or selected release lacks reset support; no reset applied."
+      optional_reset_previewed=1
+    fi
+    if (( optional_reset_previewed )); then
+      ask_yes_no "Reset the listed private Sway/Umbriel managed files to release defaults (backups retained)?" ||
+        die "Reset canceled. No managed files were changed."
+    fi
+  fi
+
   if ! review_plan "$plan_file" update; then
     die "Update canceled. No managed files were changed."
   fi
@@ -11082,7 +11120,7 @@ main() {
       if [[ -f "$repo_dir/compositors/sway/sync.py" &&
             ! -L "$repo_dir/compositors/sway/sync.py" ]]; then
         log "Updating separately managed Sway configuration from ${source_label}..."
-        if ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir" 9>&-; then
+        if ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir" "${optional_reset_args[@]}" 9>&-; then
           component_failed=1
           warn "Sway config update did not finish; inspect its backups and retry."
           warn "A later Update configs can retry this Sway component; check the reported failure first."
@@ -11133,7 +11171,7 @@ main() {
             ! -L "$repo_dir/compositors/umbriel/sync.py" ]]; then
         log "Updating separately managed Umbriel configuration from ${source_label}..."
         if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
-            python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir" 9>&-; then
+            python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir" "${optional_reset_args[@]}" 9>&-; then
           component_failed=1
           warn "Umbriel config update did not finish; inspect its backups and retry."
           warn "A later Update configs can retry this Umbriel component after inspection."

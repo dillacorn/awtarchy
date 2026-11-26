@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated, always-preserve Umbriel/Quickshell staging and baseline updates."""
+"""Isolated Umbriel staging with preserve mode and explicit managed reset."""
 from __future__ import annotations
 
 import argparse
@@ -423,7 +423,7 @@ def atomic_write(path: Path, data: bytes, backup: bool):
             os.unlink(staged_name)
 
 
-def reconcile(repo: Path, home: Path, mode: str):
+def reconcile(repo: Path, home: Path, mode: str, *, reset_managed: bool = False):
     if mode not in ("preview", "apply"):
         raise ValueError("Invalid Umbriel staging mode")
     if os.geteuid() == 0:
@@ -432,10 +432,10 @@ def reconcile(repo: Path, home: Path, mode: str):
         raise ValueError("Unsafe home directory")
     safe_directories(home)
     with ComponentTransaction(home, "umbriel", mode == "apply") as transaction:
-        reconcile_profile(repo, home, mode, transaction)
+        reconcile_profile(repo, home, mode, transaction, reset_managed=reset_managed)
 
 
-def reconcile_profile(repo, home, mode, transaction):
+def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False):
     state = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
     previous_state = home / ".local/state/awtarchy/umbriel-trial-baseline.json"
     for candidate in (state, previous_state):
@@ -447,6 +447,8 @@ def reconcile_profile(repo, home, mode, transaction):
     config_base = None
     # Adopt the existing exact-hash manifest; retain it as rollback evidence.
     source_state = state if state.is_file() else previous_state
+    if reset_managed and not source_state.is_file():
+        raise ValueError("Umbriel managed reset requires an existing Awtarchy baseline")
     if source_state.is_file():
         contents = json.loads(source_state.read_text(encoding="utf-8"))
         if (not isinstance(contents, dict) or contents.get("version") != 1
@@ -580,11 +582,24 @@ def reconcile_profile(repo, home, mode, transaction):
     main_config = target_root / "config/config.toml"
     stock = desired[main_config]
     main_key = str(main_config.relative_to(home))
+    # Explicit reset is limited to known static files in the private profile.
+    # Generated preferences, custom entrypoints and shared files retain their
+    # ordinary preservation policy; unknown files and legacy originals stay.
+    shell_root = home / ".config/quickshell/awtarchy-umbriel"
+    reset_paths = {
+        path for path in desired
+        if reset_managed and (
+            path == main_config
+            or path.is_relative_to(target_root / "scripts")
+            or path.is_relative_to(target_root / "assets")
+            or (path.parent == shell_root and path.suffix in (".qml", ".js")))
+    }
+    reset_before = {path: regular_bytes(path)[0] for path in reset_paths}
     main_config_was_present = main_config.is_file()
     local_main = main_config.read_bytes() if main_config_was_present else personalized.get(main_config)
     merged_main = stock
-    merge_reason = "stock"
-    if local_main is not None:
+    merge_reason = "clean reset" if reset_managed else "stock"
+    if local_main is not None and not reset_managed:
         recorded = config_base or baseline.get(main_key)
         if not main_config.exists():
             for old in (target_root / "config.toml", legacy_root / "config/config.toml"):
@@ -662,19 +677,24 @@ def reconcile_profile(repo, home, mode, transaction):
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     transaction.write(destination, old_bytes, atomic_write, False,
                                       expected=None, check_expected=True)
-        content = personalized.get(target, desired[target])
+        resetting = target in reset_paths
+        content = desired[target] if resetting else personalized.get(target, desired[target])
         if target == main_config:
             content = merged_main
         key = str(target.relative_to(home))
-        is_personal_migration = target in personalized
+        is_personal_migration = target in personalized and not resetting
         expected = digest(content)
-        existing = target.read_bytes() if target.exists() else None
+        existing = regular_bytes(target)[0] if resetting else (
+            target.read_bytes() if target.exists() else None)
+        if resetting and existing != reset_before[target]:
+            raise ValueError("Umbriel reset target changed during preflight; preserving " + key)
         if target == main_config:
             # Never replace a main file modified since preflight.
             if target.is_symlink() or (main_config_was_present and existing != local_main) or (not main_config_was_present and existing is not None):
                 raise ValueError("Umbriel main config changed during update; preserving it")
             if existing != content:
-                print(("MERGE " if mode == "apply" else "WOULD MERGE ") + key +
+                action = "RESET" if resetting else "MERGE"
+                print(("" if mode == "apply" else "WOULD ") + action + " " + key +
                       " (" + merge_reason + ")")
                 if mode == "apply":
                     target.parent.mkdir(parents=True, exist_ok=True)
@@ -700,12 +720,13 @@ def reconcile_profile(repo, home, mode, transaction):
                 if not is_personal_migration:
                     updated[key] = expected
             continue
-        if baseline.get(key) != digest(existing):
+        if not resetting and baseline.get(key) != digest(existing):
             preserved += 1
             print("PRESERVE personalized file " + key)
             continue
         changes += 1
-        print(("UPDATE " if mode == "apply" else "WOULD UPDATE ")
+        action = "RESET" if resetting else "UPDATE"
+        print(("" if mode == "apply" else "WOULD ") + action + " "
               + key + " (original backup)")
         if mode == "apply":
             # A settings editor may modify the file after our initial scan.
@@ -734,9 +755,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("preview", "apply"))
     parser.add_argument("--repo", type=Path, required=True)
+    parser.add_argument("--reset-managed", action="store_true",
+                        help="Explicitly restore the private managed profile to stock defaults")
     args = parser.parse_args()
     try:
-        reconcile(args.repo.resolve(), Path.home().resolve(), args.mode)
+        reconcile(args.repo.resolve(), Path.home().resolve(), args.mode,
+                  reset_managed=args.reset_managed)
     except (ValueError, OSError, UnicodeError, json.JSONDecodeError,
             subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         print("Umbriel staging: " + str(error), file=sys.stderr)

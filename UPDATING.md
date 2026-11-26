@@ -64,6 +64,15 @@ awtarchy reset
 
 Use reset when you intentionally want Awtarchy-managed configuration returned to the published release defaults. Review the updater prompts and backups rather than treating reset as a generic system wipe.
 
+On reset-capable releases, Sway and Umbriel also preview and restore their
+private managed main configuration, scripts, assets and Quickshell code.
+Direct edits to those files (including inline monitor rules) are backed up
+and replaced by release defaults. Separately saved display/workspace
+profiles, theme/preferences, custom native entrypoints and unknown files
+remain protected. Ordinary `awtarchy update` continues to preserve personal
+edits. Older releases without optional-compositor reset support refuse this
+combined reset before applying primary managed-file changes.
+
 ## Check installed/update state
 
 ```bash

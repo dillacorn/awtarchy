@@ -88,14 +88,15 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     baseline.pop(str(tty.relative_to(home)))
     manifest.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
 
-    def run(mode):
+    def run(mode, reset=False):
         output = io.StringIO()
         # CI runs its Arch container as root. The real updater must reject
         # root, so emulate only the current uid while exercising its real
         # main() implementation against an isolated temporary home.
         with patch.dict(os.environ, {"HOME": str(home)}), \
              patch.object(sway_sync.os, "geteuid", return_value=1000), \
-             patch.object(sys, "argv", [str(SYNC), mode, "--repo", str(ROOT)]), \
+             patch.object(sys, "argv", [str(SYNC), mode, "--repo", str(ROOT)] +
+                          (["--reset-managed"] if reset else [])), \
              redirect_stdout(output):
             sway_sync.main()
         return output.getvalue()
@@ -187,6 +188,47 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     key = str(missing.relative_to(home))
     assert updated[key] == digest(desired[missing])
 
+
+    # Explicit clean reset changes only the private source-listed files;
+    # preserve custom native entrypoint, separate outputs and workspaces.
+    primary = home / ".config/sway/awtarchy/config/config"
+    qml = missing
+    unknown = primary.parent / "my-personal.conf"
+    unknown.write_bytes(b"# independent user file\n")
+    primary.write_bytes(desired[primary] + b"\n# personal config\n")
+    qml.write_bytes(b"// personal QML\n")
+    personalized.write_bytes(b"# personal script\n")
+    before_reset = {p: p.read_bytes() for p in
+                    (primary, qml, personalized, native, custom_outputs,
+                     custom_workspaces, unknown, manifest)}
+    with patch.object(sway_sync, "validate_sway_config") as check:
+        assert "WOULD RESET: " in run("review", reset=True)
+        check.assert_called_once_with(primary, desired[primary])
+        assert all(p.read_bytes() == data for p, data in before_reset.items())
+        real_write = sway_sync.atomic_replace
+        def reject_reset_manifest(path, body):
+            real_write(path, body)
+            if path == manifest:
+                raise OSError("injected reset manifest failure")
+        with patch.object(sway_sync, "atomic_replace", side_effect=reject_reset_manifest):
+            try:
+                run("apply", reset=True)
+            except OSError as error:
+                assert "injected reset manifest failure" in str(error)
+            else:
+                raise AssertionError("Failed Sway reset reported success")
+        assert all(p.read_bytes() == data for p, data in before_reset.items())
+        assert not (state / "compositor-transaction").exists()
+        assert "RESET: " in run("apply", reset=True)
+    for p in (primary, qml, personalized):
+        assert p.read_bytes() == desired[p]
+        assert any(b.read_bytes() == before_reset[p] for b in p.parent.glob(p.name + ".backup-*"))
+    for p in (native, custom_outputs, custom_workspaces, unknown):
+        assert p.read_bytes() == before_reset[p]
+    primary.write_bytes(desired[primary] + b"\n# new personal config\n")
+    run("apply")
+    assert primary.read_bytes().endswith(b"# new personal config\n")
+    primary.write_bytes(desired[primary])
 
     # First-time Hyprmoncfg workspace import must not prevent the initial
     # baseline from being recorded or make a personal layout managed.

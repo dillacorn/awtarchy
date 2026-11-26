@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview/apply Sway code updates without replacing personalized TOML or QML."""
+"""Preview/apply Sway updates with preserve mode and explicit managed reset."""
 import argparse
 import hashlib
 import json
@@ -513,7 +513,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("record", "review", "apply"))
     parser.add_argument("--repo", type=Path, required=True)
+    parser.add_argument("--reset-managed", action="store_true",
+                        help="Explicitly restore the private managed profile to stock defaults")
     args = parser.parse_args()
+    if args.reset_managed and args.mode == "record":
+        parser.error("Managed reset requires review or apply")
     if os.geteuid() == 0:
         raise ValueError("Run the Sway updater as the normal user")
     home = Path.home().resolve()
@@ -607,8 +611,21 @@ def sync_profile(args, home, repo, transaction):
     # Missing known state must not silently become a fresh stock profile.
     config_key = ".config/sway/awtarchy/config/config"
     previous_config_key = ".config/sway/awtarchy-trial/config"
+    reset_managed = getattr(args, "reset_managed", False)
+    reset_paths = {
+        path for path in desired if reset_managed and (
+            path == home / config_key
+            or path.is_relative_to(home / ".config/sway/awtarchy/scripts")
+            or path.is_relative_to(home / ".config/sway/awtarchy/assets")
+            or (path.parent == home / ".config/quickshell/awtarchy-sway"
+                and path.suffix in (".qml", ".js")))
+    }
+    # Validate stock against the separately saved display/workspace includes
+    # before changing any files. Explicit reset replaces inline directives.
+    if reset_managed:
+        validate_sway_config(home / config_key, desired[home / config_key])
     pending_config_migration = None
-    if config_key not in actual and (
+    if not reset_managed and config_key not in actual and (
             config_key in original or previous_config_key in original):
         pending_config_migration = legacy_sway_migration(
             home, home / config_key, desired[home / config_key], original)
@@ -629,6 +646,27 @@ def sync_profile(args, home, repo, transaction):
             continue
         current = actual.get(key)
         target = sha(body)
+        if path in reset_paths:
+            existing, _ = regular_bytes(path)
+            if (sha(existing) if existing is not None else None) != current:
+                raise ValueError("Sway reset target changed during update: " + key)
+            if current == target:
+                # Adoption of an exact stock file also requires safe ancestors.
+                transaction.path_for(key)
+                counts["unchanged"] += 1
+            else:
+                counts["update"] += 1
+                print(("RESET: " if args.mode == "apply" else "WOULD RESET: ")
+                      + key + (" (original backup)" if current is not None else " (missing)"))
+                if args.mode == "apply":
+                    if path.is_relative_to(home / ".config/sway/awtarchy"):
+                        ensure_organized_sway_directories(home)
+                    transaction.write(path, body, atomic_replace,
+                                      expected=current, check_expected=True)
+                    changed_keys.add(key)
+            if args.mode == "apply":
+                updated[key] = target
+            continue
         if current == target:
             # A new managed asset may have been installed by setup.sh after
             # the original baseline was recorded. Adopt only byte-for-byte
@@ -898,7 +936,10 @@ def sync_profile(args, home, repo, transaction):
         transaction.commit()
         snapshot_menu_stock(home, "sway", updated)
     print("Summary: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
-    print("Personal config and user-modified files were never overwritten.")
+    if reset_managed:
+        print("Private managed defaults selected; separate personal state retained.")
+    else:
+        print("Personal config and user-modified files were never overwritten.")
     if args.mode == "apply":
         activate_in_running_sway(home, desired, changed_keys)
         if activation_body is not None:

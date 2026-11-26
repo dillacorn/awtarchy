@@ -148,4 +148,53 @@ with tempfile.TemporaryDirectory() as tmp:
             raise AssertionError("Unknown ancestor did not block update")
         assert not manager.exists() and primary.read_bytes() == result
 
+        # Clean reset bypasses the unknown merge ancestor, but never backups,
+        # native validation, the transaction, or separately owned settings.
+        primary.write_bytes(b"invalid local TOML\n")
+        manager.write_bytes(b"# personal manager\n")
+        qml = home / ".config/quickshell/awtarchy-umbriel/Bar.qml"
+        qml.write_bytes(b"// personal bar\n")
+        optional = primary.parent / "display-settings.toml"
+        optional.write_text("# independently saved display overrides\n")
+        unknown = primary.parent / "my-personal.toml"
+        unknown.write_text("# personal file\n")
+        before = {p: p.read_bytes() for p in
+                  (primary, manager, qml, display, optional, unknown, manifest)}
+        sync.reconcile(ROOT, home, "preview", reset_managed=True)
+        assert all(p.read_bytes() == data for p, data in before.items())
+        with patch.object(sync, "atomic_write", side_effect=fail_after_manifest):
+            try:
+                sync.reconcile(ROOT, home, "apply", reset_managed=True)
+            except OSError as error:
+                assert "injected Umbriel manifest failure" in str(error)
+            else:
+                raise AssertionError("Injected reset failure reported success")
+        assert all(p.read_bytes() == data for p, data in before.items())
+        assert not (state / "compositor-transaction").exists()
+        sync.reconcile(ROOT, home, "apply", reset_managed=True)
+        with tempfile.TemporaryDirectory() as stage:
+            expected = sync.desired_files(ROOT, home, Path(stage))
+        for p in (primary, manager, qml):
+            assert p.read_bytes() == expected[p]
+            assert any(b.read_bytes() == before[p] for b in p.parent.glob(p.name + ".backup-*"))
+        for p in (display, optional, unknown):
+            assert p.read_bytes() == before[p]
+        record = json.loads(manifest.read_text())
+        assert record["hashes"][key] == hashlib.sha256(stock).hexdigest()
+        assert record["config_base_sha256"] == hashlib.sha256(stock).hexdigest()
+        assert (state / "umbriel-config-update-status").read_text() == "current\n"
+        primary.write_bytes(stock + b"\n# post-reset personal setting\n")
+        sync.reconcile(ROOT, home, "apply")
+        assert b"# post-reset personal setting" in primary.read_bytes()
+        qml.unlink()
+        qml.symlink_to(unknown)
+        local_after = primary.read_bytes()
+        try:
+            sync.reconcile(ROOT, home, "apply", reset_managed=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Linked reset target accepted")
+        assert qml.is_symlink() and primary.read_bytes() == local_after
+
 print("PASS: historical Umbriel recovery, direct edits, backups, stock snapshots, conflicts and repeated updates")

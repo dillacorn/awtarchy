@@ -357,6 +357,13 @@ upgrade paths, and test optional-compositor-only installations.
   effective native include stack, back up before replacing, and abort the
   Umbriel component on conflicts or untrusted ancestry before shell staging.
   Never mark a merged user file as pristine stock. Do not require custom.toml.
+- Explicit clean reset must reach all installed managed compositors. Preview
+  and approve optional profile resets before primary writes; use the existing
+  per-component transactions and backups. Reset known private main configs,
+  scripts, assets and shell code, not separately saved display/workspace state,
+  user-owned native entrypoints, shared personal helpers, or legacy originals.
+  Normal updates remain preservation-first; older release helpers that lack
+  reset support must not silently substitute preserve mode.
 
 ### Mandatory compositor-parity integration contract
 
