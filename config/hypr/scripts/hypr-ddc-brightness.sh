@@ -150,7 +150,7 @@ case "$cmd" in
     step="${2:-5}"
     [[ "$step" =~ ^[0-9]+$ ]] || { echo "hypr-ddc-brightness: step must be integer" >&2; exit 2; }
     ;;
-  status)
+  status|cached-status)
     ;;
   set)
     [[ -n "${2:-}" ]] || { echo "hypr-ddc-brightness: usage: $0 set <absolute_value>" >&2; exit 2; }
@@ -549,10 +549,36 @@ brightness_set_abs_fast() {
   esac
 }
 
+# UI refresh timers may read the last authoritative snapshot, but must
+# not poll DDC hardware. Explicit status retains its live-query contract.
+if [[ "$MODE" == "client" && "$cmd" == "cached-status" ]]; then
+  focused_line="$(must_focused_info)"
+  IFS=$'\t' read -r conn _make _model _serial _desc <<<"$focused_line"
+  [[ "$conn" =~ ^[A-Za-z0-9._:-]+$ ]] || exit 1
+  read -r cur max _ts < <(read_state "$conn") || exit 1
+  [[ "$cur" =~ ^[0-9]+$ && "$max" =~ ^[1-9][0-9]*$ ]] || exit 1
+  printf 'conn=%s\ncur=%s\nmax=%s\n' "$conn" "$cur" "$max"
+  exit 0
+fi
+
 if [[ "$MODE" == "client" && "$cmd" == "status" ]]; then
   focused_line="$(must_focused_info)"
   IFS=$'\t' read -r conn make model serial desc <<<"$focused_line"
   hardware_acquire "$conn" || { echo "hypr-ddc-brightness: hardware busy" >&2; exit 1; }
+
+  # Recheck under the same hardware lock. An adjacent UI refresh may have
+  # completed while this caller was waiting. Standalone status is live.
+  coalesce_ms="${HYPR_DDC_STATUS_COALESCE_MS:-0}"
+  [[ "$coalesce_ms" =~ ^[0-9]+$ ]] || coalesce_ms=0
+  if (( coalesce_ms > 0 )) && read -r cur max ts < <(read_state "$conn"); then
+    if [[ "$cur" =~ ^[0-9]+$ && "$max" =~ ^[1-9][0-9]*$ && "$ts" =~ ^[0-9]+$ ]]; then
+      age=$(( $(now_ms) - ts ))
+      if (( age >= 0 && age <= coalesce_ms )); then
+        printf 'conn=%s\ncur=%s\nmax=%s\n' "$conn" "$cur" "$max"
+        exit 0
+      fi
+    fi
+  fi
 
   controller="$(controller_for_conn "$conn" "$make" "$model" "$serial" "$desc" || true)"
   IFS=$'\t' read -r backend controller_id <<<"$controller"

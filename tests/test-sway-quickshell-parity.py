@@ -100,8 +100,10 @@ with tempfile.TemporaryDirectory(prefix="sway-ui-regression-") as directory:
     assert (
         '"--status-json",\n'
         '            monitorName,\n'
-        '            monitorName'
+        '            (brightnessTarget.length > 0 ? brightnessTarget : monitorName)'
     ) in upstream_quicksettings
+    for source in (quicksettings, upstream_quicksettings):
+        assert 'refreshBrightness ? "refresh-brightness" : "cached-brightness"' in source
     assert 'queueAction(["brightness-percent", target, String(next)]' in quicksettings
     picker = (shell / "ThemePicker.qml").read_text(encoding="utf-8")
     assert bar.count("acceptedModifiers: Qt.AltModifier") == 2

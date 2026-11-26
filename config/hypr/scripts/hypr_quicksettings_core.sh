@@ -243,7 +243,7 @@ refresh_brightness() {
   BR_CONN="N/A"
   BR_CUR="N/A"
   BR_MAX="N/A"
-  out="$(brightness_capture status)" || rc=$?
+  out="$(brightness_capture "${BRIGHTNESS_STATUS_MODE:-status}")" || rc=$?
   if (( rc == 0 )) && [[ -n "$out" ]]; then
     local BR_conn="N/A" BR_cur="N/A" BR_max="N/A"
     parse_kv_into "$out" BR

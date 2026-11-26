@@ -521,8 +521,20 @@ run_external_bar() {
 }
 [[ $(run_external_bar status | jq -r '.percentage') == 45 ]] ||
   fail "ordinary status did not use the cached value"
+[[ $(run_external_bar cached | jq -r '.percentage') == 45 ]] ||
+  fail "cached status did not use the cached value"
+reads_before_cached="$(grep -c getvcp "$ddc_log")"
+run_external_bar cached >/dev/null
+cached_controller="$(run_controller --monitor DP-1 cached-status)"
+grep -Fxq 'cur=45' <<<"$cached_controller" || fail "cached controller state missing"
+[[ $(grep -c getvcp "$ddc_log") == "$reads_before_cached" ]] ||
+  fail "cached status unexpectedly polled physical brightness"
 [[ $(run_external_bar refresh | jq -r '.percentage') == 65 ]] ||
   fail "interaction refresh did not discover physical brightness within TTL"
+reads_before_coalesce="$(grep -c getvcp "$ddc_log")"
+run_external_bar refresh >/dev/null
+[[ $(grep -c getvcp "$ddc_log") == "$reads_before_coalesce" ]] ||
+  fail "adjacent interaction refresh duplicated physical query"
 run_controller --monitor DP-1 set 45
 
 # Scroll/keybind steps are percentage points, even when the monitor exposes a
