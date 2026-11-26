@@ -50,7 +50,7 @@ def output_list():
         for m in monitors if isinstance(m, dict) and not m.get("disabled")
     ]
 
-def brightness_status(monitor, monitors):
+def brightness_status(monitor, monitors, mode="status"):
     """Return cached/queried brightness for the exact requested Sway output."""
     known = {m["name"] for m in monitors}
     if monitor not in known or not DDC_STATUS.is_file() or DDC_STATUS.is_symlink():
@@ -60,7 +60,7 @@ def brightness_status(monitor, monitors):
     env["AWTARCHY_OUTPUT_NAME"] = monitor
     try:
         result = subprocess.run(
-            [str(DDC_STATUS), "status"], env=env, text=True,
+            [str(DDC_STATUS), mode], env=env, text=True,
             capture_output=True, timeout=8, check=True,
         )
         data = json.loads(result.stdout)
@@ -98,7 +98,9 @@ def status(args):
         raise ValueError("Unknown Sway panel monitor")
     target = brightness if brightness in names else next(
         (m["name"] for m in monitors if m["focused"]), "")
-    brightness_data = brightness_status(target, monitors)
+    brightness_mode = {"refresh-brightness": "refresh", "cached-brightness": "cached"}.get(
+        args[2] if len(args) > 2 else "", "status")
+    brightness_data = brightness_status(target, monitors, brightness_mode)
     position, enabled, auto_hide = "top", True, False
     if panel:
         position = manager("getpos", panel)

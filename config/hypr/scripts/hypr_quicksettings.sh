@@ -139,6 +139,13 @@ valid_scheduler_profile() {
 
 machine_status() {
   local panel_monitor="${1:-}" brightness_monitor="${2:-}" monitors_json schedulers_json scheduler_authorized
+  local BRIGHTNESS_STATUS_MODE=status
+  local HYPR_DDC_STATUS_COALESCE_MS=0
+  case "${3:-}" in
+    cached-brightness) BRIGHTNESS_STATUS_MODE=cached-status ;;
+    refresh-brightness) HYPR_DDC_STATUS_COALESCE_MS=500 ;;
+  esac
+  export HYPR_DDC_STATUS_COALESCE_MS
   local scheduler profiles_json profile custom autopower summary sun_temp sunset_status
   local scheduler_last_selected scheduler_restore_enabled
   local NLS_schedule_enabled="0" NLS_schedule_start="20:00" NLS_schedule_end="07:00"
@@ -514,7 +521,7 @@ machine_action() {
 case "${1:-}" in
   --status-json)
     shift
-    machine_status "${1:-}" "${2:-}"
+    machine_status "${1:-}" "${2:-}" "${3:-}"
     ;;
   --authorize-scheduler-stdin)
     machine_scheduler_authorize_stdin

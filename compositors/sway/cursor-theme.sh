@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# Sway reads XCursor settings on session start; no Hyprland live cursor dispatch.
+# Native Sway cursor selector; shared settings are managed without Hyprland.
 set -euo pipefail
-case "${1:-}" in
-    reapply|status)
-        # Shared state is left alone. Sway picks up the user-selected cursor
-        # through XCURSOR_THEME on the next Sway login.
-        exit 0 ;;
-    *)
-        printf 'Sway: live compositor cursor switching is not ported\n' >&2
-        exit 1 ;;
-esac
+script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/cursor-theme.py"
+[[ -f "$script" && ! -L "$script" ]] || {
+    printf 'Sway cursor backend missing or unsafe\n' >&2
+    exit 1
+}
+python3 "$script" "$@"

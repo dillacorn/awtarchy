@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Compositor-independent Quickshell telemetry and preservation contract."""
 from pathlib import Path
+import hashlib
+import os
 import subprocess
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = ROOT / "config/awtarchy/scripts"
@@ -49,4 +53,83 @@ for name in NAMES:
 assert runtime.count("for helper in default_applications.py default_terminal.sh screenshot_sound.sh") == 1
 assert runtime.count("for shared_helper in default_applications.py default_terminal.sh screenshot_sound.sh") == 1
 
-print("PASS: Quickshell telemetry uses shared backends and safe install/update inventories")
+# Exercise actual shell output with a controlled sysfs and nvidia-smi.
+# No host GPU or driver is required and secondary telemetry is not polled.
+with tempfile.TemporaryDirectory(prefix="awtarchy-gpu-") as tmp:
+    root = Path(tmp)
+    hwmon = root / "hwmon"
+    pci = root / "pci"
+    fakebin = root / "bin"
+    for folder in (hwmon, pci, fakebin):
+        folder.mkdir()
+    log = root / "queries"
+    mock = fakebin / "nvidia-smi"
+    mock.write_text("""#!/bin/sh
+printf 'query\\n' >> "$QUERY_LOG"
+case "$MOCK_MODE" in
+  good) printf 'N/A\\n57\\n83\\n999\\n' ;;
+  fail) printf '99\\n'; exit 1 ;;
+  timeout) sleep 30 ;;
+esac
+""")
+    mock.chmod(0o755)
+    env = dict(os.environ, PATH=str(fakebin) + ":/usr/bin:/bin",
+               XDG_CONFIG_HOME=str(root / "config"),
+               AWTARCHY_HWMON_ROOT=str(hwmon), AWTARCHY_PCI_ROOT=str(pci),
+               QUERY_LOG=str(log), MOCK_MODE="good")
+
+    def run(backend, mode="good", *args):
+        return subprocess.run(["bash", str(backend), *(args or ("--primary",))],
+                              env=dict(env, MOCK_MODE=mode),
+                              capture_output=True, text=True, check=True, timeout=6)
+
+    def sensor(chip, temperature):
+        folder = hwmon / chip
+        folder.mkdir()
+        (folder / "name").write_text(chip)
+        (folder / "temp1_input").write_text(str(temperature))
+        return folder
+
+    for backend in (SHARED / "system_temperatures.sh",
+                    ROOT / "config/hypr/scripts/system_temperatures.sh"):
+        assert hashlib.sha256(backend.read_bytes()).hexdigest() + "\t." + str(
+            backend.relative_to(ROOT)) in history
+        subprocess.run(["bash", "-n", str(backend)], check=True)
+        log.write_text("")
+        assert "GPU_TEMP 83°" in run(backend).stdout
+        assert "GPU_TEMP N/A" in run(backend, "fail").stdout
+        intel = sensor("i915", 41000)
+        log.write_text("")
+        assert "GPU_TEMP 41°" in run(backend).stdout
+        assert log.read_text() == ""
+        device = pci / "0000:01:00.0"
+        (device / "power").mkdir(parents=True)
+        (device / "vendor").write_text("0x10de")
+        (device / "class").write_text("0x030000")
+        runtime = device / "power/runtime_status"
+        runtime.write_text("active")
+        assert "GPU_TEMP 83°" in run(backend).stdout
+        assert "TEMP\tGPU\tNVIDIA\t83°" in run(backend, "good", "").stdout
+        assert "GPU_TEMP 41°" in run(backend, "fail").stdout
+        started = time.monotonic()
+        assert "GPU_TEMP 41°" in run(backend, "timeout").stdout
+        assert time.monotonic() - started < 5
+        log.write_text("")
+        runtime.write_text("suspended")
+        assert "GPU_TEMP 41°" in run(backend).stdout
+        assert log.read_text() == ""
+        runtime.write_text("active")
+        native = sensor("nvidia", 65000)
+        assert "GPU_TEMP 65°" in run(backend).stdout
+        assert log.read_text() == ""
+        for folder in (native, intel):
+            for child in folder.iterdir():
+                child.unlink()
+            folder.rmdir()
+        runtime.unlink()
+        (device / "power").rmdir()
+        (device / "vendor").unlink()
+        (device / "class").unlink()
+        device.rmdir()
+
+print("PASS: shared telemetry, mixed GPU fallback, suspended GPU, bounded failures and managed history")

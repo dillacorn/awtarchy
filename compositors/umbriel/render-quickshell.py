@@ -46,6 +46,31 @@ def render(repo: Path, destination: Path):
                 text = (bridge_dir / "UmbrielBridge.qml").read_text(encoding="utf-8")
             elif source.name == "ScreenSharePicker.qml":
                 text = (bridge_dir / "ScreenSharePicker.qml").read_text(encoding="utf-8")
+            elif source.name == "CursorThemeSettings.qml":
+                # Start with stock QML, not the Sway-specific cursor adapter.
+                text = (root / "config/quickshell/awtarchy" / source.name).read_text(encoding="utf-8")
+                replacements = (
+                    ('/hypr/scripts/quickshell_cursor_theme.sh',
+                     '/umbriel/awtarchy/scripts/cursor-theme.py', 1),
+                    ('["bash", root.cursorScript,', '["python3", root.cursorScript,', 2),
+                    ('property string cursorVariant: "ice"', 'property string cursorVariant: ""', 1),
+                    ('if (writer.running || variant === cursorVariant',
+                     'if (writer.running || statusRunner.running', 1),
+                    ('if (root.supportedVariants.indexOf(value) >= 0)\n                    root.cursorVariant = value;',
+                     'root.cursorVariant = root.supportedVariants.indexOf(value) >= 0 ? value : "";', 1),
+                    ('active: root.cursorColor ===', 'active: root.cursorVariant.length > 0 && root.cursorColor ===', 3),
+                    ('active: !root.cursorSharp', 'active: root.cursorVariant.length > 0 && !root.cursorSharp', 1),
+                    ('active: root.cursorSharp', 'active: root.cursorVariant.length > 0 && root.cursorSharp', 1),
+                    ('active: !root.cursorRightHand', 'active: root.cursorVariant.length > 0 && !root.cursorRightHand', 1),
+                    ('active: root.cursorRightHand', 'active: root.cursorVariant.length > 0 && root.cursorRightHand', 1),
+                    ('available: !writer.running', 'available: !writer.running && !statusRunner.running', 7),
+                    ('root.message = "Bibata cursor applied";',
+                     'root.message = root.runnerError.length > 0 ? root.runnerError.split("\\n")[0] : "Bibata cursor applied";', 1),
+                )
+                for old, new, count in replacements:
+                    if text.count(old) != count:
+                        raise ValueError("Umbriel cursor UI source drift: " + old)
+                    text = text.replace(old, new)
             elif source.name == "TitleBarsCard.qml":
                 text = (bridge_dir / "TitleBarsCard.qml").read_text(encoding="utf-8")
             elif source.name == "NumlockSessionTweak.qml":
@@ -136,6 +161,14 @@ def render(repo: Path, destination: Path):
                         if text.count(before_numlock) != 1:
                             raise ValueError("Umbriel NumLock settings source changed")
                         text = text.replace(before_numlock, after_numlock, 1)
+                    if source.name in ("DisplayScaleSettings.qml", "FloatingWindowsState.qml",
+                                        "FloatingWindowsCard.qml"):
+                        # Restore stock controls before applying Umbriel's
+                        # native adapters; do not inherit Sway limitations.
+                        text = (root / "config/quickshell/awtarchy" /
+                                source.name).read_text(encoding="utf-8")
+                        for old, new in sway.TRANSLATIONS.items():
+                            text = text.replace(old, new)
                     if source.name == "DisplayScaleSettings.qml":
                         # Keep a single saved display state: wdisplays and Quick
                         # Settings use the same Umbriel display-settings helper.
