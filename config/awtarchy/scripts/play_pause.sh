@@ -35,7 +35,7 @@ window_pids() {
     ' <<< "$snapshot" 2>/dev/null || true
 }
 
-mapfile -t players < <(pc -l | sort -u || true)
+mapfile -t players < <(pc -l | sed '/^$/d' | sort -u || true)
 (("${#players[@]}" > 0)) || exit 0
 mapfile -t pids < <(window_pids)
 target=""
