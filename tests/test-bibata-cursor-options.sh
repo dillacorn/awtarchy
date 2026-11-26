@@ -157,6 +157,7 @@ contains "$data_home/icons/default/index.theme" 'Comment=Personal alias metadata
 before_cursor="$(sha256sum "$config_home/hypr/hyprland.lua" "$config_home/gtk-3.0/settings.ini" \
     "$data_home/nwg-look/gsettings" "$cursor_home/.Xresources" \
     "$data_home/icons/default/index.theme" "$cache_home/awtarchy/quickshell-state.json")"
+: >"$command_log"
 if env "${cursor_env[@]}" AWTARCHY_TEST_REJECT_THEME=Bibata-Modern-Amber "$CURSOR_SCRIPT" set amber; then
     fail "rejected native cursor change reported success"
 fi
@@ -165,6 +166,16 @@ fi
     "$data_home/icons/default/index.theme" "$cache_home/awtarchy/quickshell-state.json")" ]] \
     || fail "rejected native cursor change modified personal files or preference"
 contains "$command_log" 'hyprctl setcursor Bibata-Modern-Classic 36' "previous native cursor not restored"
+
+# No saved choice: a non-Bibata theme in native configuration is personal.
+jq 'del(.cursor_variant)' "$cache_home/awtarchy/quickshell-state.json" >"$cursor_home/state.next"
+mv -- "$cursor_home/state.next" "$cache_home/awtarchy/quickshell-state.json"
+sed -i 's/Bibata-Modern-Classic/PersonalCursor/g' "$config_home/hypr/hyprland.lua"
+before_personal="$(sha256sum "$config_home/hypr/hyprland.lua")"
+: >"$command_log"
+env "${cursor_env[@]}" "$CURSOR_SCRIPT" reapply
+[[ "$before_personal" == "$(sha256sum "$config_home/hypr/hyprland.lua")" && ! -s "$command_log" ]] \
+    || fail "reapply replaced a personal native theme without a saved choice"
 
 # Once Bibata is installed, xcursor-comix is obsolete for Awtarchy and must be
 # removed automatically even when the old installation predates ownership data.

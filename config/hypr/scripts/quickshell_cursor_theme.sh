@@ -195,8 +195,8 @@ def replace(path, expected, data, mode):
             os.unlink(temporary)
 
 
-def stage(path, updated, optional=False):
-    before, mode = snapshot(path, optional=optional)
+def stage(path, updated, original):
+    before, mode = original
     after = updated.encode()
     if before != after:
         records[path] = (before, after, mode)
@@ -246,7 +246,8 @@ def command(args):
 
 native_attempted = False
 try:
-    source = snapshot(hypr)[0].decode()
+    hypr_before = snapshot(hypr)
+    source = hypr_before[0].decode()
     previous = env_value(source, "HYPRCURSOR_THEME", optional=True) or env_value(source, "XCURSOR_THEME")
     xsize = size(env_value(source, "XCURSOR_SIZE"))
     hsize = size(env_value(source, "HYPRCURSOR_SIZE", optional=True) or xsize)
@@ -255,17 +256,19 @@ try:
     updated = upsert(updated, "HYPRCURSOR_THEME", theme, "XCURSOR_THEME")
     if env_value(updated, "HYPRCURSOR_SIZE", optional=True) is None:
         updated = upsert(updated, "HYPRCURSOR_SIZE", hsize, "XCURSOR_SIZE")
-    stage(hypr, updated)
+    stage(hypr, updated, hypr_before)
     for path, pattern, replacement, label in (
         (gtk3, r"^gtk-cursor-theme-name=.*$", f"gtk-cursor-theme-name={theme}", "GTK3"),
         (nwg, r"^cursor-theme=.*$", f"cursor-theme={theme}", "nwg-look"),
         (xresources, r"^Xcursor\.theme:.*$", f"Xcursor.theme: {theme}", "Xresources"),
     ):
-        stage(path, required(snapshot(path)[0].decode(), pattern, replacement, label))
-    original = snapshot(alias, optional=True)[0]
+        before = snapshot(path)
+        stage(path, required(before[0].decode(), pattern, replacement, label), before)
+    alias_before = snapshot(alias, optional=True)
+    original = alias_before[0]
     alias_text = ("[Icon Theme]\nInherits=" + theme + "\n" if original is None else
                   required(original.decode(), r"^Inherits=.*$", "Inherits=" + theme, "Default icon theme"))
-    stage(alias, alias_text, optional=True)
+    stage(alias, alias_text, alias_before)
     for path, (before, after, mode) in records.items():
         replace(path, before, after, mode)
         applied.append(path)
@@ -315,8 +318,6 @@ apply_live_settings() {
             HYPRCURSOR_THEME="$theme" HYPRCURSOR_SIZE="$CURSOR_SIZE" \
             dbus-update-activation-environment --systemd XCURSOR_THEME XCURSOR_SIZE HYPRCURSOR_THEME HYPRCURSOR_SIZE >/dev/null 2>&1 || true
     fi
-
-
 }
 
 apply_variant() {
@@ -348,6 +349,38 @@ set_variant() {
     apply_variant "$variant" 1
 }
 
+reapply_saved() {
+    local variant="" configured candidate
+    if [[ -e "$STATE_FILE" || -L "$STATE_FILE" ]]; then
+        [[ -f "$STATE_FILE" && ! -L "$STATE_FILE" ]] || return 1
+        variant="$(jq -r 'if type == "object" then .cursor_variant // empty else error("Invalid state") end' "$STATE_FILE")" || return 1
+    fi
+    if [[ -z "$variant" ]]; then
+        # No explicit preference: retain a user's native custom cursor.
+        configured="$(python3 - "$HYPR_CONFIG" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+values = re.findall(r'^hl\.env\("XCURSOR_THEME",\s*"([^"]+)"\)$',
+                    Path(sys.argv[1]).read_text(), re.MULTILINE)
+if len(values) == 1:
+    print(values[0])
+PY
+)" || return 1
+        for candidate in ice classic amber ice-sharp classic-sharp amber-sharp \
+                         ice-right classic-right amber-right \
+                         ice-sharp-right classic-sharp-right amber-sharp-right; do
+            if [[ "$(variant_theme "$candidate")" == "$configured" ]]; then
+                variant="$candidate"
+                break
+            fi
+        done
+        [[ -n "$variant" ]] || return 0
+    fi
+    apply_variant "$variant" 0
+}
+
 case "${1:-status}" in
     status)
         saved_variant
@@ -364,7 +397,7 @@ case "${1:-status}" in
         set_variant "$2"
         ;;
     reapply)
-        apply_variant "$(saved_variant)" 0
+        reapply_saved
         ;;
     *)
         printf 'usage: %s {status|set <variant>|reapply}\n' "${0##*/}" >&2
