@@ -20,7 +20,7 @@ jobs:
   publish:
     # Enabled only for successful main validation; check main SHA, all CI,
     # issue/PR gate, notes and existing release/tag before writing.
-    if: ${{ github.repository == 'dillacorn/awtarchy' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
