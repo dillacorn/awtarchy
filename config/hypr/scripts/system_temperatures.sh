@@ -5,6 +5,8 @@ set -u
 export LC_ALL=C
 
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+HWMON_ROOT="${AWTARCHY_HWMON_ROOT:-/sys/class/hwmon}"
+PCI_ROOT="${AWTARCHY_PCI_ROOT:-/sys/bus/pci/devices}"
 CPU_TEMP_SCRIPT="$CONFIG_HOME/hypr/scripts/cpu_temp.sh"
 
 trim() {
@@ -120,7 +122,7 @@ emit_cpu_details() {
   local d name input c label chip count=0
   shopt -s nullglob
 
-  for d in /sys/class/hwmon/*; do
+  for d in "$HWMON_ROOT"/*; do
     name="$(hwmon_name "$d" 2>/dev/null || true)"
     [[ -n "$name" ]] || continue
     is_cpu_hwmon "$name" || continue
@@ -138,12 +140,40 @@ emit_cpu_details() {
   done
 }
 
+nvidia_query_needed() {
+  local best="$1" d vendor class runtime seen=0
+  # Avoid waking a fully runtime-suspended discrete GPU merely to populate
+  # a temperature tooltip. Unknown runtime status is treated as queryable.
+  for d in "$PCI_ROOT"/*; do
+    [[ -r "$d/vendor" && -r "$d/class" ]] || continue
+    vendor="$(<"$d/vendor")"
+    class="$(<"$d/class")"
+    [[ "$vendor" == 0x10de && "$class" == 0x03* ]] || continue
+    seen=1
+    runtime=''
+    [[ ! -r "$d/power/runtime_status" ]] || runtime="$(<"$d/power/runtime_status")"
+    [[ "$runtime" == suspended ]] || return 0
+  done
+  (( seen == 0 )) && [[ -z "$best" ]]
+}
+
+query_nvidia_temperatures() {
+  local smi
+  smi="$(command -v nvidia-smi 2>/dev/null || true)"
+  if [[ -z "$smi" && -x /usr/bin/nvidia-smi ]]; then smi=/usr/bin/nvidia-smi; fi
+  [[ -n "$smi" ]] || { printf 'nvidia-smi unavailable\n' >&2; return 1; }
+  command -v timeout >/dev/null 2>&1 || return 1
+  # Bound the existing primary status query; a driver hang must not
+  # prevent the Quickshell temperature process from running again.
+  timeout -k 1s 2s "$smi" --query-gpu=temperature.gpu --format=csv,noheader,nounits
+}
+
 emit_gpu() {
   local include_details="${1:-1}"
-  local d name input c label chip best='' count=0
+  local d name input c label chip best='' count=0 nvidia_hwmon=0 output
   shopt -s nullglob
 
-  for d in /sys/class/hwmon/*; do
+  for d in "$HWMON_ROOT"/*; do
     name="$(hwmon_name "$d" 2>/dev/null || true)"
     [[ -n "$name" ]] || continue
     is_gpu_hwmon "$d" "$name" || continue
@@ -157,6 +187,7 @@ emit_gpu() {
       c="$(read_temp_c "$input" 2>/dev/null || true)"
       [[ -n "$c" ]] || continue
 
+      case "$name" in nvidia|nouveau) nvidia_hwmon=1 ;; esac
       if [[ -z "$best" ]] || (( c > best )); then
         best="$c"
       fi
@@ -170,15 +201,23 @@ emit_gpu() {
     done
   done
 
-  if [[ -z "$best" ]] && command -v nvidia-smi >/dev/null 2>&1; then
-    while IFS= read -r c; do
-      c="$(printf '%s' "$c" | sanitize)"
-      [[ "$c" =~ ^-?[0-9]+$ ]] || continue
-      (( c >= -20 && c <= 150 )) || continue
-      if [[ -z "$best" ]] || (( c > best )); then
-        best="$c"
-      fi
-    done < <(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null || true)
+  # An integrated GPU's valid hwmon reading must not mask a discrete
+  # NVIDIA GPU. Prefer native hwmon when NVIDIA already exposes it.
+  if (( nvidia_hwmon == 0 )) && nvidia_query_needed "$best"; then
+    if output="$(query_nvidia_temperatures 2>/dev/null)"; then
+      while IFS= read -r c; do
+        c="$(printf '%s' "$c" | sanitize)"
+        [[ "$c" =~ ^-?(0|[1-9][0-9]{0,2})$ ]] || continue
+        (( c >= -20 && c <= 150 )) || continue
+        if [[ -z "$best" ]] || (( c > best )); then
+          best="$c"
+        fi
+        if [[ "$include_details" == '1' ]] && (( count < 6 )); then
+          printf 'TEMP\tGPU\tNVIDIA\t%s°\n' "$c"
+          count=$((count + 1))
+        fi
+      done <<<"$output"
+    fi
   fi
 
   if [[ -n "$best" ]]; then
@@ -192,7 +231,7 @@ emit_drives() {
   local d name input c model label chosen chosen_c
   shopt -s nullglob
 
-  for d in /sys/class/hwmon/*; do
+  for d in "$HWMON_ROOT"/*; do
     name="$(hwmon_name "$d" 2>/dev/null || true)"
     [[ -n "$name" ]] || continue
     is_drive_hwmon "$name" || continue
@@ -238,7 +277,7 @@ emit_other_hwmon() {
   declare -A seen=()
   shopt -s nullglob
 
-  for d in /sys/class/hwmon/*; do
+  for d in "$HWMON_ROOT"/*; do
     name="$(hwmon_name "$d" 2>/dev/null || true)"
     [[ -n "$name" ]] || continue
 
@@ -276,7 +315,7 @@ debug_hwmon() {
   local d name p input c label class
   shopt -s nullglob
 
-  for d in /sys/class/hwmon/*; do
+  for d in "$HWMON_ROOT"/*; do
     name="$(hwmon_name "$d" 2>/dev/null || true)"
     p="$(readlink -f "$d/device" 2>/dev/null || true)"
     class=''
@@ -295,6 +334,9 @@ main() {
   case "${1:-}" in
     --debug)
       debug_hwmon
+      if ! query_nvidia_temperatures; then
+        printf 'NVIDIA_SMI unavailable or query failed\n' >&2
+      fi
       ;;
     --primary)
       emit_primary_cpu
