@@ -466,7 +466,10 @@ assert len(names) == len(set(names))
 assert "config" in names and "sway-portals.conf" in names
 assert "toggle-utility.py" in names and "theme-colors.sh" in names
 for name in names:
-    assert name and "/" not in name and (TRIAL / name).is_file(), name
+    assert name and "/" not in name, name
+    source = TRIAL.parent / name if name == "cursor_common.py" else TRIAL / name
+    assert source.is_file() and not source.is_symlink(), name
+assert "cursor_common.py" in names and "cursor-theme.py" in names
 sync = (TRIAL / "sync.py").read_text(encoding="utf-8")
 assert ".config/sway/awtarchy/config/config" in sync
 
