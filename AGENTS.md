@@ -133,6 +133,19 @@ scope decision, not authorization to merge, tag, or publish. All other
 non-permanent issues and all PRs must satisfy the normal release gate;
 require exact candidate CI and final version-specific approval.
 
+### Proposed v4.4.7 Quick Settings scope
+
+The maintainer physically confirmed improved brightness and cursor selection
+on the combined Umbriel testing branch and requested a small release with a
+conservative NVIDIA telemetry mitigation. The proposed exact-version gate
+carries #397 (upstream OBS placement), #432 (remaining comprehensive audit),
+and #433 (reported NVIDIA temperature behavior awaiting hardware evidence).
+The mitigation is not a confirmed resolution of the reported GPU issue.
+No exception is approved merely by preparing this candidate; the maintainer
+must explicitly approve the version and these named deferrals after CI.
+All other non-permanent issues and all open PRs must satisfy the normal gate.
+No future release inherits this exception.
+
 ## Supplemental LLM working guidance
 
 The project maintainer also publishes general evidence-first LLM working guidance at:
