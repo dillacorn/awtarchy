@@ -1832,3 +1832,6 @@ c1f519c41f24bb0223d972baa990d416d50f94cab195e6a4b87b9654cd3ea910	.config/hypr/sc
 # NVIDIA fractional temperature parsing (#433).
 94a9a9e1e4c9517844c83fc1dd45f698383c205b343396bf83f87f132198d799	.config/awtarchy/scripts/system_temperatures.sh
 952afe446147dc2de836c81204ec9b7748e7c4a4283966cb548d69b66453d979	.config/hypr/scripts/system_temperatures.sh
+
+# Caps Lock bar glyph parity.
+fbc34d3e8d3d502bac7bf485bf23b6f3b896407f36a2e3af5f13d23538fd8b3e	.config/quickshell/awtarchy/Bar.qml

@@ -195,6 +195,7 @@ class ComponentTests(unittest.TestCase):
             function(RUNTIME, "record_component_update"),
             'HOME_DIR="$1"; STATE_DIR="$HOME_DIR/.local/state/awtarchy"; repo_dir="$2"',
             'source_label="$3"; archive_revision="$4"; installed_umbriel="$5"; failure="$6"; UPDATE_MODE="$7"',
+            'active_component_preview=""; active_component_preview_status=0',
             'optional_reset_args=(); [[ "$UPDATE_MODE" != clean ]] || optional_reset_args=(--reset-managed)',
             'log() { :; }; warn() { printf "%s\\n" "$*" >&2; }',
             'pacman() { [[ "$1" == -Qq && "$2" == umbriel && "$installed_umbriel" == yes ]]; }',
@@ -354,7 +355,7 @@ class ComponentTests(unittest.TestCase):
         start = source.index("  if ! confirm_live_update_result; then")
         end = source.index("\nmain \"$@\"\n}", start)
         body = source[start:end]
-        staging = body.index("  # Independent component updates run")
+        staging = body.index("  # Inactive component updates run")
         self.assertLess(body.index("remove_quickshell_update_legacy_files"), staging)
         self.assertLess(body.index("commit_baseline"), staging)
         self.assertLess(body.index('write_version_stamp "$source_label"'), staging)
