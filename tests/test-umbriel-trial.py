@@ -583,7 +583,7 @@ assert 'python3 "$repo/compositors/umbriel/sync.py" apply' in (
     TRIAL / "manage.sh").read_text()
 assert 'All configs, Awtarchy preferences, and portal packages remain intact.' in (
     TRIAL / "manage.sh").read_text()
-assert '"Update configs (preserve personal customizations)"' in launcher
+assert '"Update configs (choose preserve or clean-slate)"' in launcher
 review = runtime.split('if (( REVIEW_ONLY == 1 )); then', 1)[1].split(
     'log "Review-only mode complete.', 1)[0]
 assert 'compositors/sway/sync.py" review' in review
