@@ -312,6 +312,8 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     # Sched-ext uses the same restricted Awtarchy core and authorization
     # across compositors, staged privately rather than calling Hyprland.
     sources[target_scripts / "scheduler.sh"] = repo / "compositors/sway/scheduler.sh"
+    # The rendered shell uses the same unprivileged LED watcher as Sway.
+    sources[target_scripts / "keyboard-state.py"] = repo / "compositors/sway/keyboard-state.py"
     for name in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
         sources[target_scripts / name] = repo / "config/hypr/scripts" / name
     # Carry Sway's tested, isolated login sound without touching installed

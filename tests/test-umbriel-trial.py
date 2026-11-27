@@ -1010,6 +1010,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         subprocess.run(["bash", "-n", str(sound / "scripts/login-sound.sh")], check=True)
         scheduler = sound / "scripts/scheduler.sh"
         assert scheduler.read_bytes() == (TRIAL.parent / "sway/scheduler.sh").read_bytes()
+        keyboard = sound / "scripts/keyboard-state.py"
+        assert keyboard.read_bytes() == (TRIAL.parent / "sway/keyboard-state.py").read_bytes()
+        keyboard_qml = (home / ".config/quickshell/awtarchy-umbriel/KeyboardLockState.qml").read_text()
+        assert '/umbriel/awtarchy/scripts/keyboard-state.py", "--watch"]' in keyboard_qml
         for script in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
             assert (sound / "scripts" / script).read_bytes() == (
                 ROOT / "config/hypr/scripts" / script).read_bytes()

@@ -539,9 +539,47 @@ def render(source: Path, destination: Path, trial: Path):
                         '            Keys.onEscapePressed: root.close()\n'
                         '            color: Theme.popupBackground\n', 1)
                 if path.name == "KeyboardLockState.qml":
-                    text = text.replace(
-                        '["hyprctl", "devices", "-j"]',
-                        '["python3", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/sway/awtarchy/scripts/keyboard-state.py"]')
+                    # Umbriel inherits this adapter and rewrites only its private
+                    # script path. The stock Hyprland singleton stays unchanged.
+                    text = """pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+    id: root
+    property bool capsLockOn: false
+    property bool watchEnabled: true
+
+    // One persistent, unprivileged LED watcher per shell, not per bar.
+    // No key interception, compositor IPC, or per-sample subprocesses.
+    Process {
+        id: keyboardWatcher
+        running: root.watchEnabled
+        command: ["python3", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/sway/awtarchy/scripts/keyboard-state.py", "--watch"]
+        stdout: SplitParser {
+            onRead: line => {
+                const state = line.trim();
+                if (state === "1" || state === "0")
+                    root.capsLockOn = state === "1";
+            }
+        }
+        onExited: {
+            root.capsLockOn = false;
+            root.watchEnabled = false;
+            retry.restart();
+        }
+    }
+
+    Timer {
+        id: retry
+        interval: 2000
+        repeat: false
+        onTriggered: root.watchEnabled = true
+    }
+}
+"""
                 if path.name == "NumlockSessionTweak.qml":
                     # Sway does not have a verified equivalent to Hyprland's
                     # numlock_by_default mutation. Do not run synthetic commands

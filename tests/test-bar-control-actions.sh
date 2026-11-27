@@ -420,4 +420,6 @@ fi
 grep -Fq 'function previewLimit(value)' "$AUDIO_LIMIT_STATE" \
   || fail "maximum volume state has no non-persistent drag preview"
 
+python3 "$ROOT/tests/test-keyboard-lock-state.py" || fail "Caps Lock compositor parity regression"
+
 printf '%s\n' "Bar control action regression test passed."
