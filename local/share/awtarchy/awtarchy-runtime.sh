@@ -6224,6 +6224,10 @@ parse_args() {
           || die "--testing-branch contains unsupported control characters"
         shift 2
         ;;
+      --choose-mode)
+        UPDATE_MODE=""
+        shift
+        ;;
       --mode)
         UPDATE_MODE="${2:-}"
         [[ "$UPDATE_MODE" == "preserve" || "$UPDATE_MODE" == "clean" ]] || die "--mode must be preserve or clean"
@@ -6255,6 +6259,7 @@ Options:
   --testing-branch <name>  Selected Awtarchy remote branch for Git testing
   --testing-commit <sha>   Exact commit verified against --testing-branch
   --mode preserve|clean    Select update mode without the menu
+  --choose-mode            Show the update mode menu (interactive)
   --conflict-policy <mode> Resolve merge conflicts with prompt, keep-local,
                            use-release, or abort (default: prompt)
   --review-only            Download, classify, and review without changing files
@@ -8258,7 +8263,7 @@ review_plan() {
 
 select_update_mode() {
   [[ -n "$UPDATE_MODE" ]] && return 0
-  if ! is_interactive; then
+  if (( ASSUME_YES == 1 )) || ! is_interactive; then
     UPDATE_MODE="preserve"
     warn "Non-interactive shell: defaulting to preserve mode."
     return 0
@@ -8267,7 +8272,7 @@ select_update_mode() {
   local choice=""
   while true; do
     printf '\nUpdate mode:\n' >/dev/tty
-    printf '  1. Update managed files and preserve Hyprland/Yazi customizations (recommended)\n' >/dev/tty
+    printf '  1. Update managed files and preserve supported personal settings (recommended)\n' >/dev/tty
     printf '  2. Clean-slate managed files\n' >/dev/tty
     printf '  3. Cancel\n' >/dev/tty
     printf 'Choose [1]: ' >/dev/tty
@@ -10553,6 +10558,11 @@ start_quickshell_update_shell() {
 
 rollback_quickshell_update() {
   local manager="${HOME_DIR}/.config/hypr/scripts/quickshell.sh"
+  local desktop="${XDG_CURRENT_DESKTOP:-}"
+  if [[ -n "${WAYLAND_DISPLAY:-}" && ( "${desktop,,}" == sway || "${desktop,,}" == umbriel ) ]]; then
+    rollback_changes
+    return 0
+  fi
   if [[ -f "$manager" ]]; then
     run_target bash "$manager" stop 9>&- >/dev/null 2>&1 || true
   fi
@@ -10615,8 +10625,66 @@ record_component_update() {
   fi
 }
 
+# The current managed optional compositor participates in live acceptance.
+# Inactive profiles retain their independent post-acceptance update.
+preview_active_component_update() {
+  local repo_dir="$1"; shift
+  local desktop="${XDG_CURRENT_DESKTOP:-}" helper="" mode=confirm rc=0
+  desktop="${desktop,,}"
+  [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 0
+  case "$desktop" in
+    sway)
+      [[ -n "${SWAYSOCK:-}" && -f "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" &&
+         ! -L "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" ]] || return 0
+      ;;
+    umbriel)
+      { pacman -Qq umbriel-git >/dev/null 2>&1 || pacman -Qq umbriel >/dev/null 2>&1; } || return 0
+      [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+         ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] || return 0
+      ;;
+    *) return 0 ;;
+  esac
+  helper="$repo_dir/compositors/$desktop/sync.py"
+  if [[ ! -f "$helper" || -L "$helper" ||
+        ! -f "$repo_dir/compositors/live_preview.py" || -L "$repo_dir/compositors/live_preview.py" ]] ||
+      ! grep -Fq -- '"--live-preview"' "$helper"; then
+    warn "Selected source predates live $desktop rollback support; its profile will be staged separately after primary acceptance."
+    return 0
+  fi
+  if (( ASSUME_YES == 1 )) || ! is_interactive; then mode=accept; fi
+  log "Applying and restarting the current $desktop desktop before final acceptance..."
+  run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+    python3 "$helper" apply --repo "$repo_dir" "$@" --live-preview "$mode" 9>&- || rc=$?
+  case "$rc" in
+    0|22)
+      active_component_preview="$desktop"
+      active_component_preview_status="$rc"
+      return 0
+      ;;
+    *)
+      if [[ "$rc" == 23 || -e "${STATE_DIR}/compositor-transaction" ||
+            -L "${STATE_DIR}/compositor-transaction" ]]; then
+        warn "The $desktop rollback/recovery is incomplete. Preserving journal and backups; inspect before retrying."
+        return 1
+      fi
+      rollback_changes
+      if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+          python3 "$repo_dir/compositors/live_preview.py" "$desktop" 9>&-; then
+        warn "Managed files were restored, but the restored $desktop shell could not be restarted."
+        return 1
+      fi
+      if [[ "$rc" == 20 ]]; then
+        log "Update rolled back by user before finalizing Awtarchy state."
+        return 20
+      fi
+      warn "Live $desktop validation failed; managed files were restored."
+      return 1
+      ;;
+  esac
+}
+
 confirm_live_update_result() {
-  if (( ASSUME_YES == 1 )) || ! is_interactive; then
+  if [[ -n "${active_component_preview:-}" ]] || (( ASSUME_YES == 1 )) || ! is_interactive; then
     return 0
   fi
 
@@ -10632,7 +10700,7 @@ confirm_live_update_result() {
 Check the primary desktop configuration before Awtarchy finalizes it.
 If anything looks wrong, choose rollback now.
 
-Separately managed Sway and Umbriel profiles are staged after acceptance.
+Inactive separately managed Sway and Umbriel profiles are staged after acceptance.
 Their failures are reported separately; inactive sessions take effect on next login." \
     0 \
     "Keep changes" \
@@ -11067,6 +11135,12 @@ main() {
     die "Quickshell did not start successfully. User files were rolled back."
   fi
 
+  local active_component_preview="" active_component_preview_status=0 preview_rc=0
+  preview_active_component_update "$repo_dir" "${optional_reset_args[@]}" || preview_rc=$?
+  if (( preview_rc != 0 )); then
+    return "$preview_rc"
+  fi
+
   if ! confirm_live_update_result; then
     return 20
   fi
@@ -11079,6 +11153,9 @@ main() {
 
   log "Cleaning retired managed shell state..."
   if ! remove_quickshell_update_legacy_files; then
+    if [[ -n "$active_component_preview" ]]; then
+      die "Accepted $active_component_preview desktop; primary legacy cleanup failed. Inspect backups and retry finalization."
+    fi
     rollback_quickshell_update
     die "Legacy shell cleanup failed. User files were rolled back."
   fi
@@ -11111,7 +11188,8 @@ main() {
   [[ "${EUID}" -eq 0 ]] && chown -R "${TARGET_USER}:${TARGET_USER}" "$STATE_DIR" 2>/dev/null || true
 
   local optional_update_failed=0 component_failed=0 phase
-  # Independent component updates run after the primary transaction commits.
+  # Inactive component updates run after the primary transaction commits.
+  # The active component was already previewed and accepted above.
   if [[ -f "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" &&
         ! -L "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" ]]; then
     component_failed=0
@@ -11122,7 +11200,11 @@ main() {
       if [[ -f "$repo_dir/compositors/sway/sync.py" &&
             ! -L "$repo_dir/compositors/sway/sync.py" ]]; then
         log "Updating separately managed Sway configuration from ${source_label}..."
-        if ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir" "${optional_reset_args[@]}" 9>&-; then
+        if [[ "$active_component_preview" == sway ]] && (( active_component_preview_status != 0 )); then
+          component_failed=1
+          warn "Accepted Sway desktop; activation bookkeeping requires review."
+        elif [[ "$active_component_preview" != sway ]] &&
+            ! run_target python3 "$repo_dir/compositors/sway/sync.py" apply --repo "$repo_dir" "${optional_reset_args[@]}" 9>&-; then
           component_failed=1
           warn "Sway config update did not finish; inspect its backups and retry."
           warn "A later Update configs can retry this Sway component; check the reported failure first."
@@ -11156,8 +11238,8 @@ main() {
 
   # Umbriel shares the same release snapshot as Hyprland and Sway, but
   # owns a separate exact-hash manifest. Only Awtarchy-staged profiles
-  # are updated, after the user has accepted the live update.
-  # A failure here must not roll back accepted Hyprland changes.
+  # are updated; the active profile is previewed before acceptance, while
+  # inactive profiles are staged here. Post-acceptance errors are independent.
   if { pacman -Qq umbriel-git >/dev/null 2>&1 ||
        pacman -Qq umbriel >/dev/null 2>&1; } &&
      { [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" &&
@@ -11172,13 +11254,21 @@ main() {
       if [[ -f "$repo_dir/compositors/umbriel/sync.py" &&
             ! -L "$repo_dir/compositors/umbriel/sync.py" ]]; then
         log "Updating separately managed Umbriel configuration from ${source_label}..."
-        if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+        if [[ "$active_component_preview" == umbriel ]] && (( active_component_preview_status != 0 )); then
+          component_failed=1
+          warn "Accepted Umbriel desktop; activation bookkeeping requires review."
+        elif [[ "$active_component_preview" != umbriel ]] &&
+            ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
             python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir" "${optional_reset_args[@]}" 9>&-; then
           component_failed=1
           warn "Umbriel config update did not finish; inspect its backups and retry."
           warn "A later Update configs can retry this Umbriel component after inspection."
         else
-          log "Umbriel profile updated. New shell files take effect on next Umbriel login."
+          if [[ "$active_component_preview" == umbriel ]]; then
+            log "Umbriel profile updated and accepted in the current session."
+          else
+            log "Umbriel profile updated. New shell files take effect on next Umbriel login."
+          fi
         fi
       else
         component_failed=1

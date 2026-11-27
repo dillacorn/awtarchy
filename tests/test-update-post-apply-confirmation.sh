@@ -38,7 +38,8 @@ baseline = text.find('commit_baseline', confirm)
 if cleanup < 0 or baseline < 0:
     raise SystemExit("FAIL: could not locate update finalization stages")
 
-if not (start < confirm < hardware < cleanup < baseline):
+preview = text.find('preview_active_component_update "$repo_dir"', start)
+if not (start < preview < confirm < hardware < cleanup < baseline):
     raise SystemExit(
         "FAIL: live confirmation must happen after shell restart and before "
         "hardware/package mutation, legacy cleanup, and baseline commit"
@@ -86,7 +87,7 @@ if re.search(r"(?m)^\s*rc=0\s*$", menu):
     raise SystemExit("FAIL: successful maintenance update still stores rc=0 and exits the menu")
 for token in (
     "update_rc=0",
-    'run_runtime update-reset-backup --mode preserve || update_rc=$?',
+    'run_runtime update-reset-backup || update_rc=$?',
     'rc="$update_rc"',
 ):
     if token not in menu:
@@ -94,3 +95,5 @@ for token in (
 
 print("PASS: launcher suppresses post-update reconciliation after rollback without exiting the maintenance menu on success.")
 PY
+
+python3 "$ROOT/tests/test-compositor-live-preview.py"

@@ -831,6 +831,10 @@ If the exact GitHub release must be edited but the connected GitHub tool does no
 
 Release/update behavior may include post-release runtime changes from `main`; inspect current implementation and release state rather than assuming the tag contains every updater fix.
 
+## Live update acceptance
+
+For an active managed Sway or Umbriel session, the component journal must remain recoverable through native config reload, exact Quickshell profile restart, IPC readiness and the keep/rollback decision. The primary update must not finalize before this decision. Keep inactive component updates separate after acceptance; never claim an inactive session was tested live. Preserve custom manager files, reject foreign sessions, and report incomplete recovery rather than claiming rollback. Noninteractive or explicit yes updates must not prompt. This is managed-file rollback, not a package or arbitrary application-state rollback.
+
 ## Validation strategy
 
 Choose validation that can actually prove the requested claim.

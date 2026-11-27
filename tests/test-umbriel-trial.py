@@ -596,7 +596,10 @@ assert 'compositors/sway/session-wrapper-update.sh" apply' in accepted
 assert 'compositors/sway/legacy-session-cleanup.sh" apply' in accepted
 assert 'compositors/umbriel/sync.py" apply' in accepted
 assert 'umbriel-trial-baseline.json' in accepted
-# Optional staging follows the primary rollback-capable cleanup and commit.
+# Inactive staging follows primary acceptance; current managed profiles are previewed before acceptance.
+assert runtime.index('preview_active_component_update "$repo_dir"') < runtime.index('if ! confirm_live_update_result; then')
+assert '--live-preview "$mode"' in runtime
+assert 'active_component_preview" != umbriel' in accepted
 assert accepted.index('commit_baseline') < accepted.index('compositors/umbriel/sync.py" apply')
 assert accepted.index('write_version_stamp "$source_label"') < accepted.index(
     'compositors/umbriel/sync.py" apply')

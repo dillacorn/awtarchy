@@ -1417,7 +1417,7 @@ run_git_operation() {
       runtime_args+=(--mode preserve --review-only)
       ;;
     update)
-      runtime_args+=(--mode preserve)
+      # Default to the runtime mode selector; noninteractive updates preserve.
       ;;
     reset)
       runtime_args+=(--mode clean)
@@ -2200,7 +2200,7 @@ maintenance_menu() {
   while true; do
     choice="$(single_select_menu "Awtarchy Maintenance" 0 \
       "Refresh Awtarchy updater from main" \
-      "Update configs (preserve personal customizations)" \
+      "Update configs (choose preserve or clean-slate)" \
       "Reset configs (clean-slate managed files)" \
       "Reconcile packages (install current / remove replaced)" \
       "NVIDIA driver recovery / rollback" \
@@ -2223,7 +2223,7 @@ maintenance_menu() {
         check_package_mirrors_once
         if config_release_ready_or_noop; then
           update_rc=0
-          run_runtime update-reset-backup --mode preserve || update_rc=$?
+          run_runtime update-reset-backup || update_rc=$?
           case "$update_rc" in
             0)
               reconcile_quickshell_ui_after_update
@@ -2457,7 +2457,7 @@ main() {
         return 0
       fi
       local update_rc=0
-      run_runtime update-reset-backup --mode preserve "$@" || update_rc=$?
+      run_runtime update-reset-backup "$@" || update_rc=$?
       case "$update_rc" in
         0)
           reconcile_quickshell_ui_after_update

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
 from update_transaction import ComponentTransaction, managed_mode, regular_bytes, sync_dir
+from live_preview import LivePreview, UserRollback, RecoveryRequired, AcceptedUpdateError
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -296,7 +297,7 @@ def refresh_sway_portal_if_safe():
     print("LIVE: Sway screen-sharing portal refreshed for the Quickshell picker.")
 
 
-def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
+def activate_in_running_sway(home: Path, expected: dict, changed_keys: set, *, previewed=False):
     """Activate managed updates without interrupting the compositor session.
 
     Never send reload to a different Sway instance or restart a modified
@@ -322,12 +323,15 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
     except (ValueError, KeyError, TypeError):
         raise ValueError("Files updated; Sway did not report its loaded config")
     target_config = str(home / ".config/sway/awtarchy/config/config")
-    if running_config != target_config:
+    native = home / ".config/sway/config"
+    native_managed = (native.is_file() and not native.is_symlink()
+                      and expected.get(native) == native.read_bytes())
+    if running_config != target_config and not (running_config == str(native) and native_managed):
         print("Active Sway is not the Awtarchy trial; skipping unrelated session reload.")
         return
 
     config_key = ".config/sway/awtarchy/config/config"
-    if config_key in changed_keys:
+    if config_key in changed_keys and not previewed:
         reply = subprocess.run(
             ["swaymsg", "-r", "-t", "command", "reload"],
             capture_output=True, text=True, timeout=15)
@@ -392,7 +396,7 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
         or key == ".config/sway/awtarchy/scripts/quickshell.sh"
         for key in changed_keys
     )
-    if not needs_shell_restart:
+    if not needs_shell_restart or previewed:
         return
     manager = home / ".config/sway/awtarchy/scripts/quickshell.sh"
     if (manager.is_symlink() or not manager.is_file()
@@ -515,7 +519,10 @@ def main():
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--reset-managed", action="store_true",
                         help="Explicitly restore the private managed profile to stock defaults")
+    parser.add_argument("--live-preview", choices=("confirm", "accept"))
     args = parser.parse_args()
+    if args.live_preview and args.mode != "apply":
+        parser.error("Live preview requires apply")
     if args.reset_managed and args.mode == "record":
         parser.error("Managed reset requires review or apply")
     if os.geteuid() == 0:
@@ -595,6 +602,8 @@ def sync_profile(args, home, repo, transaction):
     original = json.loads(manifest_bytes)
     if not isinstance(original, dict):
         raise ValueError("Invalid Sway baseline")
+    live_mode = getattr(args, "live_preview", None)
+    live = LivePreview(home, "sway", original, desired, live_mode) if live_mode else None
     activation_marker = state / "sway-activation-pending.json"
     activation_bytes, _ = regular_bytes(activation_marker)
     pending_keys = set()
@@ -936,26 +945,51 @@ def sync_profile(args, home, repo, transaction):
                               check_expected=True)
         transaction.write(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n",
                           atomic_replace, expected=sha(manifest_bytes), check_expected=True)
-        transaction.commit()
-        snapshot_menu_stock(home, "sway", updated)
+        if live:
+            live.commit(transaction)
+        else:
+            transaction.commit()
+        try:
+            snapshot_menu_stock(home, "sway", updated)
+        except (OSError, ValueError) as error:
+            if live:
+                raise AcceptedUpdateError(str(error)) from error
+            raise
     print("Summary: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     if reset_managed:
         print("Private managed defaults selected; separate personal state retained.")
     else:
         print("Personal config and user-modified files were never overwritten.")
     if args.mode == "apply":
-        activate_in_running_sway(home, desired, changed_keys)
-        if activation_body is not None:
-            if regular_bytes(activation_marker)[0] != activation_body:
-                raise ValueError("Sway activation state changed during activation; review required")
-            activation_marker.unlink()
-            sync_dir(state)
+        try:
+            if live:
+                activate_in_running_sway(home, desired, changed_keys, previewed=True)
+            else:
+                activate_in_running_sway(home, desired, changed_keys)
+            if activation_body is not None:
+                if regular_bytes(activation_marker)[0] != activation_body:
+                    raise ValueError("Sway activation state changed during activation; review required")
+                activation_marker.unlink()
+                sync_dir(state)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if live:
+                raise AcceptedUpdateError(str(error)) from error
+            raise
         # Portal refresh is handled by activate_in_running_sway, only when
         # the backend has no xdpw PipeWire stream; never require a logout.
 
 if __name__ == "__main__":
     try:
         main()
+    except UserRollback as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(20)
+    except RecoveryRequired as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(23)
+    except AcceptedUpdateError as error:
+        print("Accepted desktop; further review required: " + str(error), file=sys.stderr)
+        sys.exit(22)
     except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired, KeyError, json.JSONDecodeError) as exc:
         print("Sway sync: " + str(exc), file=sys.stderr)
         sys.exit(1)

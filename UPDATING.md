@@ -46,6 +46,8 @@ When a Hyprland package upgrade is detected after you approve the config update,
 
 If Hyprland's installed version differs from the running session after the package upgrade, Awtarchy leaves managed config files untouched and stops that update safely. If the **currently installed Hyprland Lua config contains the one-time resume hook**, Awtarchy records the previously approved stable release and, after you log out and log back in, opens Foot once with the normal interactive config review. It never auto-approves the update or installs packages silently. You may decline the review without an automatic retry on subsequent logins. If the resume hook is missing (for example, on an older immutable release or in a locally preserved customized Lua file), **log out, log back in, and run `awtarchy update` manually**. This avoids Hyprland's automatic Lua-config reload in an older session. A full reboot may be needed separately for kernel or graphics-driver changes. Genuine Hyprland configuration errors still trigger managed-file rollback; restarting cannot fix invalid configuration.
 
+When updating from a live managed desktop using a source with live-preview support, choose preserve or clean-slate first. The active compositor configuration is applied, Quickshell is restarted, and the updated desktop can be inspected before keeping or rolling back managed files. Inactive profiles are updated separately after acceptance. Rollback does not undo package upgrades or arbitrary application state.
+
 ## Review changes before applying them
 
 ```bash
