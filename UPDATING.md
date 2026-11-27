@@ -98,4 +98,6 @@ awtarchy clean-backups   Review and clean Awtarchy backup files
 awtarchy help            Show the full command list
 ```
 
+The backup cleaner recognizes both historical `.backup` / `.backup.YYYYMMDD-HHMMSS` files and Sway/Umbriel's `.backup-YYYYMMDD-HHMMSS-ffffff` files in their managed configuration trees. It also lists top-level backup files in `~/.local/state/awtarchy`, but never recursively scans that state directory. Active baselines, transaction journals, test snapshots, legacy profile directories and ordinary configuration files are not cleanup targets. Use `awtarchy clean-backups --dry-run` to review matches; the interactive cleaner retains its KEEP and delete confirmation controls.
+
 For a fresh machine or intentional full reinstall, use [INSTALL.md](INSTALL.md).

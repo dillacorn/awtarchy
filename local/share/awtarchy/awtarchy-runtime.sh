@@ -11291,6 +11291,9 @@ Default (interactive TTY):
   - Scans common awtarchy-managed paths under $HOME for:
       *.backup
       *.backup.YYYYMMDD-HHMMSS
+      *.backup-YYYYMMDD-HHMMSS-ffffff (Sway/Umbriel managed paths)
+  - Includes top-level backup files in ~/.local/state/awtarchy
+  - Does not scan nested Awtarchy state snapshots or transaction journals
   - Shows a paged list (default 20 items/page)
   - Press a number to toggle KEEP immediately (no Enter)
   - Press [D] to delete everything NOT marked KEEP
@@ -11365,10 +11368,9 @@ if [[ -n "$ARCHIVE" && "$ARCHIVE" != /* ]]; then
   ARCHIVE="${HOME_DIR}/${ARCHIVE}"
 fi
 
-# Match:
-#   dest.backup
-#   dest.backup.YYYYMMDD-HHMMSS
+# Match both historical shell and current compositor atomic-write formats.
 regex_stamp='.*\.backup\.[0-9]{8}-[0-9]{6}$'
+regex_component_stamp='.*\.backup-[0-9]{8}-[0-9]{6}-[0-9]{6}$'
 
 # Default roots (all under $HOME):
 ROOTS=(
@@ -11378,10 +11380,29 @@ ROOTS=(
   "${HOME_DIR}/Pictures"
 )
 
+# Restrict the additional compositor timestamp format to known managed
+# locations. In particular, do not expand the scan to ~/.local/bin or
+# recursively enter updater state (baselines, journals and test snapshots).
+COMPONENT_BACKUP_ROOTS=(
+  ".config/sway"
+  ".config/umbriel"
+  ".config/quickshell/awtarchy-sway"
+  ".config/quickshell/awtarchy-umbriel"
+  ".config/xdg-desktop-portal-wlr"
+)
+
 mtime_args=()
 if [[ -n "$OLDER_THAN" ]]; then
   mtime_args+=(-mtime "+${OLDER_THAN}")
 fi
+
+safe_backup_root() {
+  local path="$HOME_DIR/$1"
+  while [[ "$path" != "$HOME_DIR" ]]; do
+    [[ -d "$path" && ! -L "$path" ]] || return 1
+    path="${path%/*}"
+  done
+}
 
 collect_backups() {
   local r
@@ -11393,32 +11414,44 @@ collect_backups() {
   (( ${#roots[@]} > 0 )) || return 0
 
   # Top-level in $HOME (dotfile backups like ~/.bashrc.backup)
-  find "$HOME_DIR" -maxdepth 1 -type f "${mtime_args[@]}" \
-    \( -name '*.backup' -o -regextype posix-extended -regex "$regex_stamp" \) \
-    -print 2>/dev/null || true
+  find "$HOME_DIR" -regextype posix-extended -maxdepth 1 -type f "${mtime_args[@]}" \
+    \( -name '*.backup' -o -regex "$regex_stamp" \) \
+    -print0 2>/dev/null || true
 
-  # Managed subtrees
+  # Existing historical scan scope.
   for r in "${roots[@]}"; do
     [[ "$r" == "$HOME_DIR" ]] && continue
-    find "$r" -type f "${mtime_args[@]}" \
-      \( -name '*.backup' -o -regextype posix-extended -regex "$regex_stamp" \) \
-      -print 2>/dev/null || true
+    find "$r" -regextype posix-extended -type f "${mtime_args[@]}" \
+      \( -name '*.backup' -o -regex "$regex_stamp" \) \
+      -print0 2>/dev/null || true
   done
+
+  for r in "${COMPONENT_BACKUP_ROOTS[@]}"; do
+    safe_backup_root "$r" || continue
+    find "$HOME_DIR/$r" -regextype posix-extended -type f "${mtime_args[@]}" \
+      -regex "$regex_component_stamp" -print0 2>/dev/null || true
+  done
+
+  # Only top-level state backups; never recurse into transaction/recovery data.
+  r=".local/state/awtarchy"
+  if safe_backup_root "$r"; then
+    find "$HOME_DIR/$r" -regextype posix-extended -maxdepth 1 -type f "${mtime_args[@]}" \
+      \( -name '*.backup' -o -regex "$regex_stamp" -o -regex "$regex_component_stamp" \) \
+      -print0 2>/dev/null || true
+  fi
 }
 
 dedupe_and_sort() {
-  declare -A seen=()
   local line
-  local -a out=()
-  while IFS= read -r line; do
-    [[ -n "$line" ]] || continue
-    if [[ -z "${seen[$line]:-}" ]]; then
-      seen["$line"]=1
-      out+=("$line")
+  while IFS= read -r -d '' line; do
+    # The paged UI is line-oriented. Never split an unusual pathname into
+    # multiple deletion targets or present an ambiguous candidate.
+    if [[ "$line" == *$'\n'* || "$line" == *$'\r'* ]]; then
+      warn "Skipping backup with a newline or carriage return in its path."
+      continue
     fi
-  done
-  (( ${#out[@]} == 0 )) && return 0
-  printf '%s\n' "${out[@]}" | LC_ALL=C sort
+    printf '%s\n' "$line"
+  done | LC_ALL=C sort -u
 }
 
 bytes_total_for_list() {
@@ -11518,7 +11551,7 @@ clear_screen() {
 mapfile -t ALL_FILES < <(collect_backups | dedupe_and_sort)
 
 if (( ${#ALL_FILES[@]} == 0 )); then
-  log "No .backup files found in awtarchy-managed paths."
+  log "No backup files found in awtarchy-managed paths."
   exit 0
 fi
 
