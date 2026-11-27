@@ -90,6 +90,7 @@ jobs:
           python tests/test-sway-monitors.py
           python tests/test-sway-first-install-import.py
           python tests/test-sway-quickshell-parity.py
+          python tests/test-keyboard-lock-state.py
           python tests/test-sway-flyout-layer-shell.py
           python tests/test-sway-lock.py
           python tests/test-sway-lock-capture.py
@@ -113,7 +114,7 @@ jobs:
           for filename in \
               SwayFlyoutWindow.qml ScreenSharePicker.qml Launcher.qml ClipboardMenu.qml \
               Notifications.qml QuickSettings.qml ScreenshotSoundSettings.qml NetworkMenu.qml \
-              BluetoothMenu.qml BatteryMenu.qml PowerMenu.qml; do
+              BluetoothMenu.qml BatteryMenu.qml PowerMenu.qml KeyboardLockState.qml; do
             /usr/lib/qt6/bin/qmlformat \
               "$generated/awtarchy-sway/$filename" >/dev/null
           done

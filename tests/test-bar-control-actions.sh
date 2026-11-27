@@ -144,7 +144,7 @@ grep -Fq 'awtarchy-capslock' "$KEYBOARD_LOCK_STATE" \
   || fail "Caps Lock singleton regressed to timer polling"
 [[ $(grep -Fc 'visible: KeyboardLockState.capsLockOn' "$BAR_QML") -eq 2 ]] \
   || fail "Caps Lock indicator is not conditional in both bar orientations"
-[[ $(grep -Fc 'label: "⇪"' "$BAR_QML") -eq 2 ]] \
+[[ $(grep -Fc 'label: "󰌎"' "$BAR_QML") -eq 2 ]] \
   || fail "Caps Lock indicator does not use the requested compact symbol"
 [[ $(grep -Fc 'foreground: Theme.foreground' "$BAR_QML") -ge 2 ]] \
   || fail "Caps Lock indicator does not use normal bar foreground"
