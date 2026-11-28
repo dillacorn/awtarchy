@@ -4,10 +4,16 @@ on:
   push:
     branches: [main, post-v3.1.5-input-brightness-fix-testing]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Only superseded PR revisions are cancelled. Main/manual runs remain isolated.
+concurrency:
+  group: validate-awtarchy-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   hyprland-resume-after-login:
@@ -37,10 +43,21 @@ jobs:
 
   validate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - name: Verify impact planner and select draft integration scope
+        id: impact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tests/test-ci-impact.py
+          python3 .github/scripts/ci-impact.py plan
       - name: Install validation tools
         run: sudo apt-get update && sudo apt-get install -y desktop-file-utils shellcheck lua5.4
       - name: Validate current Arch Foot config
@@ -390,6 +407,7 @@ jobs:
       - name: Umbriel Git-testing preview guard
         run: python3 tests/test-umbriel-review-guard.py
       - name: Command and updater integration tests
+        if: steps.impact.outputs.mode != 'focused'
         run: |
           no_sudo_bin="$(mktemp -d)"
           printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"${no_sudo_bin}/sudo"
@@ -513,3 +531,8 @@ jobs:
           bash tests/test-usb-refresh-security.sh
           bash tests/test-quickshell-resume-recovery.sh
           bash tests/test-quickshell-updater-bootstrap.sh
+      - name: Focused draft integration tests (not a full pass)
+        if: steps.impact.outputs.mode == 'focused'
+        env:
+          CI_FOCUS_SCOPE: ${{ steps.impact.outputs.scope }}
+        run: python3 .github/scripts/ci-impact.py run "$CI_FOCUS_SCOPE"

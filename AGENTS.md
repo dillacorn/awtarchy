@@ -889,6 +889,8 @@ Relevant test families include, but are not limited to:
 
 Use `.github/workflows/validate-awtarchy.yml` as the current reference for the complete CI validation set.
 
+Draft CI may run the main integration step in focused mode only through `.github/scripts/ci-impact.py` after proving a successful **fully executed** integration step on a recent ancestor of the same PR, with the same base and a recognized leaf-only change. A focused result is not full validation, and must not become a reusable full baseline. Unknown/mixed changes, shared runtime/installer/compositor/lock-security changes, changed CI machinery, non-draft PRs, manual dispatch and main pushes must run the complete suite. Report focused and full results separately. Require a full exact-candidate integration pass before final merge/release approval; marking a PR ready for review or manually dispatching Validate Awtarchy runs full integration. Do not modify a publisher or relax the release gate to accommodate focused CI. Keep native compositor validation intact and extend focused scopes only with dependency review and regression coverage.
+
 ### Runtime claims
 
 Static checks, syntax validation, lint, and CI do not automatically prove interactive Hyprland/Quickshell runtime behavior.
