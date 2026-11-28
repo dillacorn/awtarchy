@@ -1850,3 +1850,7 @@ a6f50c233e522e72ce985b21f6faf8ec25b7024c72852d74720a018d9962b37e	.config/quicksh
 ae1be859fcb3d910fd212f2f70f4c23f6628e7a823c50e7bd9de6d0b5eab3bd8	.config/quickshell/awtarchy-lock/shell.qml
 cd50beb9eee568837f41c7a3d9171b9c9290503658c927f526d7f1053b36db45	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
 8d4c879455f142823b934a6bfae2d76e4e700062c35986e4fb95e4b17c06ab5a	.config/quickshell/awtarchy/QuickSettings.qml
+
+# Session sound picker and effective screenshot mute (#449).
+a4347bffa583e5ca4e4f1af0b11c052d2af663cded86f63c478b44deb92fd249	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
+1ce6efef72a92c172168cd7d044785592d3fa58cbac91574f0b097e12232bf26	.config/hypr/hyprland.lua

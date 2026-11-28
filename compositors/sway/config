@@ -736,6 +736,8 @@ for_window [title="^Awtarchy Battery$"] floating enable, border pixel 1, resize 
 # Picture-in-picture and dialogs match Awtarchy's existing window rules.
 for_window [title="(?i)Picture[- ]?in[- ]?Picture.*"] floating enable, sticky enable, resize set 25 ppt 25 ppt, move position center
 for_window [title="^(Open File|Select a File|Choose wallpaper|Open Folder|Save As|Library|File Upload).*"] floating enable, move position center
+# Float only the three dedicated Awtarchy session sound pickers.
+for_window [title="^Choose (login|lock|unlock) sound$"] floating enable, move position center
 
 # Desktop tasks: same workspace numbers as the Hyprland config.
 assign [app_id="^(steam_app_.*|lutris_game_class|minigalaxy|playnite_game_class|gamescope|chiaki|moonlight|com[.]moonlight_stream[.]Moonlight|.*[.]exe)$"] workspace number 1

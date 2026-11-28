@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+import tomllib
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,10 +139,13 @@ printf '%s\n' "$hash" >>"$EVENTS"
     run("set", "print", "false")
     expect_sound("print", False)
     expect_sound("direct")
+    saved_choices = config()
     run("set", "enabled", "false")
+    assert config() == dict(saved_choices, enabled=False)
     for mode in ("direct", "satty", "print"):
         expect_sound(mode, False)
     run("set", "enabled", "true")
+    assert config() == saved_choices
     assert config() == dict(enabled=True, login=True, direct=True, satty=False, print=False)
     expect_sound("direct")
     expect_sound("satty", False)
@@ -350,4 +354,27 @@ quick = (ROOT / "config/quickshell/awtarchy/QuickSettings.qml").read_text()
 browse = quick.split("onBrowseRequested: event => {", 1)[1].split("}", 1)[0]
 assert browse.index("root.close();") < browse.index('"session-choose", event')
 assert "Qt.callLater" in browse
-print("PASS: independent session sound state, safe import/reset, preview, lifecycle guards")
+
+# Master mute changes effective state only, and leaves login/session controls
+# independent. The capture rows cannot mutate remembered preferences while off.
+assert "return Boolean(values.enabled && values[key]);" in sound_qml
+assert 'key !== "enabled" && key !== "login" && !values.enabled' in sound_qml
+capture_rows = sound_qml.split('{ key: "direct", label:', 1)[1]
+assert 'root.screenshotSoundEnabled(modelData.key) ? "On" : "Off"' in capture_rows
+assert "active: root.loaded && root.screenshotSoundEnabled(modelData.key)" in capture_rows
+assert "available: root.loaded && root.values.enabled && !reader.running && !writer.running" in capture_rows
+
+# Exact titles keep unrelated Zenity/application windows unaffected.
+picker_title = "^Choose (login|lock|unlock) sound$"
+assert '"--title=Choose " + event + " sound"' in HELPER.read_text()
+sway = (ROOT / "compositors/sway/config").read_text()
+assert f'for_window [title="{picker_title}"] floating enable, move position center' in sway
+hypr = (ROOT / "config/hypr/hyprland.lua").read_text()
+assert f'local session_sound_dialog = "{picker_title}"' in hypr
+assert 'match = { title = session_sound_dialog }, float = true' in hypr
+assert 'match = { title = session_sound_dialog }, center = true' in hypr
+umbriel = tomllib.loads((ROOT / "compositors/umbriel/config.toml").read_text())
+rules = [r for r in umbriel["window_rule"] if r.get("match", {}).get("title") == picker_title]
+assert len(rules) == 1 and rules[0]["default_floating"] is True
+assert rules[0]["default_position"]["anchor"] == "center"
+print("PASS: independent session sound state, safe import/reset, preview, lifecycle guards, master mute and floating picker rules")

@@ -38,8 +38,15 @@ ColumnLayout {
         reader.exec(["bash", helper, "get"]);
     }
 
+    function screenshotSoundEnabled(key) {
+        return Boolean(values.enabled && values[key]);
+    }
+
     function change(key) {
         if (!loaded || reader.running || writer.running)
+            return;
+        // The master is a mute, not a destructive reset of capture choices.
+        if (key !== "enabled" && key !== "login" && !values.enabled)
             return;
         const next = !Boolean(values[key]);
         message = "";
@@ -364,9 +371,9 @@ ColumnLayout {
 
                 SettingsButton {
                     label: !root.loaded ? "Unavailable"
-                        : (root.values[modelData.key] ? "On" : "Off")
-                    active: root.loaded && Boolean(root.values[modelData.key])
-                    available: root.loaded && !reader.running && !writer.running
+                        : (root.screenshotSoundEnabled(modelData.key) ? "On" : "Off")
+                    active: root.loaded && root.screenshotSoundEnabled(modelData.key)
+                    available: root.loaded && root.values.enabled && !reader.running && !writer.running
                     textSize: root.textSize
                     onClicked: root.change(modelData.key)
                 }

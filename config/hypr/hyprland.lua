@@ -1473,6 +1473,10 @@ hl.window_rule({ match = { title = pip }, pin = true })
 local dialogs = "^(Open File|Select a File|Choose wallpaper|Open Folder|Save As|Library|File Upload)(.*)$"
 hl.window_rule({ match = { title = dialogs }, float = true })
 hl.window_rule({ match = { title = dialogs }, center = true })
+-- Dedicated sound file chooser, not every Zenity window.
+local session_sound_dialog = "^Choose (login|lock|unlock) sound$"
+hl.window_rule({ match = { title = session_sound_dialog }, float = true })
+hl.window_rule({ match = { title = session_sound_dialog }, center = true })
 
 -- Transparency
 -- Foot uses [colors] alpha=0.85 in foot.ini, matching the retained optional

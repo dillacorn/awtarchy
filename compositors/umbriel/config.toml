@@ -682,6 +682,11 @@ numlock_toggle = false
 
 # Native Umbriel floating and workspace routing rules; not source-WM imports.
 [[window_rule]]
+match.title = "^Choose (login|lock|unlock) sound$"
+default_floating = true
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
 match.app_id = "^(btop)$"
 default_floating = true
 default_floating_size = { width = 0.80, height = 0.85 }

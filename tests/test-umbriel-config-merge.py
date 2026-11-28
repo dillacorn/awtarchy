@@ -23,6 +23,21 @@ local = historical.replace(b"[layout]\n", b'[output.DP-1]\nmode = "2560x1440@165
 assert hashlib.sha256(local).hexdigest() == "5e3fcaf7762cad8fa3822e6a4df27b0dedb9692949f012cd48fb16ccb65fff82"
 stock = (SOURCE / "config.toml").read_bytes()
 
+# Picker rule must merge into the immediate previous stock without losing
+# a personal layout setting, including updates from the testing candidate.
+picker_previous = (SOURCE / "config-history" / "99cd520e22fcde5ede4b973cae0605deabf330beb3d641f5a0b20bce964e0d94.toml").read_bytes()
+assert hashlib.sha256(picker_previous).hexdigest() == "99cd520e22fcde5ede4b973cae0605deabf330beb3d641f5a0b20bce964e0d94"
+with tempfile.TemporaryDirectory() as temp:
+    personal = picker_previous.replace(b"gap = 6\n", b"gap = 12\n", 1)
+    assert personal != picker_previous
+    merged, _ = merge_config(ROOT, Path(temp), hashlib.sha256(picker_previous).hexdigest(),
+                             personal, stock)
+    cfg = tomllib.loads(merged.decode())
+    assert cfg["layout"]["gap"] == 12
+    picker = [rule for rule in cfg["window_rule"]
+              if rule.get("match", {}).get("title") == "^Choose (login|lock|unlock) sound$"]
+    assert len(picker) == 1 and picker[0]["default_floating"] is True
+
 # A user updating from the previous stock with unrelated personal settings
 # must receive the silent move changes without losing those settings.
 previous = (SOURCE / "config-history" / "507a77719baf610b56bb0852ee4e3e1a7f18c8d035ea4f87304c1ee153fb1cc3.toml").read_bytes()
