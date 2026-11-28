@@ -12,6 +12,35 @@ ShellRoot {
     id: root
 
     property bool unlockRequested: false
+    property bool secureObserved: false
+    property bool lockSoundEmitted: false
+    property bool authenticatedUnlock: false
+    property bool unlockSoundEmitted: false
+
+
+    function maybePlayLockSound() {
+        // Confirm secure acquisition, not animation completion. One sound
+        // per lock, including multi-output locks and rapid unlocks.
+        if (!sessionLock.secure || root.unlockRequested || root.lockSoundEmitted)
+            return;
+        root.lockSoundEmitted = true;
+        root.playSessionSound("lock");
+    }
+
+    function maybePlayUnlockSound() {
+        // secureChanged can be emitted inside the native unlock operation
+        // before the manager clears its locked pointer. Check after return.
+        if (!root.authenticatedUnlock || !root.secureObserved
+                || sessionLock.locked || sessionLock.secure || root.unlockSoundEmitted)
+            return;
+        root.unlockSoundEmitted = true;
+        root.playSessionSound("unlock");
+    }
+
+    function playSessionSound(event) {
+        Quickshell.execDetached(["bash", root.configHome
+            + "/awtarchy/scripts/screenshot_sound.sh", "session-play", event]);
+    }
 
     // The compositor decides keyboard focus for secure lock surfaces. Only
     // route non-sensitive visual feedback to the pre-lock focused output.
@@ -36,12 +65,15 @@ ShellRoot {
     }
     property int sharedPasswordMaskCount: 0
     property int sharedSubmittedMaskCount: 0
+    property int sharedFailureMaskCount: 0
     property int sharedTypingEpoch: 0
 
     function recordPasswordLength(length, growing) {
         if (!routePasswordFeedback)
             return;
         sharedPasswordMaskCount = Math.max(0, Math.min(10, Math.floor(Number(length) || 0)));
+        if (sharedPasswordMaskCount > 0)
+            sharedFailureMaskCount = 0;
         if (growing)
             sharedTypingEpoch += 1;
     }
@@ -50,6 +82,18 @@ ShellRoot {
         if (!routePasswordFeedback)
             return;
         sharedSubmittedMaskCount = Math.max(1, Math.min(10, Math.floor(Number(length) || 0)));
+        sharedFailureMaskCount = 0;
+    }
+
+    function recordPasswordFailure() {
+        if (!routePasswordFeedback)
+            return;
+        sharedPasswordMaskCount = 0;
+        sharedFailureMaskCount = Math.max(1, sharedSubmittedMaskCount);
+    }
+
+    function clearPasswordFailure() {
+        sharedFailureMaskCount = 0;
     }
 
     function selectPasswordFeedbackMonitor(name, currentLength) {
@@ -622,10 +666,17 @@ ShellRoot {
     LockAuth {
         id: lockAuth
 
+        onAuthenticationFailed: root.recordPasswordFailure()
+        onStatusIsErrorChanged: {
+            if (!lockAuth.statusIsError)
+                root.clearPasswordFailure();
+        }
+
         onAuthenticated: {
             if (root.unlockRequested)
                 return;
 
+            root.authenticatedUnlock = true;
             root.unlockRequested = true;
             unlockFadeTimer.restart();
         }
@@ -643,7 +694,7 @@ ShellRoot {
                 routeFeedback: root.routePasswordFeedback
                 feedbackMonitor: root.passwordFeedbackMonitor
                 sharedMaskCount: root.sharedPasswordMaskCount
-                sharedSubmittedMaskCount: root.sharedSubmittedMaskCount
+                sharedFailureMaskCount: root.sharedFailureMaskCount
                 sharedTypingEpoch: root.sharedTypingEpoch
                 onPasswordEdited: (length, growing) => root.recordPasswordLength(length, growing)
                 onPasswordSubmitted: length => root.recordPasswordSubmission(length)
@@ -658,9 +709,15 @@ ShellRoot {
         }
 
         onSecureChanged: {
+            // Remember secure acquisition independently of optional audio.
+            if (secure) {
+                root.secureObserved = true;
+                root.maybePlayLockSound();
+            }
             if (secure && root.captureDirectory.length > 0)
                 captureCleanupTimer.restart();
             if (root.unlockRequested && !secure) {
+                Qt.callLater(() => root.maybePlayUnlockSound());
                 root.cleanupTransitionCapture();
                 quitAfterUnlock.restart();
             }
@@ -692,6 +749,7 @@ ShellRoot {
         repeat: false
         onTriggered: {
             sessionLock.locked = false;
+            root.maybePlayUnlockSound();
             if (!sessionLock.secure)
                 quitAfterUnlock.restart();
         }

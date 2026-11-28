@@ -1835,3 +1835,26 @@ c1f519c41f24bb0223d972baa990d416d50f94cab195e6a4b87b9654cd3ea910	.config/hypr/sc
 
 # Caps Lock bar glyph parity.
 fbc34d3e8d3d502bac7bf485bf23b6f3b896407f36a2e3af5f13d23538fd8b3e	.config/quickshell/awtarchy/Bar.qml
+8390546ecbcc534bcf98d1a06f3e9da9d8209fcb0f73e52e2efec8710b9a8cea	.config/quickshell/awtarchy/PowerMenu.qml
+
+# Custom session sound preferences and secure-state effects (#449).
+3517a8eb9e41baeecf03ebedc455cd62d2904da79d03f1d33118d27d27c4875a	.config/awtarchy/scripts/screenshot_sound.sh
+f582bfd267e4569796224b8fbeead03e15de1371e9f92c4292adf8ef1f9bc6e8	.config/awtarchy/scripts/login_sound.sh
+6af50c6f3dba49896f4be060716b6c1caaa72c7f0f72219da035aa4dfa2a5eab	.config/awtarchy/scripts/login_sound.sh
+b981a059c3a7b4c405bea5bc2e5a2b0c1e9c6889802efc5f75211ab19ac20025	.config/hypr/scripts/quickshell_ready_sound.sh
+e62369afe8b643209e9e89b9a7bbc1432c013eabb75c0000343126f2d5e45ce1	.config/quickshell/awtarchy-lock/shell.qml
+a6f50c233e522e72ce985b21f6faf8ec25b7024c72852d74720a018d9962b37e	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
+
+# Session sound runtime feedback fixes (#449).
+2dc2e71465e873eefb9c0428c4a35fc3302f48e06bb58a329f36b8d6b1a41c8c	.config/awtarchy/scripts/screenshot_sound.sh
+ae1be859fcb3d910fd212f2f70f4c23f6628e7a823c50e7bd9de6d0b5eab3bd8	.config/quickshell/awtarchy-lock/shell.qml
+cd50beb9eee568837f41c7a3d9171b9c9290503658c927f526d7f1053b36db45	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
+8d4c879455f142823b934a6bfae2d76e4e700062c35986e4fb95e4b17c06ab5a	.config/quickshell/awtarchy/QuickSettings.qml
+
+# Session sound picker and effective screenshot mute (#449).
+a4347bffa583e5ca4e4f1af0b11c052d2af663cded86f63c478b44deb92fd249	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
+1ce6efef72a92c172168cd7d044785592d3fa58cbac91574f0b097e12232bf26	.config/hypr/hyprland.lua
+
+# Immediate secure-lock sound and routed password retry feedback.
+6eb9df65493463836d081a3c035083f6bb268bd34b20384d478ed33cd1ed3856	.config/quickshell/awtarchy-lock/shell.qml
+5f5b137620a2dfa525096dfe1a77af1107f87237ceaa337214554aa5bf5702ce	.config/quickshell/awtarchy-lock/LockSurface.qml

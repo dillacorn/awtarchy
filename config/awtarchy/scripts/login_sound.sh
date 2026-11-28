@@ -21,13 +21,11 @@ esac
 # New installations keep static assets separate from native scripts.
 # An older tracked MP3 remains usable after upgrade; never delete or follow it.
 if [[ -e "$preferred" || -L "$preferred" ]]; then
-    [[ -f "$preferred" && ! -L "$preferred" ]] || exit 0
     sound="$preferred"
 else
     sound="$profile/awtarchy-login.mp3"
 fi
 settings="$config_home/awtarchy/scripts/screenshot_sound.sh"
-[[ -f "$sound" && ! -L "$sound" ]] || exit 0
 [[ -f "$settings" && ! -L "$settings" ]] || exit 0
 command -v pw-play >/dev/null 2>&1 || exit 0
 runtime="${XDG_RUNTIME_DIR:-}"
@@ -41,6 +39,12 @@ flock -n 9 || exit 0
 # Consult the same saved sound preference as Hyprland.
 allowed() { bash "$settings" is-enabled login >/dev/null 2>&1; }
 allowed || exit 0
+# A user-owned override replaces the stock MP3, retaining the same mute.
+custom_sound="$(bash "$settings" session-path login 2>/dev/null || true)"
+if [[ -n "$custom_sound" && -f "$custom_sound" && ! -L "$custom_sound" ]]; then
+    sound="$custom_sound"
+fi
+[[ -f "$sound" && ! -L "$sound" ]] || exit 0
 
 audio_ready() {
     command -v wpctl >/dev/null 2>&1 || return 0

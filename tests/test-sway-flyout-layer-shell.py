@@ -195,6 +195,17 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-sway-flyout-") as directory:
     assert 'WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive' in power
     assert 'powerWindow.requestActivate();' in power
     assert 'keyCatcher.forceActiveFocus();' in power
+    assert 'function beginOnOutput(output: string): string { return root.beginOnOutput(output); }' in power
+    begin = power.split("    function beginOnOutput(output: string): string {", 1)[1].split(
+        "    function openFocused()", 1)[0]
+    assert begin.index("if (actionPending)") < begin.index("if (powerWindow.visible)")
+    assert begin.index("close();") < begin.index("Quickshell.screens.find")
+    assert 'const screen = Quickshell.screens.find(s => s.name === output);' in begin
+    assert 'if (!output || !screen)' in begin
+    assert 'return "unavailable";' in begin
+    assert 'openForScreen(screen);' in begin
+    assert "focusedScreen()" not in begin and "Quickshell.screens[0]" not in begin
+    assert "powerWindow.screen = targetScreen;" in power
 
     picker = (output / "ThemePicker.qml").read_text(encoding="utf-8")
     assert picker.count("Keys.onEscapePressed: root.close()") >= 2

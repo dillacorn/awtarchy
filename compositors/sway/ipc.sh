@@ -22,6 +22,22 @@ ping() {
     [[ "$response" == "ok" ]]
 }
 
+# Snapshot the compositor's focused output before any cold-start delay.
+# Keep a missing target empty: QML can still close an existing menu, but
+# must not open a new menu on an arbitrary screen.
+focused_output=""
+if [[ "$target:$method" == powermenu:begin ]]; then
+    focused_output="$(swaymsg -r -t get_outputs | jq -er '
+        if type != "array" then error("invalid outputs") else
+            [.[] | select(type == "object" and .focused == true
+                           and .active == true)
+                 | .name | select(type == "string" and length > 0)] |
+            if length == 1 then .[0]
+            else error("expected exactly one focused active output") end
+        end
+    ' 2>/dev/null)" || focused_output=""
+fi
+
 if ! ping; then
     bash "$manager" start || {
         printf 'Sway Quickshell IPC: manager could not start the shell\n' >&2
@@ -33,7 +49,11 @@ if ! ping; then
     }
 fi
 
-response="$(qs -c awtarchy-sway ipc call "$target" "$method" 2>&1)" || {
+args=("$target" "$method")
+if [[ "$target:$method" == powermenu:begin ]]; then
+    args=(powermenu beginOnOutput "$focused_output")
+fi
+response="$(qs -c awtarchy-sway ipc call "${args[@]}" 2>&1)" || {
     printf 'Sway Quickshell IPC: %s/%s call failed: %s\n' "$target" "$method" "$response" >&2
     exit 1
 }
@@ -42,4 +62,15 @@ case "$response" in
         printf 'Sway Quickshell IPC: %s/%s unavailable: %s\n' "$target" "$method" "$response" >&2
         exit 1 ;;
 esac
+if [[ "$target:$method" == powermenu:begin ]]; then
+    case "$response" in
+        opened|closed|busy) ;;
+        unavailable)
+            printf 'Sway power menu: focused output is unavailable\n' >&2
+            exit 1 ;;
+        *)
+            printf 'Sway power menu: unexpected reply: %s\n' "$response" >&2
+            exit 1 ;;
+    esac
+fi
 [[ -z "$response" ]] || printf '%s\n' "$response"

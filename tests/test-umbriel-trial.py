@@ -885,6 +885,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     bar = (rendered / "Bar.qml").read_text()
     assert "UmbrielBridge" in bar
     assert "return workspace.active || workspace.toplevels.values.length > 0;" in bar
+    assert "!workspace.local && (workspace.id < 1 || workspace.id > 10)" in bar
+    assert 'modelData.local ? "•" : BarState.workspaceLabelFor(modelData.id)' in bar
+    assert 'modelData.local ? "•" : BarState.workspaceVerticalLabelFor(modelData.id)' in bar
+    assert 'tooltip: modelData.local ? "Local workspace "' in bar
     assert bar.count('modelData.active ? Theme.subtleActive : "transparent"') >= 2
     assert "awtarchy-umbriel-submap" in bar
     assert "id: umbrielBarPressHorizontal" in bar
@@ -906,6 +910,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     bridge = (rendered / "UmbrielBridge.qml").read_text()
     assert "workspace-events.py" in bridge and "SplitParser" in bridge
     assert "/umbriel/awtarchy/scripts/workspace-events.py" in bridge
+    assert "/umbriel/awtarchy/scripts/workspace-nav.py" in bridge
+    assert '["python3", helper, "activate", key, monitor]' in bridge
+    assert 'id.startsWith("local:")' in bridge
     assert "/umbriel/awtarchy/scripts/toggle-utility.py" in bridge
     assert "/umbriel/awtarchy-trial/" not in bridge
     assert "interval: 700" not in bridge

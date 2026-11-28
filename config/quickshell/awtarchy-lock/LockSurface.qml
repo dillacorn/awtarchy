@@ -14,7 +14,7 @@ WlSessionLockSurface {
     required property bool routeFeedback
     required property string feedbackMonitor
     required property int sharedMaskCount
-    required property int sharedSubmittedMaskCount
+    required property int sharedFailureMaskCount
     required property int sharedTypingEpoch
     signal passwordEdited(int length, bool growing)
     signal passwordSubmitted(int length)
@@ -46,8 +46,12 @@ WlSessionLockSurface {
     readonly property real passwordScale: scene.elementScale("password")
     readonly property bool showPasswordFeedback: !root.routeFeedback
         || root.feedbackMonitor.length === 0 || root.monitorName === root.feedbackMonitor
-    readonly property int maskedCount: root.passwordFailureMaskCount > 0
-        ? root.passwordFailureMaskCount
+    // Routed feedback may be displayed on a different surface from the
+    // actual keyboard focus. Use one shared failed-attempt mask in that mode.
+    readonly property int effectiveFailureMaskCount: root.routeFeedback
+        ? root.sharedFailureMaskCount : root.passwordFailureMaskCount
+    readonly property int maskedCount: root.effectiveFailureMaskCount > 0
+        ? root.effectiveFailureMaskCount
         : root.routeFeedback ? root.sharedMaskCount : Math.min(password.text.length, 10)
     readonly property real maskSpread: maskedCount === 0 ? 0
         : Math.round((24 + maskedCount * 14) * uiScale * passwordScale)
@@ -419,7 +423,7 @@ WlSessionLockSurface {
                         height: scene.effectivePasswordMaskMode === "dots" ? width
                             : Math.round(10 * root.uiScale * root.passwordScale)
                         radius: scene.effectivePasswordMaskMode === "dots" ? width / 2 : 0
-                        color: root.auth.statusIsError || root.passwordFailureMaskCount > 0
+                        color: root.auth.statusIsError || root.effectiveFailureMaskCount > 0
                             ? "#ff4d4d" : scene.elementColor("password")
                         opacity: 0.82
                     }
@@ -428,7 +432,7 @@ WlSessionLockSurface {
                         anchors.centerIn: parent
                         visible: scene.effectivePasswordMaskMode === "custom"
                         text: scene.effectivePasswordMaskCharacter
-                        color: root.auth.statusIsError || root.passwordFailureMaskCount > 0
+                        color: root.auth.statusIsError || root.effectiveFailureMaskCount > 0
                             ? "#ff4d4d" : scene.elementColor("password")
                         opacity: 0.82
                         font.family: root.theme.fontFamily
@@ -526,11 +530,15 @@ WlSessionLockSurface {
 
         function onAuthenticationFailed() {
             root.passwordFailureEpoch += 1;
-            root.passwordFailureMaskCount = root.routeFeedback
-                ? Math.max(1, root.sharedSubmittedMaskCount)
-                : Math.max(1, root.submittedMaskCount);
+            if (!root.routeFeedback)
+                root.passwordFailureMaskCount = Math.max(1, root.submittedMaskCount);
             password.text = "";
             root.focusPasswordWhenReady();
+        }
+
+        function onStatusIsErrorChanged() {
+            if (!root.auth.statusIsError)
+                root.passwordFailureMaskCount = 0;
         }
 
         function onBusyChanged() {

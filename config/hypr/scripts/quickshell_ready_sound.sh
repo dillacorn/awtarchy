@@ -113,7 +113,15 @@ login_sound_enabled() {
 }
 
 play_with_retry() {
-    local end
+    local end custom_sound=""
+    login_sound_enabled || return 0
+    # Resolve once per login; preserve the readiness and mute checks below.
+    if [[ -f "$LOGIN_SOUND_PREFS" && ! -L "$LOGIN_SOUND_PREFS" ]]; then
+        custom_sound="$(bash "$LOGIN_SOUND_PREFS" session-path login 2>/dev/null || true)"
+    fi
+    if [[ -n "$custom_sound" && -f "$custom_sound" && ! -L "$custom_sound" ]]; then
+        SOUND_FILE="$custom_sound"
+    fi
     [[ -f "$SOUND_FILE" ]] || return 1
     have pw-play || return 1
     end=$(( $(date +%s) + WAIT_AUDIO_SECS ))

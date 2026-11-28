@@ -106,6 +106,22 @@ Singleton {
         return true;
     }
 
+    // An explicitly resolved compositor output must never fall back to
+    // the first screen. Closing remains possible even if focus disappeared.
+    function beginOnOutput(output: string): string {
+        if (actionPending)
+            return "busy";
+        if (powerWindow.visible) {
+            close();
+            return "closed";
+        }
+        const screen = Quickshell.screens.find(s => s.name === output);
+        if (!output || !screen)
+            return "unavailable";
+        openForScreen(screen);
+        return "opened";
+    }
+
     function openFocused() { openForScreen(focusedScreen()); }
     function discardPreparedCapture() {
         Quickshell.execDetached(["bash", lockCaptureHelper, "discard-prepared"]);
@@ -353,6 +369,7 @@ Singleton {
     IpcHandler {
         target: "powermenu"
         function begin(): bool { return root.beginFocused(); }
+        function beginOnOutput(output: string): string { return root.beginOnOutput(output); }
         function fastKey(key: string): bool { return root.fastKey(key); }
         function captureWanted(): bool { return root.captureWanted(); }
         function capturePrepared(): bool { return root.capturePrepared(); }

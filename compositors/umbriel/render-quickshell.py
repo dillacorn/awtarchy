@@ -543,6 +543,25 @@ def render(repo: Path, destination: Path):
                             old_visible,
                             "return workspace.active || workspace.toplevels.values.length > 0;",
                             1)
+                        # Local workspaces have stable string selectors. Label
+                        # them distinctly instead of passing them to global
+                        # numbered icon packs (which only know 1 through 10).
+                        old_guard = "if (!workspace || workspace.id < 1 || workspace.id > 10)"
+                        new_guard = "if (!workspace || (!workspace.local && (workspace.id < 1 || workspace.id > 10)))"
+                        if text.count(old_guard) != 1:
+                            raise ValueError("Umbriel workspace ID filter drift")
+                        text = text.replace(old_guard, new_guard, 1)
+                        for label in ("workspaceLabelFor", "workspaceVerticalLabelFor"):
+                            old = "label: BarState." + label + "(modelData.id)"
+                            if text.count(old) != 1:
+                                raise ValueError("Umbriel workspace label drift")
+                            text = text.replace(old,
+                                'label: modelData.local ? "•" : BarState.' + label + "(modelData.id)", 1)
+                        old = 'tooltip: "Workspace " + modelData.name'
+                        if text.count(old) != 2:
+                            raise ValueError("Umbriel workspace tooltip drift")
+                        text = text.replace(old,
+                            'tooltip: modelData.local ? "Local workspace " + modelData.name + " (" + modelData.monitor.name + ")" : "Workspace " + modelData.name')
                         old_selected = ("modelData.focused ? Theme.subtleActive "
                                         ': "transparent"')
                         selected_count = text.count(old_selected)

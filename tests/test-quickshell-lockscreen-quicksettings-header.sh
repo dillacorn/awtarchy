@@ -86,9 +86,17 @@ for token in ('text: "Sound"', 'text: "Login"', 'text: "Screenshots"',
               'root.change("login")', 'root.change("enabled")',
               'root.expanded = !root.expanded'):
     require(token, sound_row, "sound option moved out of compact row: " + token)
-if sound.count('text: "Sound"') != 1 or sound.count('    RowLayout {') != 2:
-    # The second RowLayout belongs to repeated per-shortcut option rows.
-    raise SystemExit("FAIL: compact Sound area must use a single default row")
+if sound.count('text: "Sound"') != 1 or sum(
+        line == '    RowLayout {' for line in sound.splitlines()) != 1:
+    raise SystemExit("FAIL: compact Sound area must use a single top-level row")
+sound_details = sound[sound_details_start:]
+require("visible: root.expanded", sound_details.split("Repeater {", 1)[0],
+        "additional session sounds must remain collapsed by default")
+for token in ('key: "login", label: "Startup / login"', 'key: "lock"',
+              'key: "unlock"', '"session-set"', '"session-preview"',
+              '"session-import"', '"session-reset"'):
+    require(token, sound_details, "missing expanded session sound option: " + token)
+    reject(token, sound_row, "session sound option escaped the collapsed details: " + token)
 for token in ('onClicked: root.change("login")',
               'onClicked: root.change("enabled")',
               'key: "direct"', 'key: "satty"', 'key: "print"'):

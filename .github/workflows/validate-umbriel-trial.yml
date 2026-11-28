@@ -6,6 +6,7 @@ on:
       - main
       - feature/umbriel-quickshell-trial
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'compositors/umbriel/**'
       - 'compositors/COMPOSITOR_PARITY.md'
@@ -36,6 +37,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: validate-umbriel-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   offline-umbriel-contract:

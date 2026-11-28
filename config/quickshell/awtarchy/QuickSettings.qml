@@ -2516,6 +2516,14 @@ Singleton {
                                     id: screenshotSoundSettings
                                     Layout.fillWidth: true
                                     textSize: root.scaledText(9)
+                                    onBrowseRequested: event => {
+                                        // A normal application dialog cannot cover
+                                        // Sway/Umbriel's top layer-shell flyout.
+                                        // Close the owner before launching the picker.
+                                        root.close();
+                                        Qt.callLater(() => screenshotSoundSettings.sessionAction(
+                                            "session-choose", event));
+                                    }
                                 }
 
                                 Rectangle {

@@ -18,6 +18,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Bar Alt+left drag | Layer-shell; no continuous lift | Layer-shell, visual press feedback; verify |
 | Launcher/clipboard/network/Bluetooth resize | Layer-shell, staged | Layer-shell, live; verify |
 | Notification Center resize | Layer-shell, staged | Live, fixed edge anchor during drag; verify |
+| Reachable local workspaces | Native numbered workspaces | Global named 1–10 plus distinct dot-marked active/occupied native local workspaces; click/scroll/bracket navigation resolves stable identities; inactive empty sentinels remain hidden |
 | App workspace assignments (1-10) | Native app_id/XWayland class and title rules aligned with Hyprland, including YouTube Music/Telegram Web; CI contract, runtime verify | Native app_id/title rules aligned with Hyprland, including XWayland `com.github.th_ch.youtube_music` → workspace 5; CI contract, runtime verify |
 | Focus on hover | Native Sway policy | Native sloppy focus |
 | Tiled-border drag without modifier | Compositor limitation | Compositor limitation |

@@ -18,6 +18,9 @@ on:
       - "tests/test-hybrid-brightness.sh"
       - "config/hypr/hyprland.lua"
       - "config/hypr/scripts/quickshell.sh"
+      - "config/awtarchy/scripts/screenshot_sound.sh"
+      - "config/awtarchy/scripts/login_sound.sh"
+      - "config/hypr/scripts/quickshell_ready_sound.sh"
       - "config/quickshell/awtarchy/**"
       - "config/quickshell/awtarchy-lock/**"
       - "awtarchy-install.sh"
@@ -27,6 +30,7 @@ on:
       - "local/share/awtarchy/awtarchy-compositor-stable.sh"
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/validate-swaywm-trial.yml"
       - ".github/workflows/publish-v4.3.1.yml"
@@ -42,6 +46,9 @@ on:
       - "tests/test-hybrid-brightness.sh"
       - "config/hypr/hyprland.lua"
       - "config/hypr/scripts/quickshell.sh"
+      - "config/awtarchy/scripts/screenshot_sound.sh"
+      - "config/awtarchy/scripts/login_sound.sh"
+      - "config/hypr/scripts/quickshell_ready_sound.sh"
       - "config/quickshell/awtarchy/**"
       - "config/quickshell/awtarchy-lock/**"
       - "awtarchy-install.sh"
@@ -50,8 +57,14 @@ on:
       - "local/share/awtarchy/awtarchy-compositor-manager.sh"
       - "local/share/awtarchy/awtarchy-compositor-stable.sh"
 
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: validate-sway-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   static-and-compositor-validation:
