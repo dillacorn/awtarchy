@@ -81,10 +81,26 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-media-idle-") as tmp:
         path = bin_dir / name
         path.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>"$IDLE_TEST_LOG"\n')
         path.chmod(0o755)
+    # Simulate the exact profile IPC and a resume during secure-lock acquisition.
+    qs = bin_dir / "qs"
+    qs.write_text('#!/bin/sh\n'
+                  'case "$*" in\n'
+                  '  "-c awtarchy-$XDG_CURRENT_DESKTOP ipc call idlepolicy canRetry")\n'
+                  '    if [ -e "$IDLE_TEST_LOG.cancel" ]; then echo false; else echo "${IDLE_FIXTURE_RETRY:-true}"; fi ;;\n'
+                  '  "-c awtarchy-$XDG_CURRENT_DESKTOP ipc call idlepolicy safetyIdle") echo "${IDLE_FIXTURE_SAFETY:-true}" ;;\n'
+                  '  "-c awtarchy-$XDG_CURRENT_DESKTOP ipc call idlepolicy deferSuspend" | "-c awtarchy-$XDG_CURRENT_DESKTOP ipc call idlepolicy cancelSuspend") echo true ;;\n'
+                  '  *) exit 2 ;;\n'
+                  'esac\n')
+    qs.chmod(0o755)
+    (bin_dir / "lock").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>"$IDLE_TEST_LOG"\n'
+                                  'if [ "${IDLE_FIXTURE_CANCEL_ON_LOCK:-0}" = 1 ]; then touch "$IDLE_TEST_LOG.cancel"; fi\n')
+    (bin_dir / "power").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>"$IDLE_TEST_LOG"\n'
+                                   'if [ "$1" = -r ]; then echo \'[{"success":true}]\'; fi\n')
     for name in ("manual", "obs", "systemd-inhibit", "playerctl"):
         path = bin_dir / name
         path.write_text("#!/bin/sh\nexit 1\n")
         path.chmod(0o755)
+    (bin_dir / "manual").write_text('#!/bin/sh\n[ "$1" = is-always-awake ] && [ "${IDLE_FIXTURE_ALWAYS:-0}" = 1 ]\n')
     # Use real subprocess IPC dispatch with deterministic native response data.
     for name in ("swaymsg", "umbriel"):
         path = bin_dir / name
@@ -124,5 +140,29 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-media-idle-") as tmp:
                                 env=dict(env, IDLE_FIXTURE_WINDOWS=json.dumps(empty)),
                                 capture_output=True, text=True, timeout=10)
         assert result.returncode == 0 and log.read_text().splitlines() == ["lock", "--no-block suspend"], result
+
+        def run_action(action, fixture, **extra):
+            log.write_text("")
+            (home / "events.cancel").unlink(missing_ok=True)
+            return subprocess.run(["bash", str(script), action],
+                                  env=dict(env, IDLE_FIXTURE_WINDOWS=json.dumps(fixture), **extra),
+                                  capture_output=True, text=True, timeout=15)
+
+        assert run_action("retry-suspend", game).returncode == 75
+        assert log.read_text() == ""
+        assert run_action("retry-suspend", empty, IDLE_FIXTURE_RETRY="false").returncode == 76
+        assert log.read_text() == ""
+        assert run_action("retry-suspend", empty, IDLE_FIXTURE_CANCEL_ON_LOCK="1").returncode == 76
+        assert log.read_text().splitlines() == ["lock"]
+        assert run_action("retry-suspend", empty).returncode == 0
+        assert log.read_text().splitlines() == ["lock", "--no-block suspend"]
+        assert run_action("protected-safety", game, IDLE_FIXTURE_ALWAYS="1").returncode == 76
+        assert log.read_text() == ""
+        assert run_action("protected-safety", game, IDLE_FIXTURE_SAFETY="false").returncode == 76
+        assert log.read_text() == ""
+        assert run_action("protected-safety", empty).returncode == 76
+        assert log.read_text() == ""
+        assert run_action("protected-safety", game).returncode == 0
+        assert log.read_text().splitlines() == ["lock", "-r -t command output * power off" if component == "sway" else "msg dpms-off"]
 
 print("PASS: selective Proton/game, visible browser/video, music/chat exclusions and native IPC guard integration")

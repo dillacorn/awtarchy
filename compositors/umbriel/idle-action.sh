@@ -58,6 +58,10 @@ output_power() {
     case "$target" in off) "$umbriel" msg dpms-off ;; on) "$umbriel" msg dpms-on ;; *) return 2 ;; esac
 }
 
+idle_policy_ipc() {
+    timeout 2 qs -c awtarchy-umbriel ipc call idlepolicy "$1" 2>/dev/null
+}
+
 case "${1:-}" in
     lock)
         if reason="$(guard_reason)"; then
@@ -77,18 +81,56 @@ case "${1:-}" in
     dpms-on|resume)
         output_power on
         ;;
-    suspend)
+    cancel-suspend)
+        idle_policy_ipc cancelSuspend >/dev/null || true
+        ;;
+    suspend|retry-suspend)
+        retry=false
+        [[ "${1:-}" != retry-suspend ]] || retry=true
+        if $retry && [[ "$(idle_policy_ipc canRetry || true)" != true ]]; then
+            exit 76
+        fi
         if reason="$(guard_reason)"; then
             printf 'Idle suspend deferred: %s\n' "$reason"
+            if $retry; then exit 75; fi
+            # The normal swayidle callback must return immediately; the shell
+            # rechecks only while its independent native idle monitor is idle.
+            idle_policy_ipc deferSuspend >/dev/null || true
             exit 0
         fi
         bash "$lock" lock || {
             printf 'Refusing to suspend without verified Quickshell session lock\n' >&2
             exit 1
         }
+        # A retry must not suspend after activity resumes or the desktop is
+        # restarted. Revalidate after the potentially slow secure-lock step.
+        if $retry; then
+            [[ "$(idle_policy_ipc canRetry || true)" == true ]] || exit 76
+            if reason="$(guard_reason)"; then exit 75; fi
+            [[ "$(idle_policy_ipc canRetry || true)" == true ]] || exit 76
+        fi
         # Do not use -i or --force: respect logind sleep inhibitors.
         # Nonblocking avoids stalling swayidle -w before-sleep event handling.
         "$systemctl" --no-block suspend
+        ;;
+    protected-safety)
+        # Input-only four-hour notification. Do not treat unknown guard
+        # state as permission to power off, and never suspend here.
+        [[ "$(idle_policy_ipc safetyIdle || true)" == true ]] || exit 76
+        if [[ -f "$inhibitor" ]] && bash "$inhibitor" is-always-awake >/dev/null 2>&1; then
+            exit 76
+        fi
+        reason="$(guard_reason)" || exit 76
+        case "$reason" in
+            'manual idle inhibitor'|'active OBS output'|'Teams inhibitor'|'game active'|'visible video playback active') ;;
+            *) exit 76 ;;
+        esac
+        bash "$lock" lock || exit 1
+        [[ "$(idle_policy_ipc safetyIdle || true)" == true ]] || exit 76
+        if [[ -f "$inhibitor" ]] && bash "$inhibitor" is-always-awake >/dev/null 2>&1; then
+            exit 76
+        fi
+        output_power off
         ;;
     pre-sleep)
         # Lock even for an external/manual system sleep request.
@@ -102,7 +144,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: idle-action.sh lock|dpms-off|dpms-on|resume|suspend|pre-sleep|check\n' >&2
+        printf 'Usage: idle-action.sh lock|dpms-off|dpms-on|resume|suspend|retry-suspend|cancel-suspend|protected-safety|pre-sleep|check\n' >&2
         exit 2
         ;;
 esac

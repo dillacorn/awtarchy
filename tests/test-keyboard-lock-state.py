@@ -81,5 +81,13 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-capslock-") as tmp:
         assert 'root.capsLockOn = state === "1";' in qml
         assert "root.capsLockOn = false;" in qml and "retry.restart();" in qml
         assert (shell / "Bar.qml").read_text().count("visible: KeyboardLockState.capsLockOn") == 2
+        policy = (shell / "shell.qml").read_text()
+        assert policy.count('target: "idlepolicy"') == 1
+        assert f'/{compositor}/awtarchy/scripts/idle-action.sh"' in policy
+        assert "timeout: 540\n            respectInhibitors: true" in policy
+        assert "timeout: 14400\n            respectInhibitors: false" in policy
+        assert "optionalIdlePolicy.deferredSuspend && nativeSuspendIdle.isIdle" in policy
+        assert 'exitCode !== 75' in policy
+        assert '"retry-suspend"' in policy and '"protected-safety"' in policy
 
 print("Caps Lock LED watcher and compositor renderer regression passed.")

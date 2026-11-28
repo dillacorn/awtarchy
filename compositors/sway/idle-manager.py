@@ -24,8 +24,19 @@ def session_identity():
                               capture_output=True, text=True, timeout=8)
     if response.returncode:
         raise ValueError("Sway compositor IPC unavailable")
-    if json.loads(response.stdout).get("loaded_config_file_name") != str(TRIAL / "config"):
-        raise ValueError("Not the active Awtarchy Sway trial config")
+    loaded = json.loads(response.stdout).get("loaded_config_file_name")
+    direct = TRIAL.parent / "config/config"
+    native = TRIAL.parent.parent / "config"
+    if loaded == str(direct):
+        return
+    # The stock distribution Ly session uses an include rather than the
+    # TTY wrapper's direct path. Do not adopt customized native entrypoints.
+    if loaded == str(native) and native.is_file() and not native.is_symlink():
+        lines = [line.strip() for line in native.read_text().splitlines()
+                 if line.strip() and not line.lstrip().startswith("#")]
+        if lines == ["include awtarchy/config/config"]:
+            return
+    raise ValueError("Not the active Awtarchy Sway managed config")
 
 
 def private_state():
