@@ -221,18 +221,24 @@ with open(os.environ["EVENTS"], "a") as out:
             audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
             audio.writeframes(sample * int(seconds * 48000))
 
-    assert status() == dict(lock=False, unlock=False,
+    assert status() == dict(lock=True, unlock=True,
                             custom=dict(login=False, lock=False, unlock=False))
     assert not state.exists()
     command("session-play", "lock")
     command("session-play", "unlock")
-    assert not played() and not state.exists()
-    command("session-preview", "lock")
-    command("session-preview", "unlock")
     assert len(played()) == 2
     assert played()[0].startswith("19200 ") and played()[1].startswith("19200 ")
     assert played()[0] != played()[1]
     assert not state.exists()
+    command("session-set", "lock", "false")
+    command("session-set", "unlock", "false")
+    command("session-play", "lock")
+    command("session-play", "unlock")
+    assert len(played()) == 2
+    command("session-preview", "lock")
+    command("session-preview", "unlock")
+    assert played()[2:] == played()[:2]
+    assert status()["lock"] is False and status()["unlock"] is False
 
     command("set", "login", "false")
     command("set", "enabled", "false")
@@ -315,14 +321,32 @@ stop_test = lock_root.split("function stopTest(): bool {", 1)[1].split("Timer {"
 assert "root.authenticatedUnlock = true;" in auth
 assert "root.playSessionSound" not in auth
 assert "root.authenticatedUnlock" not in stop_test
-assert "secure && !root.unlockRequested && !root.lockSoundEmitted" in secure
-assert "root.authenticatedUnlock && root.lockSoundEmitted" in secure
-assert "!sessionLock.locked && !root.unlockSoundEmitted" in secure
-assert secure.count('root.playSessionSound("lock")') == 1
-assert secure.count('root.playSessionSound("unlock")') == 1
+assert "root.secureObserved = true;" in secure
+assert "root.queueLockSound();" in secure
+assert "Qt.callLater(() => root.maybePlayUnlockSound());" in secure
+assert "root.playSessionSound" not in secure
+unlock = lock_root.split("function maybePlayUnlockSound() {", 1)[1].split(
+    "function playSessionSound", 1)[0]
+assert "!root.authenticatedUnlock || !root.secureObserved" in unlock
+assert "sessionLock.locked || sessionLock.secure || root.unlockSoundEmitted" in unlock
+assert "lockSoundEmitted" not in unlock
+assert unlock.count('root.playSessionSound("unlock")') == 1
+fade = lock_root.split("id: unlockFadeTimer", 1)[1].split("Timer {", 1)[0]
+assert fade.index("sessionLock.locked = false;") < fade.index("root.maybePlayUnlockSound();")
+entry = lock_root.split("id: lockSoundTimer", 1)[1].split("Connections {", 1)[0]
+assert "names.every(name => root.soundReadyMonitors.indexOf(name) >= 0)" in entry
+assert "root.unlockRequested || root.lockSoundEmitted" in entry
+assert entry.count('root.playSessionSound("lock")') == 1
+assert "onTransitionCompleteChanged:" in lock_root
+assert "root.reportSoundEntryReady(lockSurface.monitorName);" in lock_root
 assert 'Quickshell.execDetached(["bash", root.configHome' in lock_root
 assert "session-play" not in (ROOT / "config/quickshell/awtarchy-lock/LockSurface.qml").read_text()
-for action in ("session-get", "session-set", "session-import", "session-choose",
+for action in ("session-get", "session-set", "session-import",
                "session-preview", "session-reset"):
     assert '"' + action + '"' in sound_qml
+assert "onClicked: root.browseRequested(root.editEvent)" in sound_qml
+quick = (ROOT / "config/quickshell/awtarchy/QuickSettings.qml").read_text()
+browse = quick.split("onBrowseRequested: event => {", 1)[1].split("}", 1)[0]
+assert browse.index("root.close();") < browse.index('"session-choose", event')
+assert "Qt.callLater" in browse
 print("PASS: independent session sound state, safe import/reset, preview, lifecycle guards")

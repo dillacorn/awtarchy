@@ -13,12 +13,13 @@ ColumnLayout {
     property bool loaded: false
     property string message: ""
     property bool sessionLoaded: false
-    property var sessionValues: ({ lock: false, unlock: false,
+    property var sessionValues: ({ lock: true, unlock: true,
                                   custom: { login: false, lock: false, unlock: false } })
     property string sessionMessage: ""
     property string sessionError: ""
     property string sessionOperation: ""
     property string editEvent: ""
+    signal browseRequested(string event)
     readonly property bool sessionAvailable: sessionLoaded && !sessionReader.running && !sessionWriter.running
     property var values: ({ enabled: true, login: true, direct: true, satty: true, print: true })
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME")
@@ -315,7 +316,7 @@ ColumnLayout {
                     label: "Browse"
                     available: root.sessionAvailable
                     textSize: root.textSize
-                    onClicked: root.sessionAction("session-choose", root.editEvent)
+                    onClicked: root.browseRequested(root.editEvent)
                 }
                 SettingsButton {
                     label: "Apply path"

@@ -32,7 +32,7 @@ LIMITS = {"login": 30, "lock": 5, "unlock": 5}
 MAX_BYTES = 32 * 1024 * 1024
 FORMATS = {".wav": "wav", ".mp3": "mp3", ".flac": "flac",
            ".ogg": "ogg", ".opus": "ogg"}
-DEFAULTS = {"lock": False, "unlock": False}
+DEFAULTS = {"lock": True, "unlock": True}
 home = Path(os.environ["HOME"])
 state_home = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
 directory = state_home / "awtarchy/session-sounds"

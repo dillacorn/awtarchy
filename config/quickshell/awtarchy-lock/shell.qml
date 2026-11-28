@@ -12,9 +12,37 @@ ShellRoot {
     id: root
 
     property bool unlockRequested: false
+    property bool secureObserved: false
     property bool lockSoundEmitted: false
     property bool authenticatedUnlock: false
     property bool unlockSoundEmitted: false
+    property var soundReadyMonitors: []
+
+    function reportSoundEntryReady(name) {
+        if (name && root.soundReadyMonitors.indexOf(name) < 0)
+            root.soundReadyMonitors = root.soundReadyMonitors.concat([name]);
+        root.queueLockSound();
+    }
+
+    function queueLockSound() {
+        // Do not start an audio client during initial surface rendering.
+        // All current outputs must have completed their entry transitions.
+        const names = Quickshell.screens.map(screen => String(screen.name || ""));
+        if (sessionLock.secure && !root.unlockRequested && !root.lockSoundEmitted
+                && !lockSoundTimer.running && names.length > 0
+                && names.every(name => root.soundReadyMonitors.indexOf(name) >= 0))
+            lockSoundTimer.start();
+    }
+
+    function maybePlayUnlockSound() {
+        // secureChanged can be emitted inside the native unlock operation
+        // before the manager clears its locked pointer. Check after return.
+        if (!root.authenticatedUnlock || !root.secureObserved
+                || sessionLock.locked || sessionLock.secure || root.unlockSoundEmitted)
+            return;
+        root.unlockSoundEmitted = true;
+        root.playSessionSound("unlock");
+    }
 
     function playSessionSound(event) {
         Quickshell.execDetached(["bash", root.configHome
@@ -636,6 +664,7 @@ ShellRoot {
 
             root.authenticatedUnlock = true;
             root.unlockRequested = true;
+            lockSoundTimer.stop();
             unlockFadeTimer.restart();
         }
     }
@@ -646,7 +675,16 @@ ShellRoot {
 
         surface: Component {
             LockSurface {
+                id: lockSurface
                 auth: lockAuth
+                onTransitionCompleteChanged: {
+                    if (lockSurface.transitionComplete)
+                        root.reportSoundEntryReady(lockSurface.monitorName);
+                }
+                onMonitorNameChanged: {
+                    if (lockSurface.transitionComplete)
+                        root.reportSoundEntryReady(lockSurface.monitorName);
+                }
                 theme: lockTheme
                 unlocking: root.unlockRequested
                 routeFeedback: root.routePasswordFeedback
@@ -667,20 +705,15 @@ ShellRoot {
         }
 
         onSecureChanged: {
-            // One secure-session owner, not a per-monitor surface. Audio
-            // cannot delay or gate lock acquisition or authentication.
-            if (secure && !root.unlockRequested && !root.lockSoundEmitted) {
-                root.lockSoundEmitted = true;
-                root.playSessionSound("lock");
+            // Remember secure acquisition independently of optional audio.
+            if (secure) {
+                root.secureObserved = true;
+                root.queueLockSound();
             }
             if (secure && root.captureDirectory.length > 0)
                 captureCleanupTimer.restart();
             if (root.unlockRequested && !secure) {
-                if (root.authenticatedUnlock && root.lockSoundEmitted
-                        && !sessionLock.locked && !root.unlockSoundEmitted) {
-                    root.unlockSoundEmitted = true;
-                    root.playSessionSound("unlock");
-                }
+                Qt.callLater(() => root.maybePlayUnlockSound());
                 root.cleanupTransitionCapture();
                 quitAfterUnlock.restart();
             }
@@ -707,11 +740,32 @@ ShellRoot {
     }
 
     Timer {
+        id: lockSoundTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            const names = Quickshell.screens.map(screen => String(screen.name || ""));
+            if (!sessionLock.secure || root.unlockRequested || root.lockSoundEmitted
+                    || names.length === 0
+                    || !names.every(name => root.soundReadyMonitors.indexOf(name) >= 0))
+                return;
+            root.lockSoundEmitted = true;
+            root.playSessionSound("lock");
+        }
+    }
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() { root.queueLockSound(); }
+    }
+
+    Timer {
         id: unlockFadeTimer
         interval: 170
         repeat: false
         onTriggered: {
             sessionLock.locked = false;
+            root.maybePlayUnlockSound();
             if (!sessionLock.secure)
                 quitAfterUnlock.restart();
         }
