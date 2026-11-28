@@ -36,12 +36,15 @@ def choose_keep():
                          "  1. Keep changes\n"
                          "  2. Roll back managed config changes\n")
             while True:
-                writer.write("Choose [2]: ")
+                writer.write("Choose [1]: ")
                 writer.flush()
-                choice = reader.readline().strip()
-                if choice in ("", "2"):
+                line = reader.readline()
+                if line == "":  # EOF is not an affirmative Enter key.
                     return False
-                if choice == "1":
+                choice = line.strip()
+                if choice == "2":
+                    return False
+                if choice in ("", "1"):
                     return True
     except (OSError, KeyboardInterrupt):
         return False
@@ -66,6 +69,15 @@ class LivePreview:
             raise ValueError("Missing or customized Quickshell manager; live preview refused")
         self.candidate = self.original if desired is None else desired[self.manager]
         self.baseline = baseline
+        self.idle_manager = self.manager.parent / "idle-manager.py"
+        self.idle_original = None
+        self.idle_candidate = None
+        if component == "umbriel":
+            key = str(self.idle_manager.relative_to(self.home))
+            self.idle_original = regular_bytes(self.idle_manager)[0]
+            if self.idle_original is None or digest(self.idle_original) != baseline.get(key):
+                raise ValueError("Missing or customized Umbriel idle manager; live preview refused")
+            self.idle_candidate = self.idle_original if desired is None else desired[self.idle_manager]
         self.native_key = f".config/{component}/config" + (".toml" if component == "umbriel" else "")
         self.native = self.home / self.native_key
         self.native_stock = None if self.native.is_symlink() else regular_bytes(self.native)[0]
@@ -115,20 +127,27 @@ class LivePreview:
             raise ValueError("Quickshell manager changed during live preview")
         run(["bash", str(self.manager), action], env=self.env, timeout=45)
 
-    def activate(self, expected):
+    def activate(self, expected, expected_idle):
         self.reload_config()
         self.manager_action("restart", expected)
         if run(["qs", "-c", self.profile, "ipc", "call", "control", "ping"],
                env=self.env).strip() != "ok":
             raise ValueError("Updated Quickshell profile did not acknowledge IPC readiness")
+        # Umbriel config-reload does not rerun session.sh. Reload the exact
+        # managed swayidle config, including restored timers on rollback.
+        if self.component == "umbriel":
+            if regular_bytes(self.idle_manager)[0] != expected_idle:
+                raise ValueError("Umbriel idle manager changed during live preview")
+            run(["python3", str(self.idle_manager), "start"], env=self.env, timeout=20)
+            print("LIVE: Umbriel idle daemon checked and activated.", flush=True)
 
     def restore(self):
-        self.activate(self.original)
+        self.activate(self.original, self.idle_original)
 
     def commit(self, transaction):
         commit_started = False
         try:
-            self.activate(self.candidate)
+            self.activate(self.candidate, self.idle_candidate)
             print("LIVE: " + self.component + " Quickshell restarted and IPC validated.", flush=True)
             if self.mode == "confirm" and not choose_keep():
                 raise UserRollback("User rejected the live desktop candidate")

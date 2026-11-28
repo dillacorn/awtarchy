@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the live-preview journal, IPC ordering and updater dispatch."""
+import io
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,17 @@ from live_preview import LivePreview, UserRollback, RecoveryRequired
 import live_preview
 
 
+# Enter keeps; explicitly selecting 2, EOF and interruption still roll back.
+for supplied, expected in (("\n", True), ("1\n", True), ("2\n", False),
+                           ("", False), ("bad\n\n", True)):
+    reader = io.StringIO(supplied)
+    writer = io.StringIO()
+    with patch("builtins.open", side_effect=[reader, writer]):
+        assert live_preview.choose_keep() is expected
+with patch("builtins.open", side_effect=KeyboardInterrupt):
+    assert live_preview.choose_keep() is False
+
+
 def test_component(component, decision, fail_ping=False):
     with tempfile.TemporaryDirectory(prefix="live-preview-") as tmp:
         home = Path(tmp)
@@ -23,6 +35,8 @@ def test_component(component, decision, fail_ping=False):
         manager.parent.mkdir(parents=True)
         manager.write_bytes(b"stock A")
         manager.chmod(0o755)
+        idle = manager.parent / "idle-manager.py"
+        idle.write_bytes(b"idle A")
         native_key = f".config/{component}/config" + (".toml" if component == "umbriel" else "")
         native = home / native_key
         native.write_bytes(b"native stock")
@@ -33,6 +47,7 @@ def test_component(component, decision, fail_ping=False):
         state.mkdir(parents=True)
         manifest = state / f"{component}-managed-baseline.json"
         baseline = {manager_key: digest(b"stock A"), native_key: digest(b"native stock")}
+        baseline[str(idle.relative_to(home))] = digest(b"idle A")
         previous = json.dumps(baseline).encode()
         manifest.write_bytes(previous)
         journal = state / "compositor-transaction"
@@ -54,6 +69,9 @@ def test_component(component, decision, fail_ping=False):
             if argv == ["umbriel", "msg", "config-reload"]:
                 actions.append(("reload", qml.read_bytes()))
                 return ""
+            if argv == ["python3", str(idle), "start"]:
+                actions.append(("idle-start", idle.read_bytes()))
+                return ""
             if argv[:2] == ["bash", str(manager)]:
                 actions.append((argv[2], manager.read_bytes()))
                 return ""
@@ -69,8 +87,10 @@ def test_component(component, decision, fail_ping=False):
         def confirm():
             assert journal.is_dir()
             assert manifest.read_bytes() == b"new baseline"
-            assert actions[-3:] == [("reload", b"new bar"), ("restart", b"stock B"),
-                                    ("ping", b"new bar")]
+            expected = [("reload", b"new bar"), ("restart", b"stock B"), ("ping", b"new bar")]
+            if component == "umbriel":
+                expected.append(("idle-start", b"idle B"))
+            assert actions[-len(expected):] == expected
             actions.append(("decision", decision))
             return decision
 
@@ -79,7 +99,8 @@ def test_component(component, decision, fail_ping=False):
                 patch.object(live_preview, "choose_keep", side_effect=confirm):
             try:
                 with ComponentTransaction(home, component, True) as tx:
-                    candidate = LivePreview(home, component, baseline, {manager: b"stock B"})
+                    candidate = LivePreview(home, component, baseline, {manager: b"stock B", idle: b"idle B"})
+                    tx.write(idle, b"idle B", lambda p, b: durable_replace(p, b, 0o644))
                     tx.write(manager, b"stock B", lambda p, b: durable_replace(p, b, 0o755))
                     tx.write(qml, b"new bar", lambda p, b: durable_replace(p, b, 0o644))
                     tx.write(manifest, b"new baseline", lambda p, b: durable_replace(p, b, 0o644))
@@ -99,8 +120,10 @@ def test_component(component, decision, fail_ping=False):
                 assert qml.read_bytes() == b"old bar"
                 assert manager.read_bytes() == b"stock A"
                 assert manifest.read_bytes() == previous
-                assert actions[-3:] == [("reload", b"old bar"), ("restart", b"stock A"),
-                                        ("ping", b"old bar")]
+                expected = [("reload", b"old bar"), ("restart", b"stock A"), ("ping", b"old bar")]
+                if component == "umbriel":
+                    expected.append(("idle-start", b"idle A"))
+                assert actions[-len(expected):] == expected
             assert candidate_pings == 1
             assert sum(action[0] == "decision" for action in actions) == (0 if fail_ping else 1)
         with patch.dict(os.environ, env), patch.object(live_preview, "run") as calls:
