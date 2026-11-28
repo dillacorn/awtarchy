@@ -8,6 +8,42 @@ import sys
 from update_transaction import ComponentTransaction, digest, regular_bytes, trusted_dir
 
 
+LEGACY_SWAY_KEY = ".config/sway/awtarchy-trial/config"
+LEGACY_SWAY_BRIDGE = b"# Awtarchy legacy session compatibility entrypoint. Original retained in backup.\ninclude ../awtarchy/config/config\n"
+
+
+def legacy_sway_preflight(home, baseline):
+    """Verify the legacy entrypoint and prove no newer legacy layout is lost."""
+    legacy = home / LEGACY_SWAY_KEY
+    for directory in (home / ".config", home / ".config/sway", legacy.parent):
+        trusted_dir(directory)
+    body, _ = regular_bytes(legacy)
+    if body is None or (body != LEGACY_SWAY_BRIDGE and
+                        digest(body) != baseline.get(LEGACY_SWAY_KEY)):
+        raise ValueError("Legacy Sway config has unverified edits; preserve and review before live migration")
+    current = home / ".config/sway/awtarchy/config/config"
+    for directory in (current.parent.parent, current.parent):
+        if os.path.lexists(directory):
+            trusted_dir(directory)
+    current_body, _ = regular_bytes(current)
+    if current_body is None:
+        if body == LEGACY_SWAY_BRIDGE:
+            raise ValueError("Legacy Sway forwarding target is missing")
+        # The ordinary transactional sync can stage the old profile first.
+        return body
+    if body == LEGACY_SWAY_BRIDGE:
+        return body
+    if str(current.relative_to(home)) not in baseline:
+        raise ValueError("Legacy Sway destination has no verified managed baseline")
+    old_outputs = legacy.parent / "outputs"
+    old, _ = regular_bytes(old_outputs)
+    new, _ = regular_bytes(current.parent / "outputs")
+    if old != new and (old is None or
+                       digest(old) != baseline.get(str(old_outputs.relative_to(home)))):
+        raise ValueError("Legacy Sway display settings differ; preserve both profiles for review")
+    return body
+
+
 class UserRollback(Exception):
     """The user rejected the live candidate."""
 
@@ -64,8 +100,12 @@ class LivePreview:
                         XDG_CONFIG_HOME=str(self.home / ".config"),
                         AWTARCHY_REPORT_SUPPRESS_QUICKSHELL="1",
                         QT_QPA_PLATFORMTHEME="qt5ct:qt6ct")
-        self.original = self.manager_bytes()
-        if self.original is None or digest(self.original) != baseline.get(self.manager_key):
+        self.original_manager = self.manager
+        if component == "sway" and not os.path.lexists(self.manager):
+            self.original_manager = self.home / ".config/sway/awtarchy-trial/quickshell.sh"
+        self.original = self.manager_bytes(self.original_manager)
+        original_key = str(self.original_manager.relative_to(self.home))
+        if self.original is None or digest(self.original) != baseline.get(original_key):
             raise ValueError("Missing or customized Quickshell manager; live preview refused")
         self.candidate = self.original if desired is None else desired[self.manager]
         self.baseline = baseline
@@ -84,14 +124,16 @@ class LivePreview:
         if component == "umbriel" and (
                 self.native_stock is None or digest(self.native_stock) != baseline.get(self.native_key)):
             raise ValueError("Umbriel native entrypoint is not verified managed stock")
+        self.legacy_original = None
+        self.loaded_sway_config = None
         self.check_session()
 
-    def manager_bytes(self):
-        for parent in (self.home, self.home / ".config",
-                       self.home / ".config" / self.component,
-                       self.manager.parent.parent, self.manager.parent):
-            trusted_dir(parent)
-        return regular_bytes(self.manager)[0]
+    def manager_bytes(self, manager=None):
+        manager = self.manager if manager is None else manager
+        trusted_dir(self.home)
+        for parent in reversed(manager.relative_to(self.home).parents):
+            trusted_dir(self.home / parent)
+        return regular_bytes(manager)[0]
 
     def check_session(self):
         if (os.environ.get("XDG_CURRENT_DESKTOP", "").casefold() != self.component
@@ -102,6 +144,17 @@ class LivePreview:
                 raise ValueError("No active Sway socket")
             version = json.loads(run(["swaymsg", "-r", "-t", "get_version"], env=self.env))
             loaded = version.get("loaded_config_file_name")
+            if self.loaded_sway_config is not None and loaded != self.loaded_sway_config:
+                raise ValueError("Sway session changed during live update")
+            self.loaded_sway_config = loaded
+            if loaded == str(self.home / LEGACY_SWAY_KEY):
+                if self.legacy_original is None:
+                    self.legacy_original = legacy_sway_preflight(self.home, self.baseline)
+                elif regular_bytes(self.home / LEGACY_SWAY_KEY)[0] not in (self.legacy_original, LEGACY_SWAY_BRIDGE):
+                    raise ValueError("Legacy Sway entrypoint changed during live update")
+                return
+            if self.original_manager != self.manager:
+                raise ValueError("Legacy Quickshell manager is not valid for the active Sway profile")
             direct = str(self.home / ".config/sway/awtarchy/config/config")
             if loaded != direct and not (
                     loaded == str(self.native) and self.native_stock is not None
@@ -122,14 +175,15 @@ class LivePreview:
             run(["umbriel", "config", "validate"], env=self.env)
             run(["umbriel", "msg", "config-reload"], env=self.env)
 
-    def manager_action(self, action, expected):
-        if self.manager_bytes() != expected:
+    def manager_action(self, action, expected, manager=None):
+        manager = self.manager if manager is None else manager
+        if self.manager_bytes(manager) != expected:
             raise ValueError("Quickshell manager changed during live preview")
-        run(["bash", str(self.manager), action], env=self.env, timeout=45)
+        run(["bash", str(manager), action], env=self.env, timeout=45)
 
-    def activate(self, expected, expected_idle):
+    def activate(self, expected, expected_idle, manager=None):
         self.reload_config()
-        self.manager_action("restart", expected)
+        self.manager_action("restart", expected, manager)
         if run(["qs", "-c", self.profile, "ipc", "call", "control", "ping"],
                env=self.env).strip() != "ok":
             raise ValueError("Updated Quickshell profile did not acknowledge IPC readiness")
@@ -142,7 +196,7 @@ class LivePreview:
             print("LIVE: Umbriel idle daemon checked and activated.", flush=True)
 
     def restore(self):
-        self.activate(self.original, self.idle_original)
+        self.activate(self.original, self.idle_original, self.original_manager)
 
     def commit(self, transaction):
         commit_started = False

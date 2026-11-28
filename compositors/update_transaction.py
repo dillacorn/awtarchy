@@ -101,6 +101,7 @@ class ComponentTransaction:
                 f".local/bin/{comp}",
                 f".local/state/awtarchy/{comp}-managed-baseline.json",
                 *((".config/sway/config", ".config/sway/workspaces",
+                   ".config/sway/awtarchy-trial/config",
                    ".config/xdg-desktop-portal/sway-portals.conf",
                    ".config/xdg-desktop-portal-wlr/sway",
                    ".local/share/awtarchy/awtarchy-compositor-manager.sh",

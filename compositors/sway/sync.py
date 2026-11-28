@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
 from update_transaction import ComponentTransaction, managed_mode, regular_bytes, sync_dir
-from live_preview import LivePreview, UserRollback, RecoveryRequired, AcceptedUpdateError
+from live_preview import (LivePreview, UserRollback, RecoveryRequired, AcceptedUpdateError,
+                          LEGACY_SWAY_KEY, LEGACY_SWAY_BRIDGE)
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -326,7 +327,10 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set, *, p
     native = home / ".config/sway/config"
     native_managed = (native.is_file() and not native.is_symlink()
                       and expected.get(native) == native.read_bytes())
-    if running_config != target_config and not (running_config == str(native) and native_managed):
+    legacy = home / LEGACY_SWAY_KEY
+    legacy_managed = (running_config == str(legacy) and not legacy.parent.is_symlink()
+                      and regular_bytes(legacy)[0] == LEGACY_SWAY_BRIDGE)
+    if running_config != target_config and not (running_config == str(native) and native_managed) and not legacy_managed:
         print("Active Sway is not the Awtarchy trial; skipping unrelated session reload.")
         return
 
@@ -353,7 +357,7 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set, *, p
         '.config/sway/awtarchy/scripts/idle-action.sh',
         '.config/sway/awtarchy/scripts/swayidle.conf',
     }
-    if changed_keys & idle_keys:
+    if changed_keys & idle_keys or legacy_managed:
         idle = home / '.config/sway/awtarchy/scripts/idle-manager.py'
         if (idle.is_symlink() or not idle.is_file()
                 or expected.get(idle) != idle.read_bytes()):
@@ -936,6 +940,16 @@ def sync_profile(args, home, repo, transaction):
             updated[key] = target
             changed_keys.add(key)
     if args.mode == "apply":
+        if live and live.legacy_original is not None and live.legacy_original != LEGACY_SWAY_BRIDGE:
+            # Sway reload retains its startup path. Keep a permanent backup,
+            # then journal the forwarding include with the rest of the update.
+            legacy = home / LEGACY_SWAY_KEY
+            validate_sway_config(home / config_key, (home / config_key).read_bytes())
+            transaction.write(legacy, LEGACY_SWAY_BRIDGE, atomic_replace,
+                              expected=sha(live.legacy_original), check_expected=True)
+            updated[LEGACY_SWAY_KEY] = sha(LEGACY_SWAY_BRIDGE)
+            changed_keys.add(config_key)
+            print("LIVE: forwarding verified legacy Sway entrypoint to managed profile (original backup)")
         # Persist activation intent in the same transaction as the files and
         # baseline. A failed live reload must not be forgotten on a retry
         # merely because the installed bytes already match the new source.
