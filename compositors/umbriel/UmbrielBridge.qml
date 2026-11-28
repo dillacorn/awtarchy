@@ -32,44 +32,23 @@ Singleton {
         });
     }
 
-    function numericWorkspaces() {
-        // A global number identifies one named workspace across all outputs.
-        // Output-local index is deliberately never used for navigation.
-        return (root.workspaces.values || [])
-            .filter(w => w.named && Number.isInteger(w.id) && w.id >= 1 && w.id <= 10)
-            .sort((a, b) => a.id - b.id);
-    }
-
     function activateWorkspace(selector, output) {
         const key = String(selector || "");
-        const all = numericWorkspaces();
-        let number = null;
+        const monitor = String(output || "");
+        if (!monitor)
+            return false;
+        const helper = root.configHome + "/umbriel/awtarchy/scripts/workspace-nav.py";
         if (key === "e-1" || key === "e+1") {
-            const activeHere = all.findIndex(w => w.active && w.monitor
-                && w.monitor.name === output);
-            const focused = activeHere >= 0 ? activeHere
-                : all.findIndex(w => w.focused);
-            if (focused < 0 || !all.length)
-                return false;
-            const step = key === "e-1" ? -1 : 1;
-            number = all[(focused + step + all.length) % all.length].id;
-        } else {
-            number = Number(key);
-            // Reject an outdated click on a bar from which the named workspace
-            // was already transferred, rather than selecting another display.
-            const target = all.find(w => w.id === number);
-            if (output && (!target || !target.monitor || target.monitor.name !== output))
-                return false;
+            Quickshell.execDetached(["python3", helper,
+                key === "e-1" ? "previous" : "next", monitor]);
+            return true;
         }
-        if (!Number.isInteger(number) || number < 1 || number > 10)
+        // Match the stable selector and output, not an old positional index.
+        const matches = (root.workspaces.values || []).filter(w =>
+            String(w.id) === key && w.monitor && w.monitor.name === monitor);
+        if (matches.length !== 1)
             return false;
-        if (all.filter(w => w.id === number).length !== 1)
-            return false;
-        // --name forces global lookup for digit-only names. Bare "1" means
-        // the local position 1 on Umbriel's pointer-preferred output.
-        Quickshell.execDetached([
-            "umbriel", "msg", "workspace-switch", "--name", String(number)
-        ]);
+        Quickshell.execDetached(["python3", helper, "activate", key, monitor]);
         return true;
     }
 
@@ -109,11 +88,13 @@ Singleton {
         const mappedWindows = [];
 
         for (const entry of state) {
-            const id = Number(entry.id);
+            const id = entry.id;
             const name = String(entry.name || "");
             const output = String(entry.monitor || "");
-            if (!Number.isInteger(id) || id < 1 || id > 10)
-                continue; // __i3_scratch and other special workspaces
+            const local = entry.local === true;
+            if (local ? (typeof id !== "string" || !id.startsWith("local:"))
+                      : (!Number.isInteger(id) || id < 1 || id > 10))
+                continue;
             const clients = (entry.clients || []).map(client => {
                 const title = String(client.title || "");
                 const appId = String(client.app_id || "");
@@ -135,6 +116,8 @@ Singleton {
             mappedWorkspaces.push({
                 id: id,
                 name: name,
+                local: local,
+                label: String(entry.label || name),
                 named: Boolean(entry.named),
                 monitor: { name: output },
                 active: Boolean(entry.active),
@@ -145,21 +128,21 @@ Singleton {
             });
         }
 
-        // Umbriel always has at least one live numbered workspace in this
-        // managed session. Ignore momentary blank/inconsistent IPC snapshots
-        // instead of blanking both bars until the next successful poll.
+        // Ignore momentary empty IPC snapshots instead of blanking both bars.
+        // A local active workspace is as valid as a global numbered workspace.
         if (!mappedWorkspaces.length)
             return;
 
         const wsSignature = JSON.stringify(mappedWorkspaces.map(w =>
-            [w.id, w.monitor.name, w.named, w.active, w.focused, w.urgent,
+            [w.id, w.monitor.name, w.named, w.local, w.label, w.active, w.focused,
+             w.urgent, w.hasFullscreen,
              w.toplevels.values.map(t => [t.title, t.lastIpcObject.class])]));
         if (root.workspaceFingerprint !== wsSignature) {
             root.workspaceFingerprint = wsSignature;
             root.workspaces = { values: mappedWorkspaces };
         }
         const windowSignature = JSON.stringify(mappedWindows.map(t =>
-            [t.title, t.lastIpcObject.class, t.workspace.id, t.activated]));
+            [t.title, t.lastIpcObject.class, t.workspace.id, t.monitor.name, t.activated]));
         if (root.windowFingerprint !== windowSignature) {
             root.windowFingerprint = windowSignature;
             root.toplevels = { values: mappedWindows };
