@@ -90,10 +90,18 @@ with tempfile.TemporaryDirectory(prefix="sway-ui-regression-") as directory:
         rendered = (shell / name).read_text(encoding="utf-8")
         assert rendered == (TRIAL / name).read_text(encoding="utf-8")
         assert "/hypr/" not in rendered and "scxctl-helper" not in rendered
-        assert "Process {" not in rendered and "FileView {" not in rendered
-    assert 'readonly property bool available: false' in (
-        shell / "FloatingWindowsState.qml").read_text()
-    assert "nwg-displays" in (shell / "DisplayScaleSettings.qml").read_text()
+    titlebars = (shell / "TitleBarsCard.qml").read_text()
+    assert "Process {" not in titlebars and "FileView {" not in titlebars
+    floating = (shell / "FloatingWindowsState.qml").read_text()
+    assert '"/sway/awtarchy/scripts/native-settings.py"' in floating
+    assert '["python3", root.helper, "floating", "watch"]' in floating
+    assert "Timer {" not in floating
+    assert "listenerReady" in floating and "requestedEnabled" in floating
+    scale = (shell / "DisplayScaleSettings.qml").read_text()
+    assert '"/sway/awtarchy/scripts/native-settings.py"' in scale
+    assert '"scale", "status", statusMonitor' in scale
+    assert '"scale", "set", writeMonitor' in scale
+    assert "nwg-displays" in scale
     theme = (shell / "Theme.qml").read_text(encoding="utf-8")
     quicksettings = (shell / "QuickSettings.qml").read_text(encoding="utf-8")
     upstream_quicksettings = (

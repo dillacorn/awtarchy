@@ -22,7 +22,8 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Focus on hover | Native Sway policy | Native sloppy focus |
 | Tiled-border drag without modifier | Compositor limitation | Compositor limitation |
 | Hyprland pointer-only mouse submap | Alt drag required | Alt drag required |
-| Global floating-only preference | Not equivalent | User verified working |
+| Global floating-only preference | Persistent Sway-only preference; native new-window IPC listener while Quickshell is active; runtime verify | User verified working |
+| Inline display scale | Native Sway readback and saved per-output scale; runtime verify | Native backend; runtime verify |
 | Quickshell DDC brightness | Adapted | User verified working |
 | Screen-share guard | No verified application capture exclusions | Native `block_capture` application-window guard; protected Awtarchy XDG flyouts use a separate window rule, not layer-shell exclusion; capture pixels require live acceptance |
 | Flyout capture eyes (#383) | Disabled with explicit hover explanation; no verified layer-shell capture exclusion | Functional independent persisted eyes restored on converted XDG flyout windows protected by native `block_capture`; actual screenshot/OBS/portal privacy requires live verification |
