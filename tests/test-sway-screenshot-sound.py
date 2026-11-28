@@ -329,7 +329,8 @@ unlock = lock_root.split("function maybePlayUnlockSound() {", 1)[1].split(
     "function playSessionSound", 1)[0]
 assert "!root.authenticatedUnlock || !root.secureObserved" in unlock
 assert "sessionLock.locked || sessionLock.secure || root.unlockSoundEmitted" in unlock
-assert "lockSoundEmitted" not in unlock
+# Match the actual lock-sound flag, not the substring in unlockSoundEmitted.
+assert "root.lockSoundEmitted" not in unlock
 assert unlock.count('root.playSessionSound("unlock")') == 1
 fade = lock_root.split("id: unlockFadeTimer", 1)[1].split("Timer {", 1)[0]
 assert fade.index("sessionLock.locked = false;") < fade.index("root.maybePlayUnlockSound();")
