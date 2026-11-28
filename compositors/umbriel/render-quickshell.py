@@ -556,7 +556,7 @@ def render(repo: Path, destination: Path):
                             if text.count(old) != 1:
                                 raise ValueError("Umbriel workspace label drift")
                             text = text.replace(old,
-                                "label: modelData.local ? modelData.label : BarState." + label + "(modelData.id)", 1)
+                                'label: modelData.local ? "•" : BarState.' + label + "(modelData.id)", 1)
                         old = 'tooltip: "Workspace " + modelData.name'
                         if text.count(old) != 2:
                             raise ValueError("Umbriel workspace tooltip drift")

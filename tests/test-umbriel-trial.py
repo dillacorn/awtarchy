@@ -886,8 +886,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "UmbrielBridge" in bar
     assert "return workspace.active || workspace.toplevels.values.length > 0;" in bar
     assert "!workspace.local && (workspace.id < 1 || workspace.id > 10)" in bar
-    assert "modelData.local ? modelData.label : BarState.workspaceLabelFor(modelData.id)" in bar
-    assert "modelData.local ? modelData.label : BarState.workspaceVerticalLabelFor(modelData.id)" in bar
+    assert 'modelData.local ? "•" : BarState.workspaceLabelFor(modelData.id)' in bar
+    assert 'modelData.local ? "•" : BarState.workspaceVerticalLabelFor(modelData.id)' in bar
     assert 'tooltip: modelData.local ? "Local workspace "' in bar
     assert bar.count('modelData.active ? Theme.subtleActive : "transparent"') >= 2
     assert "awtarchy-umbriel-submap" in bar
