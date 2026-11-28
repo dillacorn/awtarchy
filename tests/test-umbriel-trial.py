@@ -583,7 +583,7 @@ assert 'python3 "$repo/compositors/umbriel/sync.py" apply' in (
     TRIAL / "manage.sh").read_text()
 assert 'All configs, Awtarchy preferences, and portal packages remain intact.' in (
     TRIAL / "manage.sh").read_text()
-assert '"Update configs (preserve personal customizations)"' in launcher
+assert '"Update configs (choose preserve or clean-slate)"' in launcher
 review = runtime.split('if (( REVIEW_ONLY == 1 )); then', 1)[1].split(
     'log "Review-only mode complete.', 1)[0]
 assert 'compositors/sway/sync.py" review' in review
@@ -596,7 +596,10 @@ assert 'compositors/sway/session-wrapper-update.sh" apply' in accepted
 assert 'compositors/sway/legacy-session-cleanup.sh" apply' in accepted
 assert 'compositors/umbriel/sync.py" apply' in accepted
 assert 'umbriel-trial-baseline.json' in accepted
-# Optional staging follows the primary rollback-capable cleanup and commit.
+# Inactive staging follows primary acceptance; current managed profiles are previewed before acceptance.
+assert runtime.index('preview_active_component_update "$repo_dir"') < runtime.index('if ! confirm_live_update_result; then')
+assert '--live-preview "$mode"' in runtime
+assert 'active_component_preview" != umbriel' in accepted
 assert accepted.index('commit_baseline') < accepted.index('compositors/umbriel/sync.py" apply')
 assert accepted.index('write_version_stamp "$source_label"') < accepted.index(
     'compositors/umbriel/sync.py" apply')
@@ -1010,6 +1013,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         subprocess.run(["bash", "-n", str(sound / "scripts/login-sound.sh")], check=True)
         scheduler = sound / "scripts/scheduler.sh"
         assert scheduler.read_bytes() == (TRIAL.parent / "sway/scheduler.sh").read_bytes()
+        keyboard = sound / "scripts/keyboard-state.py"
+        assert keyboard.read_bytes() == (TRIAL.parent / "sway/keyboard-state.py").read_bytes()
+        keyboard_qml = (home / ".config/quickshell/awtarchy-umbriel/KeyboardLockState.qml").read_text()
+        assert '/umbriel/awtarchy/scripts/keyboard-state.py", "--watch"]' in keyboard_qml
         for script in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
             assert (sound / "scripts" / script).read_bytes() == (
                 ROOT / "config/hypr/scripts" / script).read_bytes()

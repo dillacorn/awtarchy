@@ -18,6 +18,7 @@ import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
 from update_transaction import ComponentTransaction, managed_mode, regular_bytes
+from live_preview import LivePreview, UserRollback, RecoveryRequired, AcceptedUpdateError
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config_merge import merge_config, stock_path, regular as regular_stock
 
@@ -301,7 +302,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
         raise ValueError("Missing or unsafe shared WireGuard helper")
     result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
     # Umbriel-only installation must not depend on Hyprland dotfiles.
-    for name in ("play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
+    for name in ("idle_media_guard.py", "play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
         source = repo / "config/awtarchy/scripts" / name
         if source.is_symlink() or not source.is_file():
             raise ValueError("Missing or unsafe shared hardware helper: " + name)
@@ -312,6 +313,8 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     # Sched-ext uses the same restricted Awtarchy core and authorization
     # across compositors, staged privately rather than calling Hyprland.
     sources[target_scripts / "scheduler.sh"] = repo / "compositors/sway/scheduler.sh"
+    # The rendered shell uses the same unprivileged LED watcher as Sway.
+    sources[target_scripts / "keyboard-state.py"] = repo / "compositors/sway/keyboard-state.py"
     for name in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
         sources[target_scripts / name] = repo / "config/hypr/scripts" / name
     # Carry Sway's tested, isolated login sound without touching installed
@@ -423,7 +426,7 @@ def atomic_write(path: Path, data: bytes, backup: bool):
             os.unlink(staged_name)
 
 
-def reconcile(repo: Path, home: Path, mode: str, *, reset_managed: bool = False):
+def reconcile(repo: Path, home: Path, mode: str, *, reset_managed: bool = False, live_preview=None):
     if mode not in ("preview", "apply"):
         raise ValueError("Invalid Umbriel staging mode")
     if os.geteuid() == 0:
@@ -432,10 +435,10 @@ def reconcile(repo: Path, home: Path, mode: str, *, reset_managed: bool = False)
         raise ValueError("Unsafe home directory")
     safe_directories(home)
     with ComponentTransaction(home, "umbriel", mode == "apply") as transaction:
-        reconcile_profile(repo, home, mode, transaction, reset_managed=reset_managed)
+        reconcile_profile(repo, home, mode, transaction, reset_managed=reset_managed, live_preview=live_preview)
 
 
-def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False):
+def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False, live_preview=None):
     state = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
     previous_state = home / ".local/state/awtarchy/umbriel-trial-baseline.json"
     for candidate in (state, previous_state):
@@ -466,6 +469,7 @@ def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False):
         desired = desired_files(repo, home, Path(temp))
     native = home / ".config/umbriel/config.toml"
     native_source = desired[native]
+    live = LivePreview(home, "umbriel", baseline, desired, live_preview) if live_preview else None
     # Never quietly install a shell that the native session will not load.
     if native.is_symlink() or (native.is_file()
             and native.read_bytes() != native_source
@@ -743,9 +747,17 @@ def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False):
                      indent=2, sort_keys=True) + "\n").encode(), atomic_write, bool(state.exists()),
                      expected=digest(baseline_bytes) if baseline_bytes is not None else None,
                      check_expected=True)
-        transaction.commit()
-        snapshot_menu_stock(home, "umbriel", updated)
-        atomic_write(status, b"merged\n" if merged_main != stock else b"current\n", False)
+        if live:
+            live.commit(transaction)
+        else:
+            transaction.commit()
+        try:
+            snapshot_menu_stock(home, "umbriel", updated)
+            atomic_write(status, b"merged\n" if merged_main != stock else b"current\n", False)
+        except (OSError, ValueError) as error:
+            if live:
+                raise AcceptedUpdateError(str(error)) from error
+            raise
     print("Umbriel files: new=%s updated=%s preserved=%s"
           % (new_files, changes, preserved))
     print("Other compositor configurations and installed packages are untouched.")
@@ -757,10 +769,22 @@ if __name__ == "__main__":
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--reset-managed", action="store_true",
                         help="Explicitly restore the private managed profile to stock defaults")
+    parser.add_argument("--live-preview", choices=("confirm", "accept"))
     args = parser.parse_args()
+    if args.live_preview and args.mode != "apply":
+        parser.error("Live preview requires apply")
     try:
         reconcile(args.repo.resolve(), Path.home().resolve(), args.mode,
-                  reset_managed=args.reset_managed)
+                  reset_managed=args.reset_managed, live_preview=args.live_preview)
+    except UserRollback as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(20)
+    except RecoveryRequired as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(23)
+    except AcceptedUpdateError as error:
+        print("Accepted desktop; further review required: " + str(error), file=sys.stderr)
+        sys.exit(22)
     except (ValueError, OSError, UnicodeError, json.JSONDecodeError,
             subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         print("Umbriel staging: " + str(error), file=sys.stderr)

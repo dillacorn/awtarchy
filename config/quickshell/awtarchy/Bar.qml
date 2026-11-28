@@ -890,7 +890,7 @@ PanelWindow {
 
             BarControl {
                 visible: KeyboardLockState.capsLockOn
-                label: "⇪"
+                label: "󰌎"
                 foreground: Theme.foreground
                 tooltip: "Caps Lock enabled"
             }
@@ -1153,7 +1153,7 @@ PanelWindow {
             BarControl {
                 visible: KeyboardLockState.capsLockOn
                 vertical: true; fixedWidth: bar.barSize
-                label: "⇪"
+                label: "󰌎"
                 foreground: Theme.foreground
                 tooltip: "Caps Lock enabled"
             }

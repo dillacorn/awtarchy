@@ -52,7 +52,7 @@ python3 "$src/render-manager.py" --source "$repo/config/hypr/scripts/quickshell.
 bash -n "$temp/quickshell.sh" || { fail 'Rendered manager syntax invalid'; exit 1; }
 # Validate the source config with the source-tree relative include first.
 sway -C -c "$src/config" || { fail 'Sway configuration rejected; nothing changed'; exit 1; }
-sources=(config awtwall.sh session.sh ipc.sh launcher.sh power.sh clipboard.sh notifications.sh quick-settings.sh application-state.sh cursor-theme.sh cursor-theme.py cursor_common.py default-apps.sh mode-state.sh mode-help.sh mode-control.sh portal-chooser.py idle-manager.py idle-action.sh swayidle.conf lock.sh lock-manager.sh lock-capture.sh sensitive-capture.sh runtime-rules.sh position.sh capture.sh keyboard-state.py mime-parity.py login-sound.sh scheduler.sh quicksettings.sh quicksettings.py monitor-info.py workspace-state.py theme-apply.sh theme-colors.sh toggle-utility.py diagnose.sh ddc.sh sway-portals.conf focus-cycle.py screencast-chooser.conf outputs)
+sources=(config awtwall.sh session.sh ipc.sh launcher.sh power.sh clipboard.sh notifications.sh quick-settings.sh application-state.sh cursor-theme.sh cursor-theme.py cursor_common.py default-apps.sh mode-state.sh mode-help.sh mode-control.sh portal-chooser.py idle-manager.py idle-action.sh swayidle.conf lock.sh lock-manager.sh lock-capture.sh sensitive-capture.sh runtime-rules.sh position.sh capture.sh keyboard-state.py mime-parity.py login-sound.sh scheduler.sh quicksettings.sh quicksettings.py native-settings.py monitor-info.py workspace-state.py theme-apply.sh theme-colors.sh toggle-utility.py diagnose.sh ddc.sh sway-portals.conf focus-cycle.py screencast-chooser.conf outputs)
 targets=()
 for name in "${sources[@]}"; do
     source_file="$src/$name"
@@ -108,7 +108,7 @@ shared_wireguard_source="$repo/config/awtarchy/scripts/quickshell_wireguard.sh"
 shared_wireguard_target="$config/awtarchy/scripts/quickshell_wireguard.sh"
 # Hardware telemetry and the Foot terminal wrapper are compositor-neutral.
 # Sway-only installs must provide both without requiring Hyprland dotfiles.
-for helper in default_terminal.sh play_pause.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+for helper in default_terminal.sh idle_media_guard.py play_pause.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
     src="$repo/config/awtarchy/scripts/$helper"
     dest="$config/awtarchy/scripts/$helper"
     [[ -f "$src" && ! -L "$src" ]] || { fail "Missing safe shared helper: $helper"; exit 1; }
@@ -242,7 +242,7 @@ done
     install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"
 [[ -e "$shared_wireguard_target" ]] ||
     install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"
-for helper in default_terminal.sh play_pause.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+for helper in default_terminal.sh idle_media_guard.py play_pause.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
     src="$repo/config/awtarchy/scripts/$helper"
     dest="$config/awtarchy/scripts/$helper"
     [[ -e "$dest" ]] || install -m 0755 -- "$src" "$dest"

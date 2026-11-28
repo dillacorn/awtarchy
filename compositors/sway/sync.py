@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
 from update_transaction import ComponentTransaction, managed_mode, regular_bytes, sync_dir
+from live_preview import (LivePreview, UserRollback, RecoveryRequired, AcceptedUpdateError,
+                          LEGACY_SWAY_KEY, LEGACY_SWAY_BRIDGE)
 
 # The broken 2026-11-13 trial updater forced manual staging of this exact
 # initial component. Recognize only those original bytes when upgrading a
@@ -139,7 +141,7 @@ def expected_files(repo, home, temporary):
         raise ValueError("Missing or unsafe shared WireGuard helper")
     result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
     # Quickshell telemetry uses shared paths, never a foreign compositor's dots.
-    for name in ("play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
+    for name in ("idle_media_guard.py", "play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
         source = repo / "config/awtarchy/scripts" / name
         if source.is_symlink() or not source.is_file():
             raise ValueError("Missing or unsafe shared hardware helper: " + name)
@@ -296,7 +298,7 @@ def refresh_sway_portal_if_safe():
     print("LIVE: Sway screen-sharing portal refreshed for the Quickshell picker.")
 
 
-def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
+def activate_in_running_sway(home: Path, expected: dict, changed_keys: set, *, previewed=False):
     """Activate managed updates without interrupting the compositor session.
 
     Never send reload to a different Sway instance or restart a modified
@@ -322,12 +324,18 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
     except (ValueError, KeyError, TypeError):
         raise ValueError("Files updated; Sway did not report its loaded config")
     target_config = str(home / ".config/sway/awtarchy/config/config")
-    if running_config != target_config:
+    native = home / ".config/sway/config"
+    native_managed = (native.is_file() and not native.is_symlink()
+                      and expected.get(native) == native.read_bytes())
+    legacy = home / LEGACY_SWAY_KEY
+    legacy_managed = (running_config == str(legacy) and not legacy.parent.is_symlink()
+                      and regular_bytes(legacy)[0] == LEGACY_SWAY_BRIDGE)
+    if running_config != target_config and not (running_config == str(native) and native_managed) and not legacy_managed:
         print("Active Sway is not the Awtarchy trial; skipping unrelated session reload.")
         return
 
     config_key = ".config/sway/awtarchy/config/config"
-    if config_key in changed_keys:
+    if config_key in changed_keys and not previewed:
         reply = subprocess.run(
             ["swaymsg", "-r", "-t", "command", "reload"],
             capture_output=True, text=True, timeout=15)
@@ -349,7 +357,7 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
         '.config/sway/awtarchy/scripts/idle-action.sh',
         '.config/sway/awtarchy/scripts/swayidle.conf',
     }
-    if changed_keys & idle_keys:
+    if changed_keys & idle_keys or legacy_managed:
         idle = home / '.config/sway/awtarchy/scripts/idle-manager.py'
         if (idle.is_symlink() or not idle.is_file()
                 or expected.get(idle) != idle.read_bytes()):
@@ -392,7 +400,7 @@ def activate_in_running_sway(home: Path, expected: dict, changed_keys: set):
         or key == ".config/sway/awtarchy/scripts/quickshell.sh"
         for key in changed_keys
     )
-    if not needs_shell_restart:
+    if not needs_shell_restart or previewed:
         return
     manager = home / ".config/sway/awtarchy/scripts/quickshell.sh"
     if (manager.is_symlink() or not manager.is_file()
@@ -515,7 +523,10 @@ def main():
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--reset-managed", action="store_true",
                         help="Explicitly restore the private managed profile to stock defaults")
+    parser.add_argument("--live-preview", choices=("confirm", "accept"))
     args = parser.parse_args()
+    if args.live_preview and args.mode != "apply":
+        parser.error("Live preview requires apply")
     if args.reset_managed and args.mode == "record":
         parser.error("Managed reset requires review or apply")
     if os.geteuid() == 0:
@@ -565,7 +576,8 @@ def sync_profile(args, home, repo, transaction):
                 baseline.pop(key, None)
                 print("PRESERVE: custom Sway display/workspace file not added to stock baseline: " + key)
             elif key in (".config/awtarchy/scripts/default_applications.py",
-                         ".config/awtarchy/scripts/play_pause.sh") and actual.get(key) != sha(body):
+                         ".config/awtarchy/scripts/play_pause.sh",
+                         ".config/awtarchy/scripts/idle_media_guard.py") and actual.get(key) != sha(body):
                 baseline.pop(key, None)
                 print("PRESERVE: customized shared helper: " + key)
             elif key == ".config/sway/config" and actual.get(key) != sha(body):
@@ -595,6 +607,8 @@ def sync_profile(args, home, repo, transaction):
     original = json.loads(manifest_bytes)
     if not isinstance(original, dict):
         raise ValueError("Invalid Sway baseline")
+    live_mode = getattr(args, "live_preview", None)
+    live = LivePreview(home, "sway", original, desired, live_mode) if live_mode else None
     activation_marker = state / "sway-activation-pending.json"
     activation_bytes, _ = regular_bytes(activation_marker)
     pending_keys = set()
@@ -729,6 +743,11 @@ def sync_profile(args, home, repo, transaction):
                 continue
             if legacy is not None:
                 old_path, old_bytes, migration, managed = legacy
+                if key == config_key and managed:
+                    # The unchanged historical config contributes only its
+                    # imported monitor block; stage current managed rules.
+                    migration = prepare_config_update(migration, body)
+                    validate_sway_config(path, migration)
                 counts["update"] += 1
                 print(("MIGRATE: " if args.mode == "apply" else "WOULD MIGRATE: ")
                       + key + (" (verified stock)" if managed
@@ -766,6 +785,7 @@ def sync_profile(args, home, repo, transaction):
                 ".config/awtarchy/scripts/awtwall.sh",
                 ".config/awtarchy/scripts/cpu_temp.sh",
                 ".config/awtarchy/scripts/play_pause.sh",
+                ".config/awtarchy/scripts/idle_media_guard.py",
                 ".config/awtarchy/scripts/system_temperatures.sh",
                 ".config/awtarchy/scripts/memory_topology.sh",
                 ".config/awtarchy/scripts/quickshell_battery_care.sh",
@@ -847,6 +867,7 @@ def sync_profile(args, home, repo, transaction):
                            ".config/awtarchy/scripts/awtwall.sh",
                            ".config/awtarchy/scripts/cpu_temp.sh",
                            ".config/awtarchy/scripts/play_pause.sh",
+                           ".config/awtarchy/scripts/idle_media_guard.py",
                            ".config/awtarchy/scripts/system_temperatures.sh",
                            ".config/awtarchy/scripts/memory_topology.sh",
                            ".config/awtarchy/scripts/quickshell_battery_care.sh",
@@ -924,6 +945,16 @@ def sync_profile(args, home, repo, transaction):
             updated[key] = target
             changed_keys.add(key)
     if args.mode == "apply":
+        if live and live.legacy_original is not None and live.legacy_original != LEGACY_SWAY_BRIDGE:
+            # Sway reload retains its startup path. Keep a permanent backup,
+            # then journal the forwarding include with the rest of the update.
+            legacy = home / LEGACY_SWAY_KEY
+            validate_sway_config(home / config_key, (home / config_key).read_bytes())
+            transaction.write(legacy, LEGACY_SWAY_BRIDGE, atomic_replace,
+                              expected=sha(live.legacy_original), check_expected=True)
+            updated[LEGACY_SWAY_KEY] = sha(LEGACY_SWAY_BRIDGE)
+            changed_keys.add(config_key)
+            print("LIVE: forwarding verified legacy Sway entrypoint to managed profile (original backup)")
         # Persist activation intent in the same transaction as the files and
         # baseline. A failed live reload must not be forgotten on a retry
         # merely because the installed bytes already match the new source.
@@ -936,26 +967,51 @@ def sync_profile(args, home, repo, transaction):
                               check_expected=True)
         transaction.write(manifest, json.dumps(updated, indent=2, sort_keys=True).encode() + b"\n",
                           atomic_replace, expected=sha(manifest_bytes), check_expected=True)
-        transaction.commit()
-        snapshot_menu_stock(home, "sway", updated)
+        if live:
+            live.commit(transaction)
+        else:
+            transaction.commit()
+        try:
+            snapshot_menu_stock(home, "sway", updated)
+        except (OSError, ValueError) as error:
+            if live:
+                raise AcceptedUpdateError(str(error)) from error
+            raise
     print("Summary: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     if reset_managed:
         print("Private managed defaults selected; separate personal state retained.")
     else:
         print("Personal config and user-modified files were never overwritten.")
     if args.mode == "apply":
-        activate_in_running_sway(home, desired, changed_keys)
-        if activation_body is not None:
-            if regular_bytes(activation_marker)[0] != activation_body:
-                raise ValueError("Sway activation state changed during activation; review required")
-            activation_marker.unlink()
-            sync_dir(state)
+        try:
+            if live:
+                activate_in_running_sway(home, desired, changed_keys, previewed=True)
+            else:
+                activate_in_running_sway(home, desired, changed_keys)
+            if activation_body is not None:
+                if regular_bytes(activation_marker)[0] != activation_body:
+                    raise ValueError("Sway activation state changed during activation; review required")
+                activation_marker.unlink()
+                sync_dir(state)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if live:
+                raise AcceptedUpdateError(str(error)) from error
+            raise
         # Portal refresh is handled by activate_in_running_sway, only when
         # the backend has no xdpw PipeWire stream; never require a logout.
 
 if __name__ == "__main__":
     try:
         main()
+    except UserRollback as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(20)
+    except RecoveryRequired as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(23)
+    except AcceptedUpdateError as error:
+        print("Accepted desktop; further review required: " + str(error), file=sys.stderr)
+        sys.exit(22)
     except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired, KeyError, json.JSONDecodeError) as exc:
         print("Sway sync: " + str(exc), file=sys.stderr)
         sys.exit(1)

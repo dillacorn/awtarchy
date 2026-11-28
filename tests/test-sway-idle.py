@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
     lock = home / "lock.sh"
     inhibitor = home / "inhibitor.sh"
     obs = home / "obs.sh"
+    media_guard = home / "media_guard.py"
+    media_guard.write_text("import sys\nsys.exit(1)\n")
     sway = home / "swaymsg"
     systemctl = home / "systemctl"
     lock.write_text('#!/usr/bin/env bash\n'
@@ -60,6 +62,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
                AWTARCHY_SWAY_LOCK_SCRIPT=str(lock),
                AWTARCHY_SWAY_INHIBITOR_SCRIPT=str(inhibitor),
                AWTARCHY_SWAY_OBS_SCRIPT=str(obs),
+               AWTARCHY_SWAY_MEDIA_GUARD=str(media_guard),
                AWTARCHY_SWAY_SWAYMSG=str(sway),
                AWTARCHY_SWAY_SYSTEMCTL=str(systemctl),
                AWTARCHY_TEST_EVENTS=str(output), AWTARCHY_TEST_LOCK_FAIL="0",
@@ -102,7 +105,9 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
     spec.loader.exec_module(module)
     trial = home / "config/sway/awtarchy/scripts"
     trial.mkdir(parents=True)
-    (trial / "config").write_text("Sway trial\n")
+    direct = trial.parent / "config/config"
+    direct.parent.mkdir()
+    direct.write_text("Sway trial\n")
     (trial / "swayidle.conf").write_text(config)
     runtime = home / "runtime"
     runtime.mkdir(mode=0o700)
@@ -114,7 +119,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
          patch.object(module.subprocess, "run",
                       return_value=SimpleNamespace(returncode=0,
                           stdout=json.dumps({"loaded_config_file_name":
-                                             str(trial / "config")}))), \
+                                             str(direct)}))), \
          patch.object(module.shutil, "which", return_value="/usr/bin/swayidle"), \
          patch.object(module, "start_marker", return_value=("S", "123")), \
          patch.object(module, "verified",
@@ -135,6 +140,18 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
             assert module.main("start") == 0
             assert spawn.call_count == 2
             assert stop.call_count == 1
+        native = trial.parent.parent / "config"
+        native.write_text("# Stock entrypoint\ninclude awtarchy/config/config\n")
+        with patch.object(module.subprocess, "run", return_value=SimpleNamespace(
+                returncode=0, stdout=json.dumps({"loaded_config_file_name": str(native)}))):
+            module.session_identity()
+            native.write_text("include personal-config\n")
+            try:
+                module.session_identity()
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Foreign native Sway config accepted")
         with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Hyprland"}):
             try:
                 module.session_identity()

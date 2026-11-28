@@ -22,7 +22,8 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Focus on hover | Native Sway policy | Native sloppy focus |
 | Tiled-border drag without modifier | Compositor limitation | Compositor limitation |
 | Hyprland pointer-only mouse submap | Alt drag required | Alt drag required |
-| Global floating-only preference | Not equivalent | User verified working |
+| Global floating-only preference | Persistent Sway-only preference; native new-window IPC listener while Quickshell is active; runtime verify | User verified working |
+| Inline display scale | Native Sway readback and saved per-output scale; runtime verify | Native backend; runtime verify |
 | Quickshell DDC brightness | Adapted | User verified working |
 | Screen-share guard | No verified application capture exclusions | Native `block_capture` application-window guard; protected Awtarchy XDG flyouts use a separate window rule, not layer-shell exclusion; capture pixels require live acceptance |
 | Flyout capture eyes (#383) | Disabled with explicit hover explanation; no verified layer-shell capture exclusion | Functional independent persisted eyes restored on converted XDG flyout windows protected by native `block_capture`; actual screenshot/OBS/portal privacy requires live verification |
@@ -99,7 +100,7 @@ display state takes priority. These source checks do not prove live behavior.
 | Media keys | Shared Spotify / YouTube Music / other play-pause priority; native window PID adapter and metadata fallback | Same shared priority and native PID adapter; next/previous remain native playerctl |
 | Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
 | Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |
-| Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams inhibitors; native Firefox Wayland idle-inhibit env (runtime verify) | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind guards; native Firefox Wayland idle-inhibit env (GPU runtime verify) |
+| Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams and explicit mapped game/visible playing video guards; native Firefox Wayland idle-inhibit env, deferred suspend retry and input-only four-hour display guard (runtime verify) | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind and explicit mapped game/visible playing video guards; native Firefox Wayland idle-inhibit env, deferred suspend retry and input-only four-hour display guard (GPU runtime verify) |
 | Initial lock password-feedback display | Focused output captured from Sway IPC before WlSessionLock; mask-only feedback routed to that display, safe fallback; runtime verify | Focused output captured from Umbriel IPC before WlSessionLock; mask-only feedback routed to that display, safe fallback; runtime verify |
 
 Retired Fuzzel is deliberately excluded from the Sway/Umbriel installer

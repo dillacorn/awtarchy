@@ -330,7 +330,14 @@ could leave a previously deferred lock untriggered until user activity.
 For Umbriel, declare the variable in native `compositors/umbriel/config.toml`
 `[environment]` as well as importing it through the session helper so direct
 Umbriel `spawn` launchers inherit it. Sway sets it in the Ly/TTY wrapper
-before starting its compositor. Hyprland's existing media guard is separate.
+before starting its compositor. Hyprland's existing media guard is separate. Sway and Umbriel also use the shared
+`idle_media_guard.py` selective timeout guard for windowed/Xwayland games,
+visible playing browser/video windows, and audio-only exclusions. Preserve
+native inhibitor handling. The generated optional shells recheck only a
+swayidle-deferred suspend while the compositor's native idle monitor remains
+idle, and use an input-only four-hour display safeguard. Do not claim
+identical native inhibitor attribution or physical timer behavior without
+runtime evidence; older protocols cannot deliver input-only notifications.
 
 Keep native IPC/session adapters in their compositor directories. Do not
 silently overwrite customized shared helpers or create another Quickshell
@@ -830,6 +837,10 @@ If the exact GitHub release must be edited but the connected GitHub tool does no
 - If a direct authenticated Release update action is available in the current tool surface, prefer it over the temporary bridge.
 
 Release/update behavior may include post-release runtime changes from `main`; inspect current implementation and release state rather than assuming the tag contains every updater fix.
+
+## Live update acceptance
+
+For an active managed Sway or Umbriel session, the component journal must remain recoverable through native config reload, exact Quickshell profile restart, IPC readiness and the keep/rollback decision. The primary update must not finalize before this decision. Keep inactive component updates separate after acceptance; never claim an inactive session was tested live. Preserve custom manager files, reject foreign sessions, and report incomplete recovery rather than claiming rollback. Noninteractive or explicit yes updates must not prompt. This is managed-file rollback, not a package or arbitrary application-state rollback.
 
 ## Validation strategy
 

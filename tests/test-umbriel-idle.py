@@ -46,6 +46,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
         path = mock / name
         path.write_text(content)
         path.chmod(0o755)
+    media_guard = mock / "media_guard.py"
+    media_guard.write_text("import sys\nsys.exit(1)\n")
     env = dict(os.environ)
     env.update(
         HOME=str(home), PATH=str(mock) + os.pathsep + env.get("PATH", ""),
@@ -55,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
         AWTARCHY_UMBRIEL_LOCK_SCRIPT=str(mock / "lock.sh"),
         AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT=str(mock / "inhibitor.sh"),
         AWTARCHY_UMBRIEL_OBS_SCRIPT=str(mock / "obs.sh"),
+        AWTARCHY_UMBRIEL_MEDIA_GUARD=str(media_guard),
         AWTARCHY_UMBRIEL_BIN=str(mock / "umbriel"),
         AWTARCHY_UMBRIEL_SYSTEMCTL=str(mock / "systemctl")
     )

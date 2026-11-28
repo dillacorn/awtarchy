@@ -72,6 +72,7 @@ jobs:
           python3 tests/test-umbriel-launcher-activation.py
           python3 tests/test-umbriel-power-menu.py
           python3 tests/test-umbriel-idle.py
+          python3 tests/test-idle-media-parity.py
           python3 tests/test-shared-obs-idle.py
           python3 tests/test-umbriel-resize.py
           python3 tests/test-umbriel-tty.py

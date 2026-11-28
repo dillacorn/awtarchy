@@ -291,6 +291,95 @@ def render(source: Path, destination: Path, trial: Path):
                     text = text.replace("//@ pragma ShellId awtarchy", "//@ pragma ShellId awtarchy-sway")
                     text = text.replace("awtarchy-quickshell", "awtarchy-sway-quickshell")
                     # IPC only in the private Sway shell; Hyprland stays untouched.
+                    idle_policy = """    // Native swayidle remains the normal timeout and pre-sleep owner. This
+    // scope only rechecks an explicitly deferred suspend, and observes the
+    // four-hour input-only display safeguard (ext-idle-notify v2).
+    Scope {
+        id: optionalIdlePolicy
+        readonly property string script: root.configHome + "/sway/awtarchy/scripts/idle-action.sh"
+        property bool deferredSuspend: false
+        property bool safetyPoweredOff: false
+
+        function cancelDeferred() {
+            deferredSuspend = false;
+        }
+
+        IdleMonitor {
+            id: nativeSuspendIdle
+            timeout: 540
+            respectInhibitors: true
+            onIsIdleChanged: if (!isIdle) optionalIdlePolicy.cancelDeferred()
+        }
+
+        Timer {
+            interval: 60000
+            repeat: true
+            running: optionalIdlePolicy.deferredSuspend && nativeSuspendIdle.isIdle
+            onTriggered: if (!retrySuspend.running) retrySuspend.running = true
+        }
+
+        Process {
+            id: retrySuspend
+            command: ["bash", optionalIdlePolicy.script, "retry-suspend"]
+            onExited: (exitCode, exitStatus) => {
+                if (exitCode !== 75)
+                    optionalIdlePolicy.cancelDeferred();
+            }
+        }
+
+        IdleMonitor {
+            id: inputSafetyIdle
+            timeout: 14400
+            respectInhibitors: false
+            onIsIdleChanged: {
+                if (isIdle) {
+                    if (!safetyAction.running) safetyAction.running = true;
+                } else if (optionalIdlePolicy.safetyPoweredOff) {
+                    optionalIdlePolicy.safetyPoweredOff = false;
+                    if (!wakeDisplays.running) wakeDisplays.running = true;
+                }
+            }
+        }
+
+        Process {
+            id: safetyAction
+            command: ["bash", optionalIdlePolicy.script, "protected-safety"]
+            onExited: (exitCode, exitStatus) => {
+                if (exitCode !== 0) return;
+                if (inputSafetyIdle.isIdle)
+                    optionalIdlePolicy.safetyPoweredOff = true;
+                else if (!wakeDisplays.running)
+                    wakeDisplays.running = true;
+            }
+        }
+
+        Process {
+            id: wakeDisplays
+            command: ["bash", optionalIdlePolicy.script, "dpms-on"]
+        }
+
+        IpcHandler {
+            target: "idlepolicy"
+            function deferSuspend(): bool {
+                optionalIdlePolicy.deferredSuspend = true;
+                return true;
+            }
+            function cancelSuspend(): bool {
+                optionalIdlePolicy.cancelDeferred();
+                return true;
+            }
+            function canRetry(): bool {
+                return optionalIdlePolicy.deferredSuspend && nativeSuspendIdle.isIdle;
+            }
+            function safetyIdle(): bool { return inputSafetyIdle.isIdle; }
+        }
+    }
+
+"""
+                    marker = "ShellRoot {\n    id: root\n"
+                    if text.count(marker) != 1:
+                        raise ValueError("Unexpected idle policy shell root")
+                    text = text.replace(marker, marker + "\n" + idle_policy, 1)
                     if not text.endswith("\n}\n"):
                         raise ValueError("Unexpected Sway shell root ending")
                     text = text[:-2] + ("\\n"
@@ -539,9 +628,47 @@ def render(source: Path, destination: Path, trial: Path):
                         '            Keys.onEscapePressed: root.close()\n'
                         '            color: Theme.popupBackground\n', 1)
                 if path.name == "KeyboardLockState.qml":
-                    text = text.replace(
-                        '["hyprctl", "devices", "-j"]',
-                        '["python3", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/sway/awtarchy/scripts/keyboard-state.py"]')
+                    # Umbriel inherits this adapter and rewrites only its private
+                    # script path. The stock Hyprland singleton stays unchanged.
+                    text = """pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+    id: root
+    property bool capsLockOn: false
+    property bool watchEnabled: true
+
+    // One persistent, unprivileged LED watcher per shell, not per bar.
+    // No key interception, compositor IPC, or per-sample subprocesses.
+    Process {
+        id: keyboardWatcher
+        running: root.watchEnabled
+        command: ["python3", (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/sway/awtarchy/scripts/keyboard-state.py", "--watch"]
+        stdout: SplitParser {
+            onRead: line => {
+                const state = line.trim();
+                if (state === "1" || state === "0")
+                    root.capsLockOn = state === "1";
+            }
+        }
+        onExited: {
+            root.capsLockOn = false;
+            root.watchEnabled = false;
+            retry.restart();
+        }
+    }
+
+    Timer {
+        id: retry
+        interval: 2000
+        repeat: false
+        onTriggered: root.watchEnabled = true
+    }
+}
+"""
                 if path.name == "NumlockSessionTweak.qml":
                     # Sway does not have a verified equivalent to Hyprland's
                     # numlock_by_default mutation. Do not run synthetic commands

@@ -257,7 +257,6 @@ env "${common_env[@]}" \
     --conflict-policy keep-local
 assert_arg_sequence "$runtime_log" \
   update-reset-backup \
-  --mode preserve \
   --testing-branch "$BRANCH" \
   --testing-commit "$ANCESTOR_COMMIT" \
   --conflict-policy keep-local
