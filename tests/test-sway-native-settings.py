@@ -175,6 +175,17 @@ with tempfile.TemporaryDirectory(prefix="sway-native-settings-") as tmp:
         for body in (b'output DP-1 {\n', b'include /tmp/custom\n',
                      b'output DP-1 scale 1 \\\n', b'output DP-1 {\n output DP-2 {\n}\n}\n'):
             rejects(lambda: native.scale_candidate(body, "DP-1", 1.25))
+        legacy = config / "sway/awtarchy-trial/config"
+        legacy.parent.mkdir()
+        legacy.write_bytes(b"# Awtarchy legacy session compatibility entrypoint. Original retained in backup.\ninclude ../awtarchy/config/config\n")
+        def legacy_ipc(kind, *args):
+            if kind == "get_version":
+                return {"loaded_config_file_name": str(legacy)}
+            return ipc(kind, *args)
+        with patch.object(native, "ipc", side_effect=legacy_ipc):
+            assert native.profile_files() == (main_before, workspace_before, None)
+            legacy.write_bytes(b"include personal.conf\n")
+            rejects(native.profile_files)
         before_wrapper = wrapper.read_bytes()
         wrapper.write_bytes(before_wrapper + b"\ninclude personal.conf\n")
         rejects(lambda: native.set_scale("DP-1", "2"))

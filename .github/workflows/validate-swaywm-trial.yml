@@ -142,6 +142,9 @@ jobs:
           cp compositors/sway/outputs "$XDG_RUNTIME_DIR/sway/awtarchy/config/outputs"
           : >"$XDG_RUNTIME_DIR/sway/workspaces"
           "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/config"
+          mkdir -p "$XDG_RUNTIME_DIR/sway/awtarchy-trial"
+          printf '%s\n' '# Awtarchy legacy session compatibility entrypoint. Original retained in backup.' 'include ../awtarchy/config/config' >"$XDG_RUNTIME_DIR/sway/awtarchy-trial/config"
+          "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/awtarchy-trial/config"
           # Validate the precise two-monitor profile with the real compositor.
           python - "$XDG_RUNTIME_DIR/sway-monitors.config" <<'PY'
           import importlib.util

@@ -27,7 +27,7 @@ with patch("builtins.open", side_effect=KeyboardInterrupt):
     assert live_preview.choose_keep() is False
 
 
-def test_component(component, decision, fail_ping=False):
+def test_component(component, decision, fail_ping=False, legacy_session=False):
     with tempfile.TemporaryDirectory(prefix="live-preview-") as tmp:
         home = Path(tmp)
         manager_key = f".config/{component}/awtarchy/scripts/quickshell.sh"
@@ -48,6 +48,27 @@ def test_component(component, decision, fail_ping=False):
         manifest = state / f"{component}-managed-baseline.json"
         baseline = {manager_key: digest(b"stock A"), native_key: digest(b"native stock")}
         baseline[str(idle.relative_to(home))] = digest(b"idle A")
+        loaded = native
+        legacy = home / live_preview.LEGACY_SWAY_KEY
+        if legacy_session:
+            assert component == "sway"
+            legacy.parent.mkdir()
+            legacy.write_bytes(b"original legacy")
+            current = home / ".config/sway/awtarchy/config/config"
+            current.parent.mkdir()
+            current.write_bytes(b"current managed")
+            baseline[live_preview.LEGACY_SWAY_KEY] = digest(legacy.read_bytes())
+            baseline[str(current.relative_to(home))] = digest(current.read_bytes())
+            loaded = legacy
+            (legacy.parent / "outputs").write_bytes(b"personal layout")
+            (current.parent / "outputs").write_bytes(b"different layout")
+            try:
+                live_preview.legacy_sway_preflight(home, baseline)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Divergent legacy display state accepted")
+            (current.parent / "outputs").write_bytes(b"personal layout")
         previous = json.dumps(baseline).encode()
         manifest.write_bytes(previous)
         journal = state / "compositor-transaction"
@@ -58,7 +79,7 @@ def test_component(component, decision, fail_ping=False):
             nonlocal candidate_pings
             assert kwargs["env"]["QUICKSHELL_CONFIG_NAME"] == f"awtarchy-{component}"
             if argv == ["swaymsg", "-r", "-t", "get_version"]:
-                return json.dumps({"loaded_config_file_name": str(native)})
+                return json.dumps({"loaded_config_file_name": str(loaded)})
             if argv == ["swaymsg", "-r", "-t", "command", "reload"]:
                 actions.append(("reload", qml.read_bytes()))
                 return '[{"success":true}]'
@@ -86,6 +107,8 @@ def test_component(component, decision, fail_ping=False):
 
         def confirm():
             assert journal.is_dir()
+            if legacy_session:
+                assert legacy.read_bytes() == live_preview.LEGACY_SWAY_BRIDGE
             assert manifest.read_bytes() == b"new baseline"
             expected = [("reload", b"new bar"), ("restart", b"stock B"), ("ping", b"new bar")]
             if component == "umbriel":
@@ -104,6 +127,12 @@ def test_component(component, decision, fail_ping=False):
                     tx.write(manager, b"stock B", lambda p, b: durable_replace(p, b, 0o755))
                     tx.write(qml, b"new bar", lambda p, b: durable_replace(p, b, 0o644))
                     tx.write(manifest, b"new baseline", lambda p, b: durable_replace(p, b, 0o644))
+                    if legacy_session:
+                        assert candidate.legacy_original == b"original legacy"
+                        tx.write(legacy, live_preview.LEGACY_SWAY_BRIDGE,
+                                 lambda p, b: durable_replace(p, b, 0o644),
+                                 expected=baseline[live_preview.LEGACY_SWAY_KEY],
+                                 check_expected=True)
                     candidate.commit(tx)
             except UserRollback:
                 assert not decision and not fail_ping
@@ -124,6 +153,10 @@ def test_component(component, decision, fail_ping=False):
                 if component == "umbriel":
                     expected.append(("idle-start", b"idle A"))
                 assert actions[-len(expected):] == expected
+            if legacy_session:
+                assert legacy.read_bytes() == (live_preview.LEGACY_SWAY_BRIDGE
+                    if decision and not fail_ping else b"original legacy")
+                assert (legacy.parent / "outputs").read_bytes() == b"personal layout"
             assert candidate_pings == 1
             assert sum(action[0] == "decision" for action in actions) == (0 if fail_ping else 1)
         with patch.dict(os.environ, env), patch.object(live_preview, "run") as calls:
@@ -141,6 +174,9 @@ for component in ("sway", "umbriel"):
     test_component(component, True)
     test_component(component, False)
     test_component(component, False, fail_ping=True)
+
+for keep, fail in ((True, False), (False, False), (False, True)):
+    test_component("sway", keep, fail_ping=fail, legacy_session=True)
 
 # Exercise the real shell dispatcher in isolation, including the rollback
 # status and restored-shell action. The actual Python journal is tested above.

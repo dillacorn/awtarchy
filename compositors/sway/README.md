@@ -282,3 +282,11 @@ Do not remove Hyprland, merge the trial, or release it based only on CI.
 Extended checklist: [TEST_CHECKLIST.md](TEST_CHECKLIST.md). Satty screenshot annotation,
 Alt+bar edge dragging, floating utility toggles, maccel and theme isolation are staged in this branch,
 but must be confirmed in a real Sway session. SwayFX is not part of this test.
+
+### Legacy live sessions
+
+For verified legacy profiles, the main updater can back up the historical
+startup config and journal an exact forwarding include to the current managed
+profile. Sway is reloaded in place; its original startup filename remains in
+IPC until the next login. Unverified edits or divergent legacy display state
+require review. The old idle daemon is migrated after acceptance.
