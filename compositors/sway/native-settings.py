@@ -321,7 +321,11 @@ def set_floating(value):
 def find_window(tree, wanted, floating=False, excluded=False):
     if not isinstance(tree, dict):
         raise ValueError("Malformed Sway tree")
-    excluded = excluded or bool(tree.get("fullscreen_mode")) or tree.get("name") == "__i3_scratch"
+    # Sway serializes every workspace with fullscreen_mode=1. Only actual
+    # containers carry window fullscreen state; keep scratchpad exclusion.
+    excluded = (excluded or tree.get("name") == "__i3_scratch"
+                or (tree.get("type") in ("con", "floating_con")
+                    and bool(tree.get("fullscreen_mode"))))
     if tree.get("id") == wanted and tree.get("type") in ("con", "floating_con"):
         view = (type(tree.get("pid")) is int or type(tree.get("window")) is int
                 or isinstance(tree.get("app_id"), str))

@@ -67,10 +67,11 @@ with tempfile.TemporaryDirectory(prefix="sway-native-settings-") as tmp:
     scratch = view(5)
     under_fullscreen = view(6)
     tree = {"type": "root", "nodes": [
-        {"type": "workspace", "name": "1", "nodes": [tiled, new, fullscreen,
+        {"type": "workspace", "name": "1", "fullscreen_mode": 1, "nodes": [tiled, new, fullscreen,
          {"type": "con", "id": 20, "fullscreen_mode": 1, "nodes": [under_fullscreen]}],
          "floating_nodes": [automatic]},
-        {"type": "workspace", "name": "__i3_scratch", "nodes": [], "floating_nodes": [scratch]}
+        {"type": "workspace", "name": "__i3_scratch", "fullscreen_mode": 1,
+         "nodes": [], "floating_nodes": [scratch]}
     ]}
     commands = []
     behavior = {"scale": "normal", "float": "normal", "validate": "normal"}
@@ -126,6 +127,11 @@ with tempfile.TemporaryDirectory(prefix="sway-native-settings-") as tmp:
             patch.object(native.subprocess, "run", side_effect=validate), \
             patch.object(native.time, "sleep"):
         native.active()
+        # Real Sway GET_TREE gives even ordinary workspaces fullscreen_mode=1.
+        assert native.find_window(tree, 2) == (False, False)
+        assert native.find_window(tree, 4) == (False, True)
+        assert native.find_window(tree, 5) == (True, True)
+        assert native.find_window(tree, 6) == (False, True)
         with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Hyprland"}):
             rejects(native.active)
         assert not native.floating_enabled()
