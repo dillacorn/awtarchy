@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFS = ROOT / "config/awtarchy/scripts/screenshot_sound.sh"
@@ -160,6 +161,33 @@ with open(os.environ["EVENTS"], "a") as f:
         stdout, stderr = process.communicate(timeout=5)
         assert process.returncode == 0, (stdout, stderr)
     assert events.read_text().splitlines() == [expected]
+
+    # A selected audio file replaces (never supplements) the same stock
+    # sound across all three sessions, including after its source is removed.
+    custom = root / "custom startup.wav"
+    with wave.open(str(custom), "wb") as audio:
+        audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+        audio.writeframes(b"\x10\x00" * 4800)
+    custom_hash = hashlib.sha256(custom.read_bytes()).hexdigest()
+    def session(*args):
+        return subprocess.run(["bash", str(PREFS), *args], env=env, check=True,
+                              capture_output=True, text=True, timeout=5)
+    session("session-import", "login", str(custom))
+    custom.unlink()
+    events.write_text("")
+    assert launch(SWAY).returncode == 0
+    assert launch(UMBRIEL, XDG_CURRENT_DESKTOP="Umbriel", SWAYSOCK="").returncode == 0
+    assert launch(HYPR).returncode == 0
+    assert events.read_text().splitlines() == [custom_hash] * 3
+    setpref("login", "false")
+    assert launch(SWAY).returncode == 0
+    assert launch(UMBRIEL, XDG_CURRENT_DESKTOP="Umbriel", SWAYSOCK="").returncode == 0
+    assert launch(HYPR).returncode == 0
+    assert events.read_text().splitlines() == [custom_hash] * 3
+    setpref("login", "true")
+    session("session-reset", "login")
+    assert launch(SWAY).returncode == 0
+    assert events.read_text().splitlines() == [custom_hash] * 3 + [expected]
 
     # Sway must be a no-op outside its own session.
     events.write_text("")

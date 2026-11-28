@@ -12,6 +12,14 @@ ShellRoot {
     id: root
 
     property bool unlockRequested: false
+    property bool lockSoundEmitted: false
+    property bool authenticatedUnlock: false
+    property bool unlockSoundEmitted: false
+
+    function playSessionSound(event) {
+        Quickshell.execDetached(["bash", root.configHome
+            + "/awtarchy/scripts/screenshot_sound.sh", "session-play", event]);
+    }
 
     // The compositor decides keyboard focus for secure lock surfaces. Only
     // route non-sensitive visual feedback to the pre-lock focused output.
@@ -626,6 +634,7 @@ ShellRoot {
             if (root.unlockRequested)
                 return;
 
+            root.authenticatedUnlock = true;
             root.unlockRequested = true;
             unlockFadeTimer.restart();
         }
@@ -658,9 +667,20 @@ ShellRoot {
         }
 
         onSecureChanged: {
+            // One secure-session owner, not a per-monitor surface. Audio
+            // cannot delay or gate lock acquisition or authentication.
+            if (secure && !root.unlockRequested && !root.lockSoundEmitted) {
+                root.lockSoundEmitted = true;
+                root.playSessionSound("lock");
+            }
             if (secure && root.captureDirectory.length > 0)
                 captureCleanupTimer.restart();
             if (root.unlockRequested && !secure) {
+                if (root.authenticatedUnlock && root.lockSoundEmitted
+                        && !sessionLock.locked && !root.unlockSoundEmitted) {
+                    root.unlockSoundEmitted = true;
+                    root.playSessionSound("unlock");
+                }
                 root.cleanupTransitionCapture();
                 quitAfterUnlock.restart();
             }

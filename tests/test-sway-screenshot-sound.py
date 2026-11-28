@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "config/awtarchy/scripts/screenshot_sound.sh"
@@ -171,3 +172,157 @@ printf '%s\n' "$hash" >>"$EVENTS"
 
 print("PASS: Shared login and screenshot audio, independent persistent toggles, "
       "exact selected capture audio, compatibility and linked-state rejection")
+
+
+# Session sound preferences do not migrate, overwrite, or depend on the
+# original screenshot preference file.
+with tempfile.TemporaryDirectory(prefix="session-sound-contract-") as temp:
+    root = Path(temp)
+    home = root / "home"
+    home.mkdir()
+    state = root / "state"
+    tools = root / "bin"
+    tools.mkdir()
+    events = root / "events"
+    events.touch()
+    player = tools / "pw-play"
+    player.write_text("""#!/usr/bin/env python3
+import hashlib, os, sys
+from pathlib import Path
+if os.environ.get("FAIL_AUDIO"):
+    sys.exit(2)
+data = sys.stdin.buffer.read() if sys.argv[-1] == "-" else Path(sys.argv[-1]).read_bytes()
+with open(os.environ["EVENTS"], "a") as out:
+    out.write(str(len(data)) + " " + hashlib.sha256(data).hexdigest() + "\\n")
+""")
+    player.chmod(0o755)
+    picker = tools / "zenity"
+    picker.write_text('#!/usr/bin/env bash\nexit 1\n')
+    picker.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(state),
+               PATH=str(tools) + os.pathsep + os.environ.get("PATH", ""),
+               EVENTS=str(events))
+    directory = state / "awtarchy/session-sounds"
+
+    def command(*args, success=True, **overrides):
+        result = subprocess.run(["bash", str(HELPER), *args], env=dict(env, **overrides),
+                                capture_output=True, text=True, timeout=8)
+        assert (result.returncode == 0) == success, (args, result.stdout, result.stderr)
+        return result
+
+    def status():
+        return json.loads(command("session-get").stdout)
+
+    def played():
+        return events.read_text().splitlines()
+
+    def write_wave(path, seconds=0.1, sample=b"\x01\x00"):
+        with wave.open(str(path), "wb") as audio:
+            audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            audio.writeframes(sample * int(seconds * 48000))
+
+    assert status() == dict(lock=False, unlock=False,
+                            custom=dict(login=False, lock=False, unlock=False))
+    assert not state.exists()
+    command("session-play", "lock")
+    command("session-play", "unlock")
+    assert not played() and not state.exists()
+    command("session-preview", "lock")
+    command("session-preview", "unlock")
+    assert len(played()) == 2
+    assert played()[0].startswith("19200 ") and played()[1].startswith("19200 ")
+    assert played()[0] != played()[1]
+    assert not state.exists()
+
+    command("set", "login", "false")
+    command("set", "enabled", "false")
+    old_prefs = (state / "awtarchy/screenshot-sound.conf").read_bytes()
+    command("session-set", "lock", "true")
+    assert status()["lock"] and not status()["unlock"]
+    before = len(played())
+    command("session-play", "lock")
+    command("session-play", "unlock")
+    assert len(played()) == before + 1
+    command("session-set", "unlock", "true")
+    command("session-set", "lock", "false")
+    command("session-play", "lock")
+    command("session-play", "unlock")
+    assert len(played()) == before + 2
+    assert (state / "awtarchy/screenshot-sound.conf").read_bytes() == old_prefs
+
+    selected = root / "custom sound.wav"
+    write_wave(selected)
+    original = selected.read_bytes()
+    command("session-import", "unlock", str(selected))
+    saved = directory / "unlock.wav"
+    assert saved.read_bytes() == original
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert status()["custom"]["unlock"]
+    selected.unlink()
+    command("session-play", "unlock")
+    assert played()[-1] == str(len(original)) + " " + hashlib.sha256(original).hexdigest()
+
+    # Bad files, over-duration files, symlinks, FIFOs, cancellation, and an
+    # unavailable player must not replace or lose an existing selection.
+    broken = root / "broken.wav"
+    broken.write_bytes(original[:-8])
+    lengthy = root / "long.wav"
+    write_wave(lengthy, seconds=6)
+    linked = root / "linked.wav"
+    linked.symlink_to(saved)
+    fifo = root / "fifo.wav"
+    os.mkfifo(fifo)
+    for path in (broken, lengthy, linked, fifo):
+        command("session-import", "unlock", str(path), success=False)
+        assert saved.read_bytes() == original
+    command("session-choose", "unlock")
+    assert saved.read_bytes() == original
+    command("session-preview", "unlock", success=False, FAIL_AUDIO="1")
+    assert saved.read_bytes() == original
+
+    replacement = root / "replacement.wav"
+    write_wave(replacement, sample=b"\x02\x00")
+    command("session-import", "unlock", str(replacement))
+    assert saved.read_bytes() == replacement.read_bytes()
+    command("session-reset", "unlock")
+    assert not saved.exists() and not status()["custom"]["unlock"]
+    assert status()["unlock"]
+    command("session-play", "unlock")
+    assert played()[-1] == played()[1]
+
+    # Preferences and imported files cannot redirect writes through symlinks.
+    external = root / "external"
+    external.write_text("untouched")
+    saved.symlink_to(external)
+    command("session-import", "unlock", str(replacement), success=False)
+    command("session-reset", "unlock", success=False)
+    assert external.read_text() == "untouched"
+    saved.unlink()
+    pref_file = directory / "preferences.json"
+    pref_file.unlink()
+    pref_file.symlink_to(external)
+    command("session-set", "lock", "true", success=False)
+    command("session-play", "unlock", success=False)
+    assert external.read_text() == "untouched"
+    assert (state / "awtarchy/screenshot-sound.conf").read_bytes() == old_prefs
+
+# The shared lock root alone emits effects. Successful PAM authentication is
+# distinct from stopTest; unlock must wait for the actual secure-state change.
+lock_root = (ROOT / "config/quickshell/awtarchy-lock/shell.qml").read_text()
+auth = lock_root.split("onAuthenticated: {", 1)[1].split("WlSessionLock {", 1)[0]
+secure = lock_root.split("onSecureChanged: {", 1)[1].split("IpcHandler {", 1)[0]
+stop_test = lock_root.split("function stopTest(): bool {", 1)[1].split("Timer {", 1)[0]
+assert "root.authenticatedUnlock = true;" in auth
+assert "root.playSessionSound" not in auth
+assert "root.authenticatedUnlock" not in stop_test
+assert "secure && !root.unlockRequested && !root.lockSoundEmitted" in secure
+assert "root.authenticatedUnlock && root.lockSoundEmitted" in secure
+assert "!sessionLock.locked && !root.unlockSoundEmitted" in secure
+assert secure.count('root.playSessionSound("lock")') == 1
+assert secure.count('root.playSessionSound("unlock")') == 1
+assert 'Quickshell.execDetached(["bash", root.configHome' in lock_root
+assert "session-play" not in (ROOT / "config/quickshell/awtarchy-lock/LockSurface.qml").read_text()
+for action in ("session-get", "session-set", "session-import", "session-choose",
+               "session-preview", "session-reset"):
+    assert '"' + action + '"' in sound_qml
+print("PASS: independent session sound state, safe import/reset, preview, lifecycle guards")

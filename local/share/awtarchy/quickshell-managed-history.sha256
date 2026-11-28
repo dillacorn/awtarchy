@@ -1836,3 +1836,11 @@ c1f519c41f24bb0223d972baa990d416d50f94cab195e6a4b87b9654cd3ea910	.config/hypr/sc
 # Caps Lock bar glyph parity.
 fbc34d3e8d3d502bac7bf485bf23b6f3b896407f36a2e3af5f13d23538fd8b3e	.config/quickshell/awtarchy/Bar.qml
 8390546ecbcc534bcf98d1a06f3e9da9d8209fcb0f73e52e2efec8710b9a8cea	.config/quickshell/awtarchy/PowerMenu.qml
+
+# Custom session sound preferences and secure-state effects (#449).
+3517a8eb9e41baeecf03ebedc455cd62d2904da79d03f1d33118d27d27c4875a	.config/awtarchy/scripts/screenshot_sound.sh
+f582bfd267e4569796224b8fbeead03e15de1371e9f92c4292adf8ef1f9bc6e8	.config/awtarchy/scripts/login_sound.sh
+6af50c6f3dba49896f4be060716b6c1caaa72c7f0f72219da035aa4dfa2a5eab	.config/awtarchy/scripts/login_sound.sh
+b981a059c3a7b4c405bea5bc2e5a2b0c1e9c6889802efc5f75211ab19ac20025	.config/hypr/scripts/quickshell_ready_sound.sh
+e62369afe8b643209e9e89b9a7bbc1432c013eabb75c0000343126f2d5e45ce1	.config/quickshell/awtarchy-lock/shell.qml
+a6f50c233e522e72ce985b21f6faf8ec25b7024c72852d74720a018d9962b37e	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
