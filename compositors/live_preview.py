@@ -26,19 +26,16 @@ def legacy_sway_preflight(home, baseline):
         if os.path.lexists(directory):
             trusted_dir(directory)
     current_body, _ = regular_bytes(current)
-    if current_body is None:
-        if body == LEGACY_SWAY_BRIDGE:
-            raise ValueError("Legacy Sway forwarding target is missing")
-        # The ordinary transactional sync can stage the old profile first.
-        return body
     if body == LEGACY_SWAY_BRIDGE:
+        if current_body is None:
+            raise ValueError("Legacy Sway forwarding target is missing")
         return body
-    if str(current.relative_to(home)) not in baseline:
+    if current_body is not None and str(current.relative_to(home)) not in baseline:
         raise ValueError("Legacy Sway destination has no verified managed baseline")
     old_outputs = legacy.parent / "outputs"
     old, _ = regular_bytes(old_outputs)
     new, _ = regular_bytes(current.parent / "outputs")
-    if old != new and (old is None or
+    if new is not None and old != new and (old is None or
                        digest(old) != baseline.get(str(old_outputs.relative_to(home)))):
         raise ValueError("Legacy Sway display settings differ; preserve both profiles for review")
     return body

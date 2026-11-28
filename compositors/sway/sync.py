@@ -743,6 +743,11 @@ def sync_profile(args, home, repo, transaction):
                 continue
             if legacy is not None:
                 old_path, old_bytes, migration, managed = legacy
+                if key == config_key and managed:
+                    # The unchanged historical config contributes only its
+                    # imported monitor block; stage current managed rules.
+                    migration = prepare_config_update(migration, body)
+                    validate_sway_config(path, migration)
                 counts["update"] += 1
                 print(("MIGRATE: " if args.mode == "apply" else "WOULD MIGRATE: ")
                       + key + (" (verified stock)" if managed

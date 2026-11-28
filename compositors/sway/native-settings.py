@@ -114,7 +114,8 @@ def profile_files():
     root = Path(version["loaded_config_file_name"])
     private = PROFILE / "config"
     wrapper = CONFIG / "sway/config"
-    if root not in (private, wrapper):
+    legacy = CONFIG / "sway/awtarchy-trial/config"
+    if root not in (private, wrapper, legacy):
         raise ValueError("Unmanaged Sway configuration; use nwg-displays")
     main, _ = snapshot(private)
     workspace, _ = snapshot(CONFIG / "sway/workspaces")
@@ -136,6 +137,9 @@ def profile_files():
             if stripped and not stripped.startswith(("#", "workspace ")):
                 raise ValueError("Custom Sway workspace include; use nwg-displays")
     wrapper_body = None
+    if root == legacy:
+        if legacy.parent.is_symlink() or snapshot(legacy)[0] != b"# Awtarchy legacy session compatibility entrypoint. Original retained in backup.\ninclude ../awtarchy/config/config\n":
+            raise ValueError("Legacy Sway session has not been safely migrated")
     if root == wrapper:
         wrapper_body, _ = snapshot(wrapper)
         if wrapper_body is None:
