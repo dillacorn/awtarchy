@@ -330,7 +330,7 @@ could leave a previously deferred lock untriggered until user activity.
 For Umbriel, declare the variable in native `compositors/umbriel/config.toml`
 `[environment]` as well as importing it through the session helper so direct
 Umbriel `spawn` launchers inherit it. Sway sets it in the Ly/TTY wrapper
-before starting its compositor. Hyprland's existing media guard is separate.
+before starting its compositor. Hyprland's existing media guard is separate. Sway and Umbriel also use the shared\n`idle_media_guard.py` selective timeout guard for windowed/Xwayland games,\nvisible playing browser/video windows, and audio-only exclusions. Preserve\nnative inhibitor handling; do not claim timer semantics identical until input-only\nnotification and deferred-suspend behavior are validated.
 
 Keep native IPC/session adapters in their compositor directories. Do not
 silently overwrite customized shared helpers or create another Quickshell

@@ -15,6 +15,8 @@ obs="${AWTARCHY_SWAY_OBS_SCRIPT:-$config/awtarchy/scripts/obs_output_active.sh}"
 swaymsg="${AWTARCHY_SWAY_SWAYMSG:-swaymsg}"
 systemctl="${AWTARCHY_SWAY_SYSTEMCTL:-systemctl}"
 
+media_guard="${AWTARCHY_SWAY_MEDIA_GUARD:-$config/awtarchy/scripts/idle_media_guard.py}"
+
 guard_reason() {
     # Keep Awake and Always Awake from the existing Awtarchy bar apply in Sway.
     if [[ -f "$inhibitor" ]] &&
@@ -35,7 +37,19 @@ guard_reason() {
         printf 'Teams inhibitor\n'
         return 0
     fi
-    return 1
+    # Explicitly protect windowed/Xwayland games and visible video even when
+    # the application did not acquire a native Wayland idle inhibitor.
+    local media_reason rc=0
+    if [[ ! -f "$media_guard" || -L "$media_guard" ]]; then
+        printf 'idle media guard unavailable\n'
+        return 0
+    fi
+    media_reason="$(python3 "$media_guard" sway)" || rc=$?
+    case "$rc" in
+        0) printf '%s\n' "$media_reason"; return 0 ;;
+        1) return 1 ;;
+        *) printf 'idle media state unavailable\n'; return 0 ;;
+    esac
 }
 
 output_power() {

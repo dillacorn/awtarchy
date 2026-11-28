@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
     lock = home / "lock.sh"
     inhibitor = home / "inhibitor.sh"
     obs = home / "obs.sh"
+    media_guard = home / "media_guard.py"
+    media_guard.write_text("import sys\nsys.exit(1)\n")
     sway = home / "swaymsg"
     systemctl = home / "systemctl"
     lock.write_text('#!/usr/bin/env bash\n'
@@ -60,6 +62,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-idle-test-") as tmp:
                AWTARCHY_SWAY_LOCK_SCRIPT=str(lock),
                AWTARCHY_SWAY_INHIBITOR_SCRIPT=str(inhibitor),
                AWTARCHY_SWAY_OBS_SCRIPT=str(obs),
+               AWTARCHY_SWAY_MEDIA_GUARD=str(media_guard),
                AWTARCHY_SWAY_SWAYMSG=str(sway),
                AWTARCHY_SWAY_SYSTEMCTL=str(systemctl),
                AWTARCHY_TEST_EVENTS=str(output), AWTARCHY_TEST_LOCK_FAIL="0",

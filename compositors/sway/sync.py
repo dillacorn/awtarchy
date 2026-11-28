@@ -140,7 +140,7 @@ def expected_files(repo, home, temporary):
         raise ValueError("Missing or unsafe shared WireGuard helper")
     result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
     # Quickshell telemetry uses shared paths, never a foreign compositor's dots.
-    for name in ("play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
+    for name in ("idle_media_guard.py", "play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
         source = repo / "config/awtarchy/scripts" / name
         if source.is_symlink() or not source.is_file():
             raise ValueError("Missing or unsafe shared hardware helper: " + name)
@@ -572,7 +572,8 @@ def sync_profile(args, home, repo, transaction):
                 baseline.pop(key, None)
                 print("PRESERVE: custom Sway display/workspace file not added to stock baseline: " + key)
             elif key in (".config/awtarchy/scripts/default_applications.py",
-                         ".config/awtarchy/scripts/play_pause.sh") and actual.get(key) != sha(body):
+                         ".config/awtarchy/scripts/play_pause.sh",
+                         ".config/awtarchy/scripts/idle_media_guard.py") and actual.get(key) != sha(body):
                 baseline.pop(key, None)
                 print("PRESERVE: customized shared helper: " + key)
             elif key == ".config/sway/config" and actual.get(key) != sha(body):
@@ -775,6 +776,7 @@ def sync_profile(args, home, repo, transaction):
                 ".config/awtarchy/scripts/awtwall.sh",
                 ".config/awtarchy/scripts/cpu_temp.sh",
                 ".config/awtarchy/scripts/play_pause.sh",
+                ".config/awtarchy/scripts/idle_media_guard.py",
                 ".config/awtarchy/scripts/system_temperatures.sh",
                 ".config/awtarchy/scripts/memory_topology.sh",
                 ".config/awtarchy/scripts/quickshell_battery_care.sh",
@@ -856,6 +858,7 @@ def sync_profile(args, home, repo, transaction):
                            ".config/awtarchy/scripts/awtwall.sh",
                            ".config/awtarchy/scripts/cpu_temp.sh",
                            ".config/awtarchy/scripts/play_pause.sh",
+                           ".config/awtarchy/scripts/idle_media_guard.py",
                            ".config/awtarchy/scripts/system_temperatures.sh",
                            ".config/awtarchy/scripts/memory_topology.sh",
                            ".config/awtarchy/scripts/quickshell_battery_care.sh",
