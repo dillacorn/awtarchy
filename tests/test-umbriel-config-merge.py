@@ -23,6 +23,19 @@ local = historical.replace(b"[layout]\n", b'[output.DP-1]\nmode = "2560x1440@165
 assert hashlib.sha256(local).hexdigest() == "5e3fcaf7762cad8fa3822e6a4df27b0dedb9692949f012cd48fb16ccb65fff82"
 stock = (SOURCE / "config.toml").read_bytes()
 
+# A user updating from the previous stock with unrelated personal settings
+# must receive the silent move changes without losing those settings.
+previous = (SOURCE / "config-history" / "507a77719baf610b56bb0852ee4e3e1a7f18c8d035ea4f87304c1ee153fb1cc3.toml").read_bytes()
+assert hashlib.sha256(previous).hexdigest() == "507a77719baf610b56bb0852ee4e3e1a7f18c8d035ea4f87304c1ee153fb1cc3"
+with tempfile.TemporaryDirectory() as temp:
+    personal = previous.replace(b"gap = 6\n", b"gap = 12\n", 1)
+    assert personal != previous
+    updated, _ = merge_config(ROOT, Path(temp), hashlib.sha256(previous).hexdigest(),
+                              personal, stock)
+    parsed = tomllib.loads(updated.decode())
+    assert parsed["layout"]["gap"] == 12
+    assert parsed["keybinds"]["Super+Shift+1"] == "window-move-to-workspace-silent --name 1"
+
 with tempfile.TemporaryDirectory() as tmp:
     state = Path(tmp)
     merged, reason = merge_config(ROOT, state, None, local, stock)

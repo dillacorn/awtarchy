@@ -145,3 +145,17 @@ assert all("default_focused" not in rule
            if "default_workspace" not in rule), "Do not suppress ordinary window focus"
 assert umbriel["general"]["focus_on_activate"] is False
 print("PASS: Hyprland/Sway/Umbriel routing parity and Umbriel background focus protection.")
+
+# Numbered moves must not follow the window; explicit workspace switch
+# shortcuts retain their existing behavior in every input mode.
+assert re.search(r"hl\.dsp\.window\.move\(\{\s*window = window,\s*workspace = workspace,\s*follow = false,", hyprland)
+keys = umbriel["keybinds"]
+for n in range(1, 11):
+    key = str(n % 10)
+    for prefix in ("Super", "Alt", "submap[noalt],Super", "submap[vm],Super+Alt"):
+        assert keys[f"{prefix}+Shift+{key}"] == f"window-move-to-workspace-silent --name {n}"
+        assert keys[f"{prefix}+{key}"] == f"workspace-switch --name {n}"
+    for prefix in ("Mod4", "Mod1", "Mod4+Mod1"):
+        assert f"bindsym {prefix}+Shift+{key} move container to workspace number {n}" in sway
+assert not any(v.startswith("window-move-to-workspace --") for v in keys.values())
+print("PASS: all 40 Umbriel numbered window moves are silent; switch bindings retained")
