@@ -152,6 +152,24 @@ class GitChanges(unittest.TestCase):
         self.write(ci.HISTORY, b"original\n# history\n" + line.encode())
         self.assertEqual(ci.classify(self.old, self.commit()), "sound")
 
+    def test_consecutive_focused_edits_keep_verified_history(self):
+        installed = "." + SOUND
+        history = b"original\n"
+        for body in (b"first sound UI\n", b"second sound UI\n", b"third sound UI\n"):
+            self.write(SOUND, body)
+            history += (hashlib.sha256(body).hexdigest() + "\t" + installed + "\n").encode()
+            self.write(ci.HISTORY, history)
+            self.assertEqual(ci.classify(self.old, self.commit()), "sound")
+
+    def test_history_must_include_current_digest(self):
+        body = b"first sound UI\n"
+        self.write(SOUND, body)
+        entry = (hashlib.sha256(body).hexdigest() + "\t." + SOUND + "\n").encode()
+        self.write(ci.HISTORY, b"original\n" + entry)
+        self.commit()
+        self.write(SOUND, b"second sound UI\n")
+        self.assertIsNone(ci.classify(self.old, self.commit()))
+
     def test_incorrect_history_hash_runs_full(self):
         self.write(SOUND, b"changed\n")
         self.write(ci.HISTORY, b"original\n" + ("0" * 64 + "\t." + SOUND + "\n").encode())

@@ -120,12 +120,28 @@ def modified_regular_files(old: str, new: str) -> set[str] | None:
     return paths
 
 
+def source_history_digests(old: str, new: str, path: str) -> tuple[set[str], str]:
+    # Consecutive focused revisions may append the stock hash at each edit.
+    # Verify those hashes against actual reachable source revisions, not
+    # merely the format of the history entry. Bound work and fail closed.
+    revisions = git("rev-list", "--ancestry-path", "--max-count=65",
+                    f"{old}..{new}", "--", path).decode("ascii").splitlines()
+    if len(revisions) > 64 or any(not SHA.fullmatch(revision) for revision in revisions):
+        raise ValueError("too many or invalid source-history revisions")
+    current = hashlib.sha256(git("show", f"{new}:{path}")).hexdigest()
+    valid = {current}
+    for revision in set([old, *revisions]):
+        valid.add(hashlib.sha256(git("show", f"{revision}:{path}")).hexdigest())
+    return valid, current
+
+
 def history_is_append_only(old: str, new: str, changed: set[str]) -> bool:
     before = git("show", f"{old}:{HISTORY}")
     after = git("show", f"{new}:{HISTORY}")
     if not before.endswith(b"\n") or not after.startswith(before):
         return False
-    entries = set()
+    entries: dict[str, set[str]] = {}
+    verified: dict[str, tuple[set[str], str]] = {}
     for line in after[len(before):].decode("utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
@@ -133,10 +149,14 @@ def history_is_append_only(old: str, new: str, changed: set[str]) -> bool:
         if not sep or not DIGEST.fullmatch(digest) or not installed.startswith(".config/"):
             return False
         path = installed[1:]
-        if path not in changed or hashlib.sha256(git("show", f"{new}:{path}")).hexdigest() != digest:
+        if path not in changed:
             return False
-        entries.add(path)
-    return bool(entries)
+        if path not in verified:
+            verified[path] = source_history_digests(old, new, path)
+        if digest not in verified[path][0]:
+            return False
+        entries.setdefault(path, set()).add(digest)
+    return bool(entries) and all(verified[path][1] in digests for path, digests in entries.items())
 
 
 def classify(old: str, new: str) -> str | None:
