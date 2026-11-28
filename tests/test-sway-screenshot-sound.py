@@ -326,7 +326,7 @@ assert "root.authenticatedUnlock = true;" in auth
 assert "root.playSessionSound" not in auth
 assert "root.authenticatedUnlock" not in stop_test
 assert "root.secureObserved = true;" in secure
-assert "root.queueLockSound();" in secure
+assert "root.maybePlayLockSound();" in secure
 assert "Qt.callLater(() => root.maybePlayUnlockSound());" in secure
 assert "root.playSessionSound" not in secure
 unlock = lock_root.split("function maybePlayUnlockSound() {", 1)[1].split(
@@ -338,12 +338,13 @@ assert "root.lockSoundEmitted" not in unlock
 assert unlock.count('root.playSessionSound("unlock")') == 1
 fade = lock_root.split("id: unlockFadeTimer", 1)[1].split("Timer {", 1)[0]
 assert fade.index("sessionLock.locked = false;") < fade.index("root.maybePlayUnlockSound();")
-entry = lock_root.split("id: lockSoundTimer", 1)[1].split("Connections {", 1)[0]
-assert "names.every(name => root.soundReadyMonitors.indexOf(name) >= 0)" in entry
-assert "root.unlockRequested || root.lockSoundEmitted" in entry
+entry = lock_root.split("function maybePlayLockSound() {", 1)[1].split(
+    "function maybePlayUnlockSound", 1)[0]
+assert "!sessionLock.secure || root.unlockRequested || root.lockSoundEmitted" in entry
 assert entry.count('root.playSessionSound("lock")') == 1
-assert "onTransitionCompleteChanged:" in lock_root
-assert "root.reportSoundEntryReady(lockSurface.monitorName);" in lock_root
+assert entry.index("root.lockSoundEmitted = true;") < entry.index('root.playSessionSound("lock")')
+assert "lockSoundTimer" not in lock_root and "soundReadyMonitors" not in lock_root
+assert "transitionComplete" not in entry
 assert 'Quickshell.execDetached(["bash", root.configHome' in lock_root
 assert "session-play" not in (ROOT / "config/quickshell/awtarchy-lock/LockSurface.qml").read_text()
 for action in ("session-get", "session-set", "session-import",

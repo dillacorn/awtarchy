@@ -1854,3 +1854,7 @@ cd50beb9eee568837f41c7a3d9171b9c9290503658c927f526d7f1053b36db45	.config/quicksh
 # Session sound picker and effective screenshot mute (#449).
 a4347bffa583e5ca4e4f1af0b11c052d2af663cded86f63c478b44deb92fd249	.config/quickshell/awtarchy/ScreenshotSoundSettings.qml
 1ce6efef72a92c172168cd7d044785592d3fa58cbac91574f0b097e12232bf26	.config/hypr/hyprland.lua
+
+# Immediate secure-lock sound and routed password retry feedback.
+6eb9df65493463836d081a3c035083f6bb268bd34b20384d478ed33cd1ed3856	.config/quickshell/awtarchy-lock/shell.qml
+5f5b137620a2dfa525096dfe1a77af1107f87237ceaa337214554aa5bf5702ce	.config/quickshell/awtarchy-lock/LockSurface.qml

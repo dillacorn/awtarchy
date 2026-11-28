@@ -16,22 +16,15 @@ ShellRoot {
     property bool lockSoundEmitted: false
     property bool authenticatedUnlock: false
     property bool unlockSoundEmitted: false
-    property var soundReadyMonitors: []
 
-    function reportSoundEntryReady(name) {
-        if (name && root.soundReadyMonitors.indexOf(name) < 0)
-            root.soundReadyMonitors = root.soundReadyMonitors.concat([name]);
-        root.queueLockSound();
-    }
 
-    function queueLockSound() {
-        // Do not start an audio client during initial surface rendering.
-        // All current outputs must have completed their entry transitions.
-        const names = Quickshell.screens.map(screen => String(screen.name || ""));
-        if (sessionLock.secure && !root.unlockRequested && !root.lockSoundEmitted
-                && !lockSoundTimer.running && names.length > 0
-                && names.every(name => root.soundReadyMonitors.indexOf(name) >= 0))
-            lockSoundTimer.start();
+    function maybePlayLockSound() {
+        // Confirm secure acquisition, not animation completion. One sound
+        // per lock, including multi-output locks and rapid unlocks.
+        if (!sessionLock.secure || root.unlockRequested || root.lockSoundEmitted)
+            return;
+        root.lockSoundEmitted = true;
+        root.playSessionSound("lock");
     }
 
     function maybePlayUnlockSound() {
@@ -72,12 +65,15 @@ ShellRoot {
     }
     property int sharedPasswordMaskCount: 0
     property int sharedSubmittedMaskCount: 0
+    property int sharedFailureMaskCount: 0
     property int sharedTypingEpoch: 0
 
     function recordPasswordLength(length, growing) {
         if (!routePasswordFeedback)
             return;
         sharedPasswordMaskCount = Math.max(0, Math.min(10, Math.floor(Number(length) || 0)));
+        if (sharedPasswordMaskCount > 0)
+            sharedFailureMaskCount = 0;
         if (growing)
             sharedTypingEpoch += 1;
     }
@@ -86,6 +82,18 @@ ShellRoot {
         if (!routePasswordFeedback)
             return;
         sharedSubmittedMaskCount = Math.max(1, Math.min(10, Math.floor(Number(length) || 0)));
+        sharedFailureMaskCount = 0;
+    }
+
+    function recordPasswordFailure() {
+        if (!routePasswordFeedback)
+            return;
+        sharedPasswordMaskCount = 0;
+        sharedFailureMaskCount = Math.max(1, sharedSubmittedMaskCount);
+    }
+
+    function clearPasswordFailure() {
+        sharedFailureMaskCount = 0;
     }
 
     function selectPasswordFeedbackMonitor(name, currentLength) {
@@ -658,13 +666,18 @@ ShellRoot {
     LockAuth {
         id: lockAuth
 
+        onAuthenticationFailed: root.recordPasswordFailure()
+        onStatusIsErrorChanged: {
+            if (!lockAuth.statusIsError)
+                root.clearPasswordFailure();
+        }
+
         onAuthenticated: {
             if (root.unlockRequested)
                 return;
 
             root.authenticatedUnlock = true;
             root.unlockRequested = true;
-            lockSoundTimer.stop();
             unlockFadeTimer.restart();
         }
     }
@@ -675,22 +688,13 @@ ShellRoot {
 
         surface: Component {
             LockSurface {
-                id: lockSurface
                 auth: lockAuth
-                onTransitionCompleteChanged: {
-                    if (lockSurface.transitionComplete)
-                        root.reportSoundEntryReady(lockSurface.monitorName);
-                }
-                onMonitorNameChanged: {
-                    if (lockSurface.transitionComplete)
-                        root.reportSoundEntryReady(lockSurface.monitorName);
-                }
                 theme: lockTheme
                 unlocking: root.unlockRequested
                 routeFeedback: root.routePasswordFeedback
                 feedbackMonitor: root.passwordFeedbackMonitor
                 sharedMaskCount: root.sharedPasswordMaskCount
-                sharedSubmittedMaskCount: root.sharedSubmittedMaskCount
+                sharedFailureMaskCount: root.sharedFailureMaskCount
                 sharedTypingEpoch: root.sharedTypingEpoch
                 onPasswordEdited: (length, growing) => root.recordPasswordLength(length, growing)
                 onPasswordSubmitted: length => root.recordPasswordSubmission(length)
@@ -708,7 +712,7 @@ ShellRoot {
             // Remember secure acquisition independently of optional audio.
             if (secure) {
                 root.secureObserved = true;
-                root.queueLockSound();
+                root.maybePlayLockSound();
             }
             if (secure && root.captureDirectory.length > 0)
                 captureCleanupTimer.restart();
@@ -737,26 +741,6 @@ ShellRoot {
             quitAfterUnlock.restart();
             return true;
         }
-    }
-
-    Timer {
-        id: lockSoundTimer
-        interval: 120
-        repeat: false
-        onTriggered: {
-            const names = Quickshell.screens.map(screen => String(screen.name || ""));
-            if (!sessionLock.secure || root.unlockRequested || root.lockSoundEmitted
-                    || names.length === 0
-                    || !names.every(name => root.soundReadyMonitors.indexOf(name) >= 0))
-                return;
-            root.lockSoundEmitted = true;
-            root.playSessionSound("lock");
-        }
-    }
-
-    Connections {
-        target: Quickshell
-        function onScreensChanged() { root.queueLockSound(); }
     }
 
     Timer {
