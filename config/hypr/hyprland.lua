@@ -1118,7 +1118,7 @@ hl.bind("SUPER + ALT + M", hl.dsp.exec_cmd(mouse_on), {})
 hl.bind("SUPER + ALT + V", hl.dsp.exec_cmd(vm_on), {})
 
 -- ───────────────────────────────────────────────────────────────────────────────
--- noalt SUBMAP; alt is disabled for most tasks
+-- noalt SUBMAP; Alt-only chords pass through to applications
 -- ───────────────────────────────────────────────────────────────────────────────
 
 hl.define_submap("noalt", function()
@@ -1129,18 +1129,13 @@ hl.define_submap("noalt", function()
 
     -- App launchers / terminals in "noalt"
     for _, bind in ipairs({
-        { "ALT + P", app_launcher },
         { "SUPER + D", app_launcher },
-        { "ALT + SHIFT + RETURN", terminal },
         { "SUPER + SHIFT + RETURN", terminal },
         { "SUPER + RETURN", terminal },
-        { "ALT + SHIFT + B", btop },
         { "SUPER + SHIFT + B", btop },
         { "SUPER + B", web_browser },
         { "SUPER + ALT + A", default_apps },
-        { "ALT + SHIFT + C", calculator },
         { "SUPER + SHIFT + C", calculator },
-        { "ALT + SHIFT + M", maccel },
         { "SUPER + SHIFT + M", maccel },
     }) do
         hl.bind(bind[1], hl.dsp.exec_cmd(bind[2]), {})
@@ -1148,7 +1143,6 @@ hl.define_submap("noalt", function()
     hl.bind("SUPER + CTRL + M", hl.dsp.exec_cmd(hyprmoncfg), {})
 
     -- Audio mixer in "noalt"
-    hl.bind("ALT + V", hl.dsp.exec_cmd(wiremix), {})
     hl.bind("SUPER + V", hl.dsp.exec_cmd(wiremix), {})
 
     -- Notification center in "noalt"
@@ -1156,10 +1150,6 @@ hl.define_submap("noalt", function()
 
     -- Notification dismiss in "noalt"
     for _, key in ipairs({
-        "ALT + SPACE",
-        "ALT + CTRL + SPACE",
-        "ALT + SHIFT + SPACE",
-        "ALT + CTRL + SHIFT + SPACE",
         "SUPER + SPACE",
     }) do
         hl.bind(key, hl.dsp.exec_cmd(notification_dismiss), {})
@@ -1228,16 +1218,15 @@ hl.define_submap("noalt", function()
     for _, bind in ipairs({
         { "SUPER + Q", hl.dsp.window.close() },
         { "SUPER + SHIFT + Q", hl.dsp.window.close() },
-        { "ALT + F4", hl.dsp.window.close() },
         { "SUPER + ALT + Q", hl.dsp.exec_cmd("hyprctl kill") },
         { "SUPER + Y", hl.dsp.window.pin() },
         { "SUPER + SHIFT + R", hl.dsp.layout("togglesplit") },
         { "SUPER + R", hl.dsp.layout("swapsplit") },
         { "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },
         { "SUPER + CTRL + F", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }) },
-        { "ALT + TAB", hl.dsp.window.cycle_next({ next = true }) },
-        { "ALT + TAB", (hl.dsp.window.bring_to_top and hl.dsp.window.bring_to_top() or hl.dsp.window.alter_zorder({ mode = "top" })) },
-        { "ALT + SHIFT + TAB", hl.dsp.window.cycle_next({ next = false }) },
+        { "SUPER + TAB", hl.dsp.window.cycle_next({ next = true }) },
+        { "SUPER + TAB", (hl.dsp.window.bring_to_top and hl.dsp.window.bring_to_top() or hl.dsp.window.alter_zorder({ mode = "top" })) },
+        { "SUPER + SHIFT + TAB", hl.dsp.window.cycle_next({ next = false }) },
     }) do
         hl.bind(bind[1], bind[2], {})
     end

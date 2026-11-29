@@ -499,6 +499,13 @@ refresh_existing_command() {
   }
 
   run_as_target install -d -m 0755 "$bin_dir" "$data_dir" "$state_dir"
+  local source_helper="$SCRIPT_DIR/local/share/awtarchy/awtarchy-source.py"
+  if [[ -f "$source_helper" && ! -L "$source_helper" ]]; then
+    run_as_target install -m 0644 "$source_helper" "${data_dir}/awtarchy-source.py"
+  elif [[ -e "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" || -L "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" ]]; then
+    printf 'ERROR: Installer predates configured private source support.\n' >&2
+    return 1
+  fi
   run_as_target install -m 0755 "$LAUNCHER_SOURCE" "${bin_dir}/awtarchy"
   run_as_target install -m 0755 "$RUNTIME_SOURCE" "${data_dir}/awtarchy-runtime.sh"
 
@@ -628,6 +635,13 @@ migrate_legacy_install() {
   }
 
   run_as_target install -d -m 0755 "$bin_dir" "$data_dir" "$state_dir"
+  local source_helper="$SCRIPT_DIR/local/share/awtarchy/awtarchy-source.py"
+  if [[ -f "$source_helper" && ! -L "$source_helper" ]]; then
+    run_as_target install -m 0644 "$source_helper" "${data_dir}/awtarchy-source.py"
+  elif [[ -e "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" || -L "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" ]]; then
+    printf 'ERROR: Installer predates configured private source support.\n' >&2
+    return 1
+  fi
   run_as_target install -m 0755 "$LAUNCHER_SOURCE" "${bin_dir}/awtarchy"
   run_as_target install -m 0755 "$RUNTIME_SOURCE" "${data_dir}/awtarchy-runtime.sh"
 

@@ -93,6 +93,46 @@ awtarchy git
 
 Use `awtarchy update` to return from Git-testing to the normal stable release path.
 
+## Optional private development source
+
+Normal installations continue to use GitHub; no private account or service is required.
+The same maintenance command can be configured to use an independently hosted,
+private Gitea repository with the same project identity.
+
+After installing the source-aware maintenance command from a trusted checkout:
+
+```bash
+awtarchy source gitea https://gitea.example.net YOUR_GITEA_USERNAME
+awtarchy source status
+awtarchy version
+```
+
+Enter a dedicated, read-only repository access token at the terminal prompt.
+The token is stored unencrypted in an owner-only 0600 file at
+`~/.local/state/awtarchy/private-update-source.json`, outside managed desktop
+configuration. Do not share the file, add it to Git, or use an admin/write
+token. The updater verifies the selected HTTPS origin and repository and does
+not fall back to GitHub on private-source failures.
+
+The maintenance command tracks the selected origin's main branch; stable
+updates require published non-draft, non-prerelease version tags. Git testing
+requires a branch and exact commit with private-source-aware runtime support.
+Tags alone are not releases. Do not publish a new release merely to test a branch.
+
+To refresh an already installed command from a trusted development checkout,
+run its `awtarchy-install.sh` without --reinstall. This does not perform a
+full desktop reinstall. Until private-source support has been merged to the
+selected main, the self-updater deliberately refuses to downgrade to an older
+launcher. For a source-aware development checkout only, the existing
+AWTARCHY_SKIP_UPDATE_CHECK=1 override allows explicit Git testing without
+refreshing main. Do not use this override for ordinary stable maintenance.
+
+Private Gitea is the development source of truth; public releases may later
+be published from the identical approved commit and tag on GitHub. Publication
+requires explicit release approval. To return to the public provider, first
+leave active Git testing and finish any pending updates, then run
+`awtarchy source github` (removes the local private credential file).
+
 ## Other maintenance commands
 
 ```text

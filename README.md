@@ -73,16 +73,6 @@ aur-scan install package
 
 Use `aur-scan -h` for the current scanner commands and options. Awtarchy does not duplicate the complete upstream command reference here so the upstream project remains authoritative.
 
-## Failure reporting
-
-Awtarchy can prepare a small sanitized report when it recognizes certain Awtarchy-owned Quickshell failures. Reports are **never submitted silently**. When an interactive terminal is available, Awtarchy offers to send the report, review it first, or not send it. Noninteractive failures can remain pending locally for later review.
-
-Submitted reports contain only a strict allowlist of failure identifiers and broad software/hardware version context. They do not include usernames, hostnames, home-directory paths, raw logs, command history, clipboard contents, secrets, or a persistent machine/install identifier.
-
-Accepted reports are sent through an Awtarchy Cloudflare Worker and may create a deduplicated public GitHub issue through the restricted Awtarchy Report Bot. Cloudflare necessarily processes network connection metadata to receive the request, so Awtarchy does not claim absolute network-layer anonymity.
-
-See [PRIVACY.md](PRIVACY.md) for the exact reporting and data-handling model.
-
 ## Wallpapers
 
 * [Browse wallpapers on Wallhaven](https://wallhaven.cc/)
@@ -105,7 +95,7 @@ Awtarchy-authored code and configuration is licensed under the [MIT License](htt
 
 ## Legal Notice
 
-Awtarchy is a general-purpose open-source utility that primarily runs locally on the user's system. Its optional, user-approved failure-reporting feature uses a hosted Cloudflare Worker to receive strictly sanitized reports and may create deduplicated public GitHub issues through the Awtarchy Report Bot. See [PRIVACY.md](PRIVACY.md) for details. Users are responsible for complying with laws and regulations in their own jurisdiction when using this software.
+Awtarchy is a general-purpose open-source utility that runs locally on the user's system. See [PRIVACY.md](PRIVACY.md) for information about local diagnostics and network access. Users are responsible for complying with laws and regulations in their own jurisdiction when using this software.
 
 ## Donate
 

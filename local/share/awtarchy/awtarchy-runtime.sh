@@ -2612,6 +2612,9 @@ prepare_base_install() {
   fi
 
   if [[ ! -d "$REPO_DIR" ]]; then
+    if [[ -e "$HOME_DIR/.local/state/awtarchy/private-update-source.json" || -L "$HOME_DIR/.local/state/awtarchy/private-update-source.json" ]]; then
+      die "Private source selected; run awtarchy-install.sh from the authenticated local checkout."
+    fi
     log "Cloning awtarchy repository to ${REPO_DIR}..."
     retry_command git clone https://github.com/dillacorn/awtarchy "$REPO_DIR" || exit 1
   fi
@@ -3423,6 +3426,19 @@ EOF
 
 detect_installed_release_tag() {
   local latest="" release_commit="" head_commit=""
+  if [[ -e "$HOME_DIR/.local/state/awtarchy/private-update-source.json" || -L "$HOME_DIR/.local/state/awtarchy/private-update-source.json" ]]; then
+    local helper="$REPO_DIR/local/share/awtarchy/awtarchy-source.py"
+    if [[ -f "$helper" && ! -L "$helper" ]] &&
+       latest="$(run_as_target env HOME="$HOME_DIR" python3 "$helper" latest)" &&
+       release_commit="$(run_as_target env HOME="$HOME_DIR" python3 "$helper" release-commit "$latest")" &&
+       head_commit="$(run_as_target git -C "$REPO_DIR" rev-parse HEAD)" &&
+       [[ "$head_commit" == "$release_commit" ]]; then
+      printf '%s\n' "$latest"
+    else
+      printf '%s\n' unreleased
+    fi
+    return 0
+  fi
 
   if have curl && have python3; then
     latest="$(
@@ -4135,6 +4151,12 @@ install_awtarchy_command_stage() {
   create_directory "$bin_dir"
   create_directory "$state_dir"
 
+  local source_helper="${REPO_DIR}/local/share/awtarchy/awtarchy-source.py"
+  if [[ -f "$source_helper" && ! -L "$source_helper" ]]; then
+    retry_command run_as_target install -m 0644 "$source_helper" "${install_dir}/awtarchy-source.py"
+  elif [[ -e "$HOME_DIR/.local/state/awtarchy/private-update-source.json" || -L "$HOME_DIR/.local/state/awtarchy/private-update-source.json" ]]; then
+    die "Installer predates configured private source support."
+  fi
   retry_command run_as_target install -m 0755 "$runtime_src" "${install_dir}/awtarchy-runtime.sh"
   retry_command run_as_target install -m 0755 "$launcher_src" "${bin_dir}/awtarchy"
   # Stable, published-release compositor manager for every installation.
@@ -6016,7 +6038,7 @@ restore_quickshell_update_shell_on_exit() {
   fi
 
   log "Update interrupted; restoring Quickshell..."
-  if ! AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" start 9>&-; then
+  if ! AWTARCHY_REPORT_SCRIPT=/dev/null AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" start 9>&-; then
     warn "Could not restore Quickshell after interrupted update."
     return 1
   fi
@@ -6281,6 +6303,21 @@ EOF
   fi
 }
 
+private_source_enabled() {
+  local path="$HOME_DIR/.local/state/awtarchy/private-update-source.json"
+  [[ -e "$path" || -L "$path" ]]
+}
+
+private_source() {
+  local helper
+  helper="$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-source.py"
+  [[ $EUID -ne 0 && -f "$helper" && ! -L "$helper" && -O "$helper" ]] || {
+    printf 'ERROR: Missing or unsafe private update-source helper.\n' >&2
+    return 1
+  }
+  HOME="$HOME_DIR" python3 "$helper" "$@"
+}
+
 curl_headers() {
   CURL_ARGS=(
     -fL
@@ -6295,6 +6332,10 @@ curl_headers() {
 }
 
 fetch_latest_release_tag() {
+  if private_source_enabled; then
+    private_source latest
+    return $?
+  fi
   local api="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest"
   local json
   json="$(curl "${CURL_ARGS[@]}" \
@@ -6323,6 +6364,10 @@ PY
 
 resolve_remote_testing_branch_head() {
   local branch="$1" branch_enc="" branch_json=""
+  if private_source_enabled; then
+    private_source branch-head "$branch"
+    return $?
+  fi
 
   branch_enc="$(urlencode_path_segment "$branch")" || return 1
   branch_json="$(curl "${CURL_ARGS[@]}" --silent --connect-timeout 10 --max-time 20 \
@@ -6352,6 +6397,10 @@ testing_commit_belongs_to_branch() {
   local commit="$1" branch_head="$2" compare_json=""
 
   [[ $commit == "$branch_head" ]] && return 0
+  if private_source_enabled; then
+    private_source ancestor "$commit" "$branch_head"
+    return $?
+  fi
   compare_json="$(curl "${CURL_ARGS[@]}" --silent --connect-timeout 10 --max-time 20 \
     -H 'Accept: application/vnd.github+json' \
     "https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/compare/${commit}...${branch_head}")" \
@@ -6398,6 +6447,10 @@ resolve_release_tag_commit() {
   local kind="" revision="" depth=0
   local -a object_fields=()
   local -A seen=()
+  if private_source_enabled; then
+    private_source release-commit "$tag"
+    return $?
+  fi
 
   tag_enc="$(urlencode_path_segment "$tag")" || return 1
   release_json="$(curl "${CURL_ARGS[@]}" --silent --connect-timeout 10 --max-time 20 \
@@ -6465,6 +6518,10 @@ download_release_tarball() {
 download_testing_commit_tarball() {
   local commit="$1" out="$2" max_time="${3:-300}"
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || return 2
+  if private_source_enabled; then
+    private_source archive "$commit" "$out"
+    return $?
+  fi
 
   curl "${CURL_ARGS[@]}" \
     --progress-bar \
@@ -10507,21 +10564,6 @@ stop_quickshell_update_instances() {
   return 1
 }
 
-report_quickshell_update_failure() {
-  local source_label="$1" target_home="$2"
-  local report_script="${target_home}/.config/hypr/scripts/awtarchy_report_failure.sh"
-
-  if [[ ! -f "$report_script" || -L "$report_script" ]]; then
-    report_script="${HOME_DIR}/.config/hypr/scripts/awtarchy_report_failure.sh"
-  fi
-  [[ -f "$report_script" && ! -L "$report_script" ]] || return 0
-
-  AWTARCHY_REPORT_CONFIG_VERSION_OVERRIDE="$source_label" \
-    run_target bash "$report_script" \
-      capture quickshell restart_after_update quickshell_not_ready 9>&- \
-    || true
-}
-
 stop_quickshell_update_shell() {
   command -v hyprctl >/dev/null 2>&1 || return 0
   [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || return 0
@@ -10537,14 +10579,14 @@ start_quickshell_update_shell() {
   [[ -f "$manager" ]] || return 1
   # Descriptor 9 owns the updater lock. Keep it in this runtime, but do not
   # let the long-lived Quickshell process or its children inherit it.
-  if ! AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" restart 9>&-; then
+  if ! AWTARCHY_REPORT_SCRIPT=/dev/null AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" restart 9>&-; then
     # The updater runtime refreshes from main before managed configs refresh
     # from the latest release. Keep this recovery here so an older release
     # manager can still recover a package-replaced "quickshell (deleted)"
     # process during the same ordinary `awtarchy update` invocation.
     warn "Quickshell manager restart failed; retrying with updater-managed process shutdown."
     stop_quickshell_update_instances || return 1
-    AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" start 9>&- || return 1
+    AWTARCHY_REPORT_SCRIPT=/dev/null AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" start 9>&- || return 1
   fi
   status="$(run_target bash "$manager" status 9>&- 2>/dev/null || true)"
   if [[ "$status" == "running" ]]; then
@@ -10570,7 +10612,7 @@ rollback_quickshell_update() {
   rollback_changes
   reload_quickshell_update_hyprland || true
   if [[ -f "$manager" ]] \
-    && ! AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" start 9>&-;
+    && ! AWTARCHY_REPORT_SCRIPT=/dev/null AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 run_target bash "$manager" start 9>&-;
   then
     warn "User files were restored, but the restored Quickshell could not be restarted automatically."
   fi
@@ -11132,7 +11174,6 @@ main() {
   log "Restarting Quickshell..."
   if ! start_quickshell_update_shell; then
     rollback_quickshell_update
-    report_quickshell_update_failure "$source_label" "$target_home"
     die "Quickshell did not start successfully. User files were rolled back."
   fi
 

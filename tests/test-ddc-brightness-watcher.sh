@@ -73,7 +73,9 @@ wait "$watch_pid" 2>/dev/null || true
 watch_pid=""
 
 for _ in {1..100}; do
-  if ! kill -0 "$child_pid" >/dev/null 2>&1; then
+  # An exited orphan may remain a zombie in a disposable CI container.
+  child_state="$(ps -o stat= -p "$child_pid" 2>/dev/null || true)"
+  if ! kill -0 "$child_pid" >/dev/null 2>&1 || [[ "$child_state" == Z* ]]; then
     child_pid=""
     break
   fi

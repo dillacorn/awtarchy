@@ -7,7 +7,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BASHRC="${ROOT}/bashrc"
 RUNTIME="${ROOT}/local/share/awtarchy/awtarchy-runtime.sh"
 RECONCILER="${ROOT}/local/share/awtarchy/awtarchy-package-reconcile.sh"
-VALIDATE="${ROOT}/.github/workflows/validate-awtarchy.yml"
+VALIDATE="${ROOT}/.gitea/ci/validate-static.sh"
+INVENTORY="${ROOT}/.gitea/ci/integration-tests.txt"
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
@@ -62,12 +63,15 @@ required_tests=(
   tests/test-aur-scanner-retirement.sh
 )
 
-assert_contains "$VALIDATE" 'bash -n bashrc'
-assert_contains "$VALIDATE" "            bashrc \\"
+# shellcheck disable=SC2016 # compare literal source code
+assert_contains "$VALIDATE" 'bash -n "$file"'
+# shellcheck disable=SC2016 # compare literal source code
+assert_contains "$VALIDATE" 'shellcheck "${shell_sources[@]}"'
+assert_contains "$VALIDATE" 'bashrc'
 for test_path in "${required_tests[@]}"; do
   [[ -f "${ROOT}/${test_path}" ]] || fail "missing replacement scanner regression: $test_path"
-  assert_contains "$VALIDATE" "bash -n ${test_path}"
-  assert_contains "$VALIDATE" "bash ${test_path}"
+  assert_contains "$VALIDATE" "$test_path"
+  assert_contains "$INVENTORY" "bash ${test_path}"
 done
 
 printf '%s\n' 'PASS: AurGuard implementation artifacts are retired and repository-wide CI owns the replacement aur-scanner contracts.'

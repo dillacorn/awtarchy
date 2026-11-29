@@ -76,7 +76,7 @@ bash -n "$tmp/seed-yazi.sh"
   source "$tmp/seed-yazi.sh"
   HOME_DIR="$tmp/starter-home"
   mkdir -p -- "$HOME_DIR/.config/yazi"
-  # shellcheck disable=SC2329 # called indirectly by the extracted helper
+  # shellcheck disable=SC2317,SC2329 # called indirectly by the extracted helper
   run_as_target() { "$@"; }
   template="$ROOT/config/yazi/custom.lua"
   live="$HOME_DIR/.config/yazi/custom.lua"
@@ -118,11 +118,11 @@ bash -n "$tmp/apply-plan.sh"
   REMOVED=()
   # shellcheck disable=SC2034 # consumed by sourced update function
   MERGED=()
-  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  # shellcheck disable=SC2317,SC2329 # called by dynamically sourced apply_plan
   validate_plan_row() { [[ "$1" =~ ^(NEW|OUTDATED|USER|LEGACY|BOTH|ORPHANED)$ ]]; }
-  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  # shellcheck disable=SC2317,SC2329 # called by dynamically sourced apply_plan
   warn() { printf '%s\n' "$*" >>"$tmp/yazi-warnings"; }
-  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  # shellcheck disable=SC2317,SC2329 # called by dynamically sourced apply_plan
   install_live_file() {
     local rel="$1" source="$2" dest="$3"
     [[ -f "$source" ]] || return 1
@@ -130,7 +130,7 @@ bash -n "$tmp/apply-plan.sh"
     cp -- "$source" "$dest"
     CHANGED+=("$rel")
   }
-  # shellcheck disable=SC2329 # called by dynamically sourced apply_plan
+  # shellcheck disable=SC2317,SC2329 # called by dynamically sourced apply_plan
   remove_live_file() {
     local rel="$1" dest="$2"
     rm -f -- "$dest"

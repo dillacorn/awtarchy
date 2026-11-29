@@ -129,23 +129,64 @@ def save_preference(mode: str):
             os.unlink(path)
 
 
+def pointer_modifier() -> str:
+    result = subprocess.run(["umbriel", "config", "get", "general.mod_key", "--json"],
+                            check=True, capture_output=True, text=True, timeout=5)
+    value = json.loads(result.stdout)
+    if isinstance(value, dict) and "ok" in value:
+        value = value["ok"]
+    if not isinstance(value, dict) or not isinstance(value.get("value"), str):
+        raise ValueError("Umbriel did not report its native pointer modifier")
+    return value["value"]
+
+
+def apply_pointer_modifier(mode: str):
+    # Managed keyboard chords name modifiers explicitly, never using Mod.
+    desired = "Alt" if mode == "default" else "Super"
+    if pointer_modifier() == desired:
+        return
+    subprocess.run(["umbriel", "config", "set", "general.mod_key", json.dumps(desired)],
+                   check=True, capture_output=True, text=True, timeout=5)
+    if pointer_modifier() != desired:
+        raise ValueError("Umbriel did not confirm pointer modifier " + desired)
+
+
+def transition(current: str, target: str):
+    try:
+        # Do not change submap if the native modifier operation is unsupported.
+        apply_pointer_modifier(target)
+        current = active()
+        if current != target:
+            if current != "default":
+                subprocess.run(["umbriel", "msg", "submap", "reset"],
+                               check=True, capture_output=True, text=True, timeout=5)
+                if active() != "default":
+                    raise ValueError("Umbriel did not clear the previous submap")
+            if target != "default":
+                subprocess.run(["umbriel", "msg", "submap", target],
+                               check=True, capture_output=True, text=True, timeout=5)
+        actual = active()
+        if actual != target:
+            raise ValueError("Umbriel rejected submap: expected " + target + ", got " + actual)
+        apply_pointer_modifier(actual)
+        publish(actual)
+    except (ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        # Recover against the actual native mode, including a partial transition.
+        try:
+            actual = active()
+            publish(actual)
+            apply_pointer_modifier(actual)
+        except (ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as recovery:
+            print("Awtarchy Umbriel pointer recovery: " + str(recovery), file=sys.stderr)
+        raise
+
+
 def restore():
     remembered = remembered_mode()
     current = active()
     # Only restore onto a fresh default session, not a user's native mode.
-    if remembered != "default" and current == "default":
-        try:
-            subprocess.run(["umbriel", "msg", "submap", remembered],
-                           check=True, capture_output=True, text=True, timeout=5)
-        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            publish(active())
-            raise
-        current = active()
-        publish(current)
-        if current != remembered:
-            raise ValueError("Umbriel did not confirm restored " + remembered + " mode")
-        return
-    publish(current)
+    target = remembered if current == "default" else current
+    transition(current, target)
 
 
 def command(action: str, name: str | None = None):
@@ -165,19 +206,8 @@ def command(action: str, name: str | None = None):
     if action not in ("toggle", "reset"):
         raise ValueError("Usage: mode-control.py status|sync|restore|reset|toggle noalt|mouse|vm")
     target = name if action == "toggle" and current != name else "default"
-    if current != target:
-        if current != "default":
-            subprocess.run(["umbriel", "msg", "submap", "reset"],
-                           check=True, capture_output=True, text=True, timeout=5)
-            if active() != "default":
-                raise ValueError("Umbriel did not clear the previous submap")
-        if target != "default":
-            subprocess.run(["umbriel", "msg", "submap", target],
-                           check=True, capture_output=True, text=True, timeout=5)
-    actual = active()
-    publish(actual)
-    if actual != target:
-        raise ValueError("Umbriel rejected submap: expected " + target + ", got " + actual)
+    transition(current, target)
+    actual = target
     save_preference(actual)
     if actual != current and shutil.which("notify-send"):
         label = (current + " submap: OFF" if actual == "default"

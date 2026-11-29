@@ -32,10 +32,12 @@ for key, action in resize_actions.items():
     binding = f"bindsym Mod4+Control+{key} {action}"
     assert blocks["noalt"].splitlines().count("    " + binding) == 1, binding
     assert ("bindsym Mod1+Control+" + key) not in blocks["noalt"]
-# The noalt mode keeps Hyprland's explicitly allowed Alt shortcuts
-# plus Super wallpaper, monitor-transfer, editor and brightness aliases.
+# NoAlt releases Alt-only chords while retaining Super and explicit
+# Super+Alt utility/mode chords.
+assert not any(line.strip().startswith("bindsym Mod1+")
+               for line in blocks["noalt"].splitlines())
 for line in (
-    "bindsym Mod1+space exec bash $trial/ipc.sh notifications hideFirstPopup",
+    "bindsym Mod4+space exec bash $trial/ipc.sh notifications hideFirstPopup",
     "bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle",
     "bindsym Mod4+Shift+w exec bash $trial/awtwall.sh --random-current",
     "bindsym Mod4+Control+w exec bash $trial/awtwall.sh --random-all",
@@ -50,7 +52,8 @@ for line in (
     assert blocks["noalt"].splitlines().count("    " + line) == 1, line
 assert "fuzzel" not in config
 assert "Mod4+2 workspace number 2" in blocks["noalt"]
-assert "Mod1+Tab exec python3 $trial/focus-cycle.py next" in blocks["noalt"]
+assert "Mod4+Tab exec python3 $trial/focus-cycle.py next" in blocks["noalt"]
+assert "Mod4+Shift+Tab exec python3 $trial/focus-cycle.py prev" in blocks["noalt"]
 assert "Mod4+Mod1+2 workspace number 2" in blocks["vm"]
 assert "Mod4+Mod1+Shift+2 move container to workspace number 2" in blocks["vm"]
 assert "button1" not in blocks["mouse"]
@@ -60,7 +63,7 @@ assert "'/sway/awtarchy/scripts/mode-control.sh'" in render
 assert '[bar.mouseSubmapScript, "toggle", "mouse"]' in render
 assert 'boolean:transient:true' in (TRIAL / "mode-control.sh").read_text()
 assert 'submap: ON' in (TRIAL / "mode-control.sh").read_text()
-assert 'Mouse submap (Alt+drag still required)' in render
+assert 'Mouse submap (Super+drag still required)' in render
 assert 'Current mode: ' not in render
 flyout = (TRIAL / "SwayFlyoutWindow.qml").read_text()
 assert '((cornerRole || notificationRole) && (placement === "top"' in flyout

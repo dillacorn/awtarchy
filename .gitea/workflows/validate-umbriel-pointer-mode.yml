@@ -1,0 +1,67 @@
+name: Focused compositor regressions
+# Narrow acceptance candidate only. Never replaces full main/release validation.
+on:
+  push:
+    branches:
+      - fix/umbriel-mode-mouse-modifier
+      - fix/portal-session-recovery
+
+permissions:
+  contents: read
+
+jobs:
+  pointer-mode:
+    runs-on: ci-light
+    timeout-minutes: 10
+    steps:
+      - name: Verify isolation and install Git
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /.dockerenv
+          test ! -S /var/run/docker.sock
+          test ! -e /etc/gitea-runner
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends git ca-certificates util-linux jq procps
+      - name: Verify exact private checkout
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          EXPECTED_SHA: ${{ github.sha }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$JOB_TOKEN"
+          test "${GITEA_ACTIONS:-}" = "true"
+          [[ "$SERVER_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$ ]]
+          [[ "${SERVER_URL,,}" != https://github.com && "${SERVER_URL,,}" != https://api.github.com ]]
+          test "$REPOSITORY" = "dillacorn/awtarchy"
+          askpass="$(mktemp)"
+          trap 'rm -f -- "$askpass"' EXIT
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$JOB_TOKEN"' > "$askpass"
+          chmod 700 "$askpass"
+          git init -q .
+          git remote add origin "$SERVER_URL/$REPOSITORY.git"
+          GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.followRedirects=false fetch --depth=1 "https://x-access-token@${SERVER_URL#https://}/$REPOSITORY.git" "$EXPECTED_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git remote get-url origin)" = "$SERVER_URL/$REPOSITORY.git"
+      - name: Test native mode transitions without root
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          git archive HEAD | tar -xf - -C "$work"
+          chown -R nobody:nogroup "$work"
+          runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-umbriel-mode-persistence.py"
+          runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-portal-session.py"
+          if [[ "${GITHUB_REF_NAME:-}" == fix/portal-session-recovery ]]; then
+            for script in compositors/sway/setup.sh compositors/sway/session.sh compositors/umbriel/session.sh; do
+              bash -n "$work/$script"
+            done
+            runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-sway-sync.py"
+            runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-umbriel-trial.py"
+          fi

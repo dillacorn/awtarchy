@@ -119,7 +119,37 @@ notifications_enabled() {
         "$QUICKSHELL_STATE_FILE" 2>/dev/null || printf 'true') == true ]]
 }
 
+private_source_enabled() {
+    local path="$HOME_DIR/.local/state/awtarchy/private-update-source.json"
+    [[ -e "$path" || -L "$path" ]]
+}
+
+private_source() {
+    local helper="$DATA_HOME/awtarchy/awtarchy-source.py"
+    [[ -f "$helper" && ! -L "$helper" && -O "$helper" ]] || return 1
+    python3 "$helper" "$@"
+}
+
 api_get() {
+    if private_source_enabled; then
+        local path="${1#"$API_ROOT"}" revision
+        case "$path" in
+            /releases/latest) private_source api "$path" ;;
+            '/releases?per_page=100') private_source api '/releases?limit=100' ;;
+            /commits/main)
+                revision="$(private_source branch-head main)" || return 1
+                valid_oid "$revision" || return 1
+                printf '{"sha":"%s"}\n' "$revision"
+                ;;
+            '/contents/local/bin/awtarchy?ref=main'|'/contents/local/share/awtarchy/awtarchy-runtime.sh?ref=main')
+                # check_maintenance_refresh already resolved this exact main head.
+                valid_oid "${main_revision:-}" || return 1
+                private_source api "${path%main}$main_revision"
+                ;;
+            *) return 1 ;;
+        esac
+        return $?
+    fi
     curl -fsSL \
         --connect-timeout 5 \
         --max-time 15 \
@@ -199,7 +229,13 @@ open_release_page() {
     local target="$1"
     valid_stable_tag "$target" || return 0
     command -v xdg-open >/dev/null 2>&1 || return 0
-    xdg-open "https://github.com/${REPOSITORY}/releases/tag/${target}" >/dev/null 2>&1 || true
+    if private_source_enabled; then
+        local origin
+        origin="$(private_source origin)" || return 0
+        xdg-open "$origin/${REPOSITORY}/releases/tag/${target}" >/dev/null 2>&1 || true
+    else
+        xdg-open "https://github.com/${REPOSITORY}/releases/tag/${target}" >/dev/null 2>&1 || true
+    fi
 }
 
 record_stable_notification() {

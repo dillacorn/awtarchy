@@ -41,6 +41,11 @@ curl_args() {
   CURL_ARGS=()
 }
 
+# This fixture tests the public JSON path, without any configured private source.
+private_source_enabled() {
+  return 1
+}
+
 # These globals are consumed by the dynamically extracted function below.
 # shellcheck disable=SC2034
 REPO_OWNER=dillacorn

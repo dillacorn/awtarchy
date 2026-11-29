@@ -1858,3 +1858,9 @@ a4347bffa583e5ca4e4f1af0b11c052d2af663cded86f63c478b44deb92fd249	.config/quicksh
 # Immediate secure-lock sound and routed password retry feedback.
 6eb9df65493463836d081a3c035083f6bb268bd34b20384d478ed33cd1ed3856	.config/quickshell/awtarchy-lock/shell.qml
 5f5b137620a2dfa525096dfe1a77af1107f87237ceaa337214554aa5bf5702ce	.config/quickshell/awtarchy-lock/LockSurface.qml
+
+# Retired reporting hooks, source-aware notifications and NoAlt bindings.
+7a0ab90d330fdc88f10ddcdb6afb162abce210a4ecce5bb1ed8cfba9ac27d3a3	.config/hypr/scripts/quickshell.sh
+ddd5b27a120f9bb7b31e91a357f1c71bb8613ec732cca0f79608a87e3a2319ad	.config/hypr/scripts/quickshell_resume_recover.sh
+5accce584d1bc82a6a1f5a8f17a79801e7c0a3ba7a024cc10fccd3100215676d	.config/hypr/scripts/quickshell_update_notifications.sh
+cd42c88c9f043d17a7b05a6181dd49f8957f1883bf4bb2f88cbe41a6a630bf26	.config/hypr/hyprland.lua

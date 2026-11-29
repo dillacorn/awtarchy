@@ -94,6 +94,21 @@ grep -Fq '{ leaf = "workspacesOut", enabled = 0,' "$HYPRLAND_CONFIG" \
 grep -Fq '{ leaf = "specialWorkspace", enabled = 1,' "$HYPRLAND_CONFIG" \
   || fail "special workspace animation default changed unexpectedly"
 
+# NoAlt must not capture an Alt-only chord, including window cycling.
+python3 - "$HYPRLAND_CONFIG" <<'PY'
+import re
+import sys
+from pathlib import Path
+source = Path(sys.argv[1]).read_text()
+block = source.split('hl.define_submap("noalt", function()', 1)[1].split('\nend)', 1)[0]
+assert not re.search(r'^\s*(?:\{\s*|hl\.bind\()?\s*"ALT \+', block, re.M)
+for chord in ("SUPER + TAB", "SUPER + SHIFT + TAB", "SUPER + mouse:272",
+              "SUPER + mouse:273", "SUPER + ALT + N"):
+    assert '"' + chord + '"' in block, chord
+for chord in ("ALT + TAB", "ALT + mouse:272", "ALT + mouse:273"):
+    assert '"' + chord + '"' in source.split('hl.define_submap("noalt", function()', 1)[0], chord
+PY
+
 bash "$ROOT/tests/test-color-adjustment-keybinds.sh"
 
 printf 'Lua validation tests passed.\n'

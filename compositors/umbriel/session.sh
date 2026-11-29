@@ -31,6 +31,10 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
 fi
 # start-umbriel has already imported graphical session values to systemd.
 trial="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/scripts"
+# One-shot portal reconciliation; a failure must never skip desktop startup.
+if [[ -f "$trial/portal_session.py" && ! -L "$trial/portal_session.py" ]]; then
+    python3 "$trial/portal_session.py" || true
+fi
 # Restore the independent noalt preference once after IPC is ready, then publish
 # the actual native mode before Quickshell reads bar state.
 if [[ -f "$trial/mode-control.py" && ! -L "$trial/mode-control.py" ]]; then

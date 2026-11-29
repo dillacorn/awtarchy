@@ -22,7 +22,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | App workspace assignments (1-10) | Native app_id/XWayland class and title rules aligned with Hyprland, including YouTube Music/Telegram Web; CI contract, runtime verify | Native app_id/title rules aligned with Hyprland, including XWayland `com.github.th_ch.youtube_music` → workspace 5; CI contract, runtime verify |
 | Focus on hover | Native Sway policy | Native sloppy focus |
 | Tiled-border drag without modifier | Compositor limitation | Compositor limitation |
-| Hyprland pointer-only mouse submap | Alt drag required | Alt drag required |
+| Hyprland pointer-only mouse submap | Super drag required | Super drag required |
 | Global floating-only preference | Persistent Sway-only preference; native new-window IPC listener while Quickshell is active; runtime verify | User verified working |
 | Inline display scale | Native Sway readback and saved per-output scale; runtime verify | Native backend; runtime verify |
 | Quickshell DDC brightness | Adapted | User verified working |
@@ -97,7 +97,7 @@ display state takes priority. These source checks do not prove live behavior.
 | Alt+Shift+R / Super+Shift+R flip focused split | `split toggle`; explicit reload moved to Super+Alt+Shift+R | `layout-toggle-split` |
 | Alt+R / Super+R Hyprland `swapsplit` | Approximate `split toggle`, not child-swap parity | No exact native child-swap shortcut |
 | Alt+Tab, floating/fullscreen, scratchpad, pinned, window switching | Native or Sway-only helper, geometry differences | Native or Umbriel helper, geometry differences |
-| Default/noalt/mouse/vm modes | Native Sway modes; Alt-mouse still required in mouse mode | Native Umbriel submaps; Alt-mouse still required in mouse mode |
+| Default/noalt/mouse/vm modes | Native modes; Super-mouse required for window dragging in all modes | Native submaps; Super-mouse required for window dragging in all modes |
 | Media keys | Shared Spotify / YouTube Music / other play-pause priority; native window PID adapter and metadata fallback | Same shared priority and native PID adapter; next/previous remain native playerctl |
 | Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
 | Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |

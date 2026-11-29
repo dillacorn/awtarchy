@@ -233,9 +233,9 @@ xwayland enable
 
 set $alt Mod1
 set $super Mod4
-floating_modifier Mod1 normal
+floating_modifier Mod4 normal
 
-# Alt handles window dragging; Alt and Super shortcuts are listed below.
+# Super handles native window dragging in every mode; Alt keyboard aliases remain in default mode.
 
 # ───────────────────────────────────────────────────────────────────────────────
 # LAUNCHERS / COMMANDS
@@ -476,7 +476,6 @@ bindsym Print exec bash $trial/capture.sh output
 # Native Sway modes deliberately do not modify the Hyprland configuration.
 # Keep toggles accessible in every mode, even behind a keyboard inhibitor.
 mode "noalt" {
-    bindsym Mod1+p exec bash $trial/ipc.sh launcher toggle
     bindsym Mod4+d exec bash $trial/ipc.sh launcher toggle
     bindsym Mod4+p exec bash $trial/ipc.sh powermenu begin
     bindsym Mod4+n exec bash $trial/ipc.sh notifications toggle
@@ -486,13 +485,9 @@ mode "noalt" {
     bindsym Mod4+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
     bindsym Mod4+Mod1+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
     bindsym Mod4+Return exec foot
-    bindsym Mod1+Shift+Return exec foot
     bindsym Mod4+Shift+Return exec foot
-    bindsym Mod1+Shift+b exec python3 $trial/toggle-utility.py btop
     bindsym Mod4+Shift+b exec python3 $trial/toggle-utility.py btop
-    bindsym Mod1+Shift+m exec python3 $trial/toggle-utility.py maccel
     bindsym Mod4+Shift+m exec python3 $trial/toggle-utility.py maccel
-    bindsym Mod1+v exec python3 $trial/toggle-utility.py wiremix
     bindsym Mod4+v exec python3 $trial/toggle-utility.py wiremix
     bindsym Mod4+Control+m exec python3 $trial/toggle-utility.py displays
     bindsym Mod4+Mod1+e exec bash $trial/ipc.sh control toggleLockscreenEditor
@@ -512,19 +507,12 @@ mode "noalt" {
     bindsym Mod4+Shift+e exec foot yazi
     bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
     bindsym Mod4+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym Mod1+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym Mod1+Control+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym Mod1+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym Mod1+Control+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
     bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle
-    bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
     bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
-    bindsym Mod1+Tab exec python3 $trial/focus-cycle.py next
-    bindsym Mod1+Shift+Tab exec python3 $trial/focus-cycle.py prev
+    bindsym Mod4+Tab exec python3 $trial/focus-cycle.py next
+    bindsym Mod4+Shift+Tab exec python3 $trial/focus-cycle.py prev
     bindsym Mod4+q kill
     bindsym Mod4+Shift+q kill
-    bindsym Mod1+Shift+q kill
-    bindsym Mod1+F4 kill
     bindsym Mod4+f floating toggle
     bindsym Mod4+Control+f fullscreen toggle
     bindsym Mod4+r split toggle
@@ -611,7 +599,7 @@ mode "noalt" {
 # ───────────────────────────────────────────────────────────────────────────────
 
 # Stock Sway cannot dynamically change floating_modifier per input mode.
-# Unmodified mouse clicks must remain functional; Alt+drag/resize persists.
+# Unmodified mouse clicks remain functional; Super+drag/resize persists.
 mode "mouse" {
     bindsym --inhibited Mod4+Mod1+n exec bash $trial/mode-control.sh toggle noalt
     bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse

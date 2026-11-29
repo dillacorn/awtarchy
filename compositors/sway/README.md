@@ -8,7 +8,7 @@ SwayFX is deferred and must never be installed alongside Sway.
 ## Lesson from Jay and Mango
 
 The actual config/hypr/hyprland.lua, its scripts, and Quickshell UI are the
-acceptance specification. Native numbered workspaces, gaps, pointer, ALT+mouse,
+acceptance specification. Native numbered workspaces, gaps, pointer, SUPER+mouse,
 ALT+TAB, floating Foot utilities, monitor settings and Quickshell shortcuts
 must be evaluated together. Source/CI successes are not live-session proof.
 Jay failed these checks; Mango tags did not match expected workspaces.
@@ -59,7 +59,7 @@ Automated checks cover source and configuration; hardware-specific behavior stil
 | Hyprland feature | Awtarchy Sway |
 | --- | --- |
 | 6px inner/9px outer gaps | Native config |
-| ALT+mouse drag and resize | Native Sway modifier |
+| SUPER+mouse drag and resize | Native Sway modifier (global, including mouse mode) |
 | ALT+TAB / ALT+SHIFT+TAB | Native Sway focus when only tiled applications exist; Sway-only focused-workspace leaf cycling bridges floating and tiled application windows |
 | Workspaces 1-10 | Native; not tags |
 | Move whole workspace to monitor | Directional Sway command |
@@ -88,7 +88,7 @@ Automated checks cover source and configuration; hardware-specific behavior stil
 | Digital vibrance via shaders | **No confirmed native equivalent** |
 | Hyprland blur/animations/rounding | **Not provided by standard Sway** |
 | Hyprland special-workspace geometry | Native Sway scratchpad differs |
-| noalt/mouse/vm submaps | Native Sway mode toggles via Super+Alt+N/M/V. `noalt` retains Super desktop shortcuts; `vm` reserves Super+Alt host controls. The bar mouse icon toggles/reset the compositor mode. Stock Sway cannot perform Hyprland-style unmodified mouse drag/resize through mode blocks: Alt+mouse remains required in `mouse` mode. |
+| noalt/mouse/vm submaps | Native Sway mode toggles via Super+Alt+N/M/V. `noalt` retains Super desktop shortcuts; `vm` reserves Super+Alt host controls. The bar mouse icon toggles/reset the compositor mode. Stock Sway cannot perform Hyprland-style unmodified mouse drag/resize through mode blocks: Super+mouse remains required in `mouse` mode. NoAlt releases Alt-only keyboard chords while preserving explicit Super+Alt controls. |
 | Per-window Quickshell flyout placement | QML layer-shell anchors update without post-map Sway move/resize commands; live test required |
 | Hyprland-specific utilities | Must be handled individually, not dispatched blindly |
 
@@ -268,7 +268,7 @@ review the compositor manager's installation plan, and preserve Hyprland.
    package operations and imported Sway output block before reboot.
 3. Select Sway (Awtarchy Trial) in Ly after reboot.
 4. Confirm visible cursor; 400/240Hz modes; 6/9px gaps; window decorations;
-   ALT+mouse; ALT+TAB; btop float/size; numbered workspaces; moving an entire
+   SUPER+mouse; ALT+TAB in default mode; btop float/size; numbered workspaces; moving an entire
    workspace up and back down.
 5. Confirm native Quickshell workspace bar and control IPC. From a Sway terminal,
    run: qs -c awtarchy-sway ipc call control ping

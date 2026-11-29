@@ -13,8 +13,8 @@ WIREGUARD_PRIVILEGED="${ROOT}/local/libexec/awtarchy/wireguard-helper"
 SCXCTL_PRIVILEGED="${ROOT}/local/libexec/awtarchy/scxctl-helper"
 GIF_CAPTURE="${ROOT}/config/hypr/scripts/gif_capture.sh"
 RESIZE_TOGGLE="${ROOT}/config/hypr/scripts/toggle_resize_if_ok.sh"
-VALIDATE_WORKFLOW="${ROOT}/.github/workflows/validate-awtarchy.yml"
-ANTISPAM_WORKFLOW="${ROOT}/.github/workflows/antispam-pr-labeler.yml"
+VALIDATE_WORKFLOW="${ROOT}/.gitea/workflows/validate-private-source.yml"
+NATIVE_WORKFLOW="${ROOT}/.gitea/workflows/validate-native-arch.yml"
 TMPD="$(mktemp -d)"
 trap 'rm -rf -- "$TMPD"' EXIT
 
@@ -318,13 +318,19 @@ assert_contains "$WIREGUARD" 'WIREGUARD_HELPER="/usr/local/libexec/awtarchy/wire
 # shellcheck disable=SC2016
 assert_not_contains "$WIREGUARD" 'exec pkexec "$WG_QUICK" "$action" "$conf"'
 
-# Workflow dependencies that receive repository context or a token are pinned
-# to reviewed commits. The PR labeler gets only the permission it needs.
-assert_contains "$VALIDATE_WORKFLOW" \
-  'uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0'
-assert_contains "$ANTISPAM_WORKFLOW" 'permissions:'
-assert_contains "$ANTISPAM_WORKFLOW" 'pull-requests: write'
-assert_contains "$ANTISPAM_WORKFLOW" \
-  'uses: PraiseXI/AntiSpamPRLabeler@6dceeed42338b61e9d2957a124f170efee7aaf7a # v1.2.0'
+# Private CI uses exact read-only checkout, with no third-party actions or
+# automated issue/release publishers.
+[[ ! -d "$ROOT/.github/workflows" ]] || fail 'GitHub Actions were restored'
+for workflow in "$VALIDATE_WORKFLOW" "$NATIVE_WORKFLOW"; do
+  [[ -f "$workflow" ]] || fail 'Missing private validation workflow'
+  assert_contains "$workflow" 'contents: read'
+  assert_contains "$workflow" 'test ! -S /var/run/docker.sock'
+  assert_contains "$workflow" 'http.followRedirects=false'
+  # shellcheck disable=SC2016
+  assert_contains "$workflow" 'test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"'
+  assert_not_contains "$workflow" 'uses:'
+  assert_not_contains "$workflow" 'contents: write'
+  assert_not_contains "$workflow" 'pull-requests: write'
+done
 
 printf 'PASS: installer, updater, and privileged helper security boundaries\n'

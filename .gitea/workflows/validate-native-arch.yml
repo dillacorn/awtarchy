@@ -1,0 +1,56 @@
+name: Awtarchy native Arch validation
+
+on:
+  push:
+    branches:
+      - ci/complete-private-validation
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-arch:
+    runs-on: ci-light
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify isolation and install native parsers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /.dockerenv
+          test ! -S /var/run/docker.sock
+          test ! -e /etc/gitea-runner
+          test "$(id -u)" -eq 0
+          test "$(id -u nobody)" -ne 0
+          pacman -Syu --noconfirm --needed git python bash sway swayidle jq qt6-declarative diffutils foot ca-certificates util-linux
+      - name: Verify exact private checkout
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          EXPECTED_SHA: ${{ github.sha }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$JOB_TOKEN"
+          test "${GITEA_ACTIONS:-}" = "true"
+          [[ "$SERVER_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$ ]]
+          [[ "${SERVER_URL,,}" != https://github.com && "${SERVER_URL,,}" != https://api.github.com ]]
+          test "$REPOSITORY" = "dillacorn/awtarchy"
+          askpass="$(mktemp)"
+          trap 'rm -f -- "$askpass"' EXIT
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$JOB_TOKEN"' > "$askpass"
+          chmod 700 "$askpass"
+          git init -q .
+          git remote add origin "$SERVER_URL/$REPOSITORY.git"
+          GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.followRedirects=false fetch --depth=1 "https://x-access-token@${SERVER_URL#https://}/$REPOSITORY.git" "$EXPECTED_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git remote get-url origin)" = "$SERVER_URL/$REPOSITORY.git"
+      - name: Parse native configs as unprivileged user
+        shell: bash
+        run: bash .gitea/ci/validate-native-arch.sh

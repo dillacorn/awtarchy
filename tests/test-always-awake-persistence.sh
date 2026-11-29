@@ -50,7 +50,14 @@ run_idle() {
 
 wait_gone() {
   local pid="$1"
-  for _ in {1..50}; do kill -0 "$pid" 2>/dev/null || return 0; /bin/sleep 0.02; done
+  local state
+  for _ in {1..150}; do
+    kill -0 "$pid" 2>/dev/null || return 0
+    state="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+    # Containers without a reaping PID 1 can retain exited orphan zombies.
+    [[ "$state" == Z* ]] && return 0
+    /bin/sleep 0.02
+  done
   return 1
 }
 
@@ -68,6 +75,7 @@ grep -Fq '"persistent":true' <<<"$status" || fail "status does not expose the pe
 pid1="$(<"$inhibitor_state")"
 kill "$pid1"
 wait_gone "$pid1" || fail "first inhibitor did not exit"
+[[ ! -e "$inhibitor_state" ]] || fail "first inhibitor did not run its cleanup"
 rm -rf -- "$run1"
 run2="$TMP/run2"
 [[ "$(run_idle "$run2" mode)" == always-awake ]] || fail "persistent Always Awake did not restore in a fresh runtime directory"
@@ -80,6 +88,7 @@ run_idle "$run2" unlock-always-awake
 pid2="$(<"$inhibitor_state")"
 kill "$pid2"
 wait_gone "$pid2" || fail "second inhibitor did not exit"
+[[ ! -e "$inhibitor_state" ]] || fail "second inhibitor did not run its cleanup"
 rm -rf -- "$run2"
 run3="$TMP/run3"
 [[ "$(run_idle "$run3" mode)" == off ]] || fail "unlocked Always Awake restored after simulated reboot"

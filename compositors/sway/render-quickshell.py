@@ -453,7 +453,7 @@ def render(source: Path, destination: Path, trial: Path):
                         '/sway/awtarchy/scripts/mode-control.sh')
                     text = text.replace(
                         'tooltip: "Toggle mouse submap"',
-                        'tooltip: "Mouse submap (Alt+drag still required)"')
+                        'tooltip: "Mouse submap (Super+drag still required)"')
                     # Retain the shared "Current submap" terminology for all
                     # supported compositors. The mouse mode cannot intercept
                     # bare pointer buttons in Sway or Umbriel.

@@ -14,7 +14,6 @@ STATE_LOCK_FILE="${STATE_FILE}.lock"
 START_LOCK_FILE="${STATE_DIR}/quickshell-start.lock"
 LEGACY_STATE_FILE="${CACHE_HOME}/waybar/state.json"
 LOG_FILE="${STATE_DIR}/quickshell.log"
-REPORT_SCRIPT="${AWTARCHY_REPORT_SCRIPT:-${CONFIG_HOME}/hypr/scripts/awtarchy_report_failure.sh}"
 CURSOR_THEME_SCRIPT="${AWTARCHY_CURSOR_THEME_SCRIPT:-${CONFIG_HOME}/hypr/scripts/quickshell_cursor_theme.sh}"
 PROC_ROOT="/proc"
 if [[ ${AWTARCHY_TEST_MODE:-0} == 1 && -n ${AWTARCHY_TEST_PROC_ROOT:-} ]]; then
@@ -248,20 +247,7 @@ wait_for_pids_stop() {
     return 1
 }
 
-report_quickshell_failure() {
-    local stage="$1"
-    [[ ${AWTARCHY_REPORT_SUPPRESS_QUICKSHELL:-0} != 1 ]] || return 0
-    [[ -f "$REPORT_SCRIPT" || -x "$REPORT_SCRIPT" ]] || return 0
-    bash "$REPORT_SCRIPT" capture quickshell "$stage" quickshell_not_ready || true
-}
-
-notify_pending_reports() {
-    [[ -f "$REPORT_SCRIPT" || -x "$REPORT_SCRIPT" ]] || return 0
-    bash "$REPORT_SCRIPT" notify-pending >/dev/null 2>&1 || true
-}
-
 start_shell() {
-    local report_stage="${1:-start}"
     local stable_pings=0 theme_restore="" desktop="${XDG_CURRENT_DESKTOP:-}"
 
     # Multiple login/startup paths can legitimately ask for Quickshell at the
@@ -282,7 +268,6 @@ start_shell() {
 
     if is_running; then
         flock -u 7
-        notify_pending_reports
         return 0
     fi
 
@@ -314,7 +299,6 @@ start_shell() {
             ((stable_pings += 1))
             if (( stable_pings >= 5 )); then
                 flock -u 7
-                notify_pending_reports
                 return 0
             fi
         else
@@ -325,7 +309,6 @@ start_shell() {
 
     flock -u 7
     printf 'quickshell.sh: Quickshell did not become ready; see %s\n' "$LOG_FILE" >&2
-    report_quickshell_failure "$report_stage"
     return 1
 }
 
@@ -394,16 +377,10 @@ stop_shell() {
 }
 
 restart_shell() {
-    local report_stage="${AWTARCHY_REPORT_FAILURE_STAGE:-restart}"
-    case "$report_stage" in
-        restart|restart_after_update) ;;
-        *) report_stage=restart ;;
-    esac
-
     # A soft QML reload cannot reliably discover newly installed component
     # files. Fully stop the current shell before starting the updated tree.
     stop_shell
-    start_shell "$report_stage"
+    start_shell
 }
 
 list_monitors() {
@@ -861,11 +838,11 @@ case "$cmd" in
 esac
 
 case "$cmd" in
-    start) start_shell start ;;
+    start) start_shell ;;
     stop) stop_shell ;;
     restart) restart_shell ;;
     status) status ;;
-    enable) set_global_enabled true; flock -u 8; start_shell start ;;
+    enable) set_global_enabled true; flock -u 8; start_shell ;;
     disable) set_global_enabled false ;;
     dump-state) ensure_state; cat "$STATE_FILE" ;;
     list-monitors) list_monitors ;;

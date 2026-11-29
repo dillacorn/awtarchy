@@ -62,24 +62,28 @@ export QUICKSHELL_RESUME_WAIT_INTERVAL=0
 export REPORT_LOG MANAGER_LOG
 
 run_failure() {
-  local scenario="$1" expected="$2" rc
+  local scenario="$1" rc
   : >"$REPORT_LOG"
   : >"$MANAGER_LOG"
   set +e
-  SCENARIO="$scenario" bash "$SCRIPT" >/dev/null 2>&1
+  SCENARIO="$scenario" bash "$SCRIPT" >"$TMP/recovery-output" 2>&1
   rc=$?
   set -e
-  [[ $rc -eq 1 ]]
-  grep -Fxq "$expected attempted=true succeeded=false" "$REPORT_LOG"
+  if [[ $rc -ne 1 ]]; then
+    cat "$TMP/recovery-output" >&2
+    printf "FAIL: scenario %s returned %s\n" "$scenario" "$rc" >&2
+    exit 1
+  fi
+  [[ ! -s "$REPORT_LOG" ]]
 }
 
-run_failure start_fail 'capture resume_recovery start quickshell_start_failed'
+run_failure start_fail
 grep -Fxq 'start suppress=1' "$MANAGER_LOG"
 
-run_failure restart_fail 'capture resume_recovery restart quickshell_restart_failed'
+run_failure restart_fail
 grep -Fxq 'restart suppress=1' "$MANAGER_LOG"
 
-run_failure final_missing 'capture resume_recovery final_validation expected_bars_missing'
+run_failure final_missing
 grep -Fxq 'restart suppress=1' "$MANAGER_LOG"
 
-printf 'quickshell resume reporting hook tests passed\n'
+printf 'PASS: resume recovery failures stay local\n'

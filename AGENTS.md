@@ -210,7 +210,7 @@ Desktop configuration
 Validation
     |
     +--> tests/
-    +--> .github/workflows/validate-awtarchy.yml
+    +--> .gitea/workflows/
 ```
 
 ## Current architecture
@@ -487,7 +487,7 @@ Important invariants:
 
 `tests/`
 
-`.github/workflows/validate-awtarchy.yml`
+`.gitea/workflows/`
 
 - Tests and CI are part of the project's behavioral specification.
 - Read the affected tests before changing behavior they cover.
@@ -640,6 +640,38 @@ Before modifying update/reset/migration behavior:
 Do not fix updater failures by indiscriminately deleting user state or replacing all user configuration unless that behavior is explicitly intended and tested.
 
 When recovery behavior is requested, preserve a safe rollback/fallback path where practical.
+
+### Private development and public distribution
+
+The private Git service may be used for development branches, CI, and
+maintainer-only release candidates. GitHub remains the default public
+distribution and update source. Never hard-code the private server, private
+account credentials, or a personal update preference into distributed
+configuration. A private source must be explicitly selected by its user and
+must survive managed configuration updates without becoming part of the
+managed baseline. A missing optional preference means public GitHub;
+an invalid private preference, authentication failure, or unavailable
+private repository must fail closed rather than fall back to GitHub.
+
+Keep branch testing, published stable releases, and release candidates
+distinct. Use private branches for ordinary testing; a private prerelease
+can mark an independently reviewable candidate, not a stable update.
+If a stable tag is later published on the public repository, it must
+identify the same immutable commit as the approved private stable tag.
+Verify both refs, publication state, release notes, and authorization;
+never overwrite or recreate a conflicting tag to achieve parity.
+The final approval gate applies to private and public publication separately.
+Do not enable inherited GitHub publication workflows on another Git host
+as an incidental part of adapting validation.
+
+Private transport is unprivileged, HTTPS-only, and read-only. Keep the
+repository selection and its credential local, owner-only, and separate
+from release-managed files. Do not place credentials in source archives,
+remotes, argument vectors, logs, or CI fixtures. Resolve releases through
+published metadata and actual Git refs (including peeled annotated tags),
+verify exact commit identity, and retain existing archive validation and
+personal-file preservation. A local transport test is not evidence of live
+server compatibility or desktop update success.
 
 ## Primary terminal and optional Alacritty
 
@@ -806,7 +838,7 @@ A release bridge or other automated release writer must run this validator as a 
 
 After publishing or editing a release, re-read the complete published body into a file and run the same validator against that published body before declaring the release complete. Continue to verify the release name, draft/prerelease state, target commit, and tag SHA separately; release-note validation does not replace tag/target verification.
 
-`tests/test-stable-release-notes-validator.sh`, `tests/test-install-update-docs.sh`, and `.github/workflows/validate-stable-release-notes.yml` are the permanent regression guards for this contract. Update the validator and its tests together when the intentionally supported stable-release structure changes.
+`tests/test-stable-release-notes-validator.sh` and `tests/test-install-update-docs.sh` are the permanent regression guards for this contract. Update the validator and its tests together when the intentionally supported stable-release structure changes.
 
 A GitHub release, Git tag, branch, release notes body, and repository documentation are different targets.
 
@@ -887,9 +919,9 @@ Relevant test families include, but are not limited to:
 - troubleshooting;
 - Lua validation.
 
-Use `.github/workflows/validate-awtarchy.yml` as the current reference for the complete CI validation set.
+Private validation runs on Gitea only. Do not create or enable GitHub Actions workflows or automated issue/release publishers. The historical complete validation inventory remains in Git at commit `61324849d4b3f3a0cda97beb67a8e8ea07b32510` (the former `.github/workflows/` directory). Port and verify applicable tests locally or in Gitea; focused private CI is not full validation. Require the complete applicable integration suite and native compositor validation before final release approval, and document any unavailable coverage. Do not weaken checks merely to satisfy CI.
 
-Draft CI may run the main integration step in focused mode only through `.github/scripts/ci-impact.py` after proving a successful **fully executed** integration step on a recent ancestor of the same PR, with the same base and a recognized leaf-only change. A focused result is not full validation, and must not become a reusable full baseline. Unknown/mixed changes, shared runtime/installer/compositor/lock-security changes, changed CI machinery, non-draft PRs, manual dispatch and main pushes must run the complete suite. Report focused and full results separately. Require a full exact-candidate integration pass before final merge/release approval; marking a PR ready for review or manually dispatching Validate Awtarchy runs full integration. Do not modify a publisher or relax the release gate to accommodate focused CI. Keep native compositor validation intact and extend focused scopes only with dependency review and regression coverage.
+Failure diagnostics remain local; do not reintroduce hosted automated issue reporting, pending submission prompts or network submission hooks. Historical client releases and deployed service retirement are separate from source changes.
 
 ### Runtime claims
 

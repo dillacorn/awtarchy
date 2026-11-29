@@ -402,9 +402,8 @@ assert all(r.get("default_floating") is not True
            if r.get("default_workspace") == "10")
 
 assert config["layout"]["mode"] == "dwindle"
-# Native Umbriel mouse grabs use the sole configured Mod key. Bind it to
-# Alt while retaining Awtarchy's Super keyboard navigation explicitly.
-assert config["general"]["mod_key"] == "Alt"
+# Native Umbriel mouse grabs use the sole configured Mod key, Super.
+assert config["general"]["mod_key"] == "Super"
 keybinds = config["keybinds"]
 assert keybinds["Super+1"] == "workspace-switch --name 1"
 for chord in ("Super+F", "Alt+F", "submap[noalt],Super+F", "submap[vm],Super+Alt+F"):
@@ -456,22 +455,20 @@ assert keybinds["submap[noalt],Super+Shift+R"] == "layout-toggle-split"
 assert keybinds["submap[vm],Super+Alt+Space"].endswith(
     "ipc.sh notifications hideFirstPopup")
 noalt_aliases = {
-    "Alt+P": "ipc.sh launcher toggle",
-    "Alt+Shift+Return": "spawn foot",
-    "Alt+Shift+B": "toggle-utility.py btop",
-    "Alt+Shift+M": "toggle-utility.py maccel",
-    "Alt+Shift+C": "foot --app-id awtarchy-qalc qalc",
-    "Alt+V": "toggle-utility.py wiremix",
-    "Alt+Tab": "window-focus-next",
-    "Alt+Shift+Tab": "window-focus-previous",
-    "Alt+F4": "window-close",
-    "Alt+Space": "ipc.sh notifications hideFirstPopup",
-    "Alt+Ctrl+Space": "ipc.sh notifications hideFirstPopup",
-    "Alt+Shift+Space": "ipc.sh notifications hideFirstPopup",
-    "Alt+Ctrl+Shift+Space": "ipc.sh notifications hideFirstPopup",
+    "Super+D": "ipc.sh launcher toggle",
+    "Super+Shift+Return": "spawn foot",
+    "Super+Shift+B": "toggle-utility.py btop",
+    "Super+Shift+M": "toggle-utility.py maccel",
+    "Super+Shift+C": "foot --app-id awtarchy-qalc qalc",
+    "Super+V": "toggle-utility.py wiremix",
+    "Super+Tab": "window-focus-next",
+    "Super+Shift+Tab": "window-focus-previous",
+    "Super+Q": "window-close",
+    "Super+Space": "ipc.sh notifications hideFirstPopup",
 }
 for chord, expected in noalt_aliases.items():
     assert keybinds["submap[noalt]," + chord].endswith(expected), chord
+assert not any(chord.startswith("submap[noalt],Alt+") for chord in keybinds)
 assert not any("fuzzel" in action for action in keybinds.values())
 assert "fuzzel" not in (TRIAL / "manage.sh").read_text()
 assert "control:toggleLockscreenEditor" in (TRIAL / "ipc.sh").read_text()
@@ -924,7 +921,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "awtarchy-umbriel-floating-windows-state" in floating
     assert "awtarchy-umbriel" in (rendered / "shell.qml").read_text()
     bar_labels = (rendered / "Bar.qml").read_text()
-    assert 'Mouse submap (Alt+drag still required)' in bar_labels
+    assert 'Mouse submap (Super+drag still required)' in bar_labels
     assert 'Current submap: ' in bar_labels
     home = root / "home"
     home.mkdir()

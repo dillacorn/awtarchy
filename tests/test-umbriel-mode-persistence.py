@@ -21,11 +21,21 @@ with tempfile.TemporaryDirectory(prefix="umbriel-noalt-") as d:
     binpath.mkdir()
     native = home / "native-mode"
     native.write_text("default")
+    modifier = home / "native-modifier"
+    modifier.write_text("Super")
     (binpath / "umbriel").write_text("""#!/usr/bin/env python3
 import json, os, pathlib, sys
 mode = pathlib.Path(os.environ["MOCK_MODE_FILE"])
 args = sys.argv[1:]
-if args == ["submap", "--json"]:
+modifier = pathlib.Path(os.environ["MOCK_MODIFIER_FILE"])
+if args == ["config", "get", "general.mod_key", "--json"]:
+    print(json.dumps({"value": modifier.read_text(), "override": True}))
+elif args[:3] == ["config", "set", "general.mod_key"] and len(args) == 4:
+    if os.environ.get("MOCK_MOD_REJECT") == "1":
+        sys.exit(9)
+    if os.environ.get("MOCK_MOD_NOOP") != "1":
+        modifier.write_text(json.loads(args[3]))
+elif args == ["submap", "--json"]:
     if os.environ.get("MOCK_NO_IPC") == "1":
         sys.exit(7)
     print(json.dumps({"ok": mode.read_text()}))
@@ -40,6 +50,7 @@ else:
     env = dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(runtime),
                XDG_STATE_HOME=str(statehome), XDG_CURRENT_DESKTOP="Umbriel",
                WAYLAND_DISPLAY="wayland-test", MOCK_MODE_FILE=str(native),
+               MOCK_MODIFIER_FILE=str(modifier),
                PATH=str(binpath) + os.pathsep + os.environ["PATH"])
     live_state = runtime / "awtarchy-umbriel-submap"
     preference = statehome / "awtarchy/umbriel-submap"
@@ -53,6 +64,14 @@ else:
     assert native.read_text() == "default"
     assert live_state.read_text() == ""
     assert not preference.exists()  # mere sync never saves a preference
+    assert modifier.read_text() == "Alt"
+    for rejection in ("MOCK_MOD_REJECT", "MOCK_MOD_NOOP"):
+        result = call("toggle", "noalt", **{rejection: "1"})
+        assert result.returncode != 0
+        assert native.read_text() == "default"
+        assert modifier.read_text() == "Alt"
+        assert not preference.exists()
+
 
     # All three native submaps restore from independent user-owned state.
     for mode in ("noalt", "mouse", "vm"):
@@ -61,16 +80,20 @@ else:
         assert native.read_text() == mode
         assert live_state.read_text() == mode
         assert preference.read_text() == mode + "\n"
+        assert modifier.read_text() == "Super"
         assert preference.stat().st_mode & 0o077 == 0
         native.write_text("default")
+        modifier.write_text("Alt")
         live_state.unlink(missing_ok=True)
         result = call("restore")
         assert result.returncode == 0, (mode, result.stderr)
         assert native.read_text() == mode
         assert live_state.read_text() == mode
+        assert modifier.read_text() == "Super"
         assert call("toggle", mode).returncode == 0
         assert native.read_text() == "default"
         assert preference.read_text() == ""
+        assert modifier.read_text() == "Alt"
         assert call("restore").returncode == 0
         assert native.read_text() == "default"
 
@@ -81,6 +104,7 @@ else:
     assert native.read_text() == "default"
     assert live_state.read_text() == ""
     assert preference.read_text() == "mouse\n"
+    assert modifier.read_text() == "Alt"
     assert call("restore").returncode == 0
     assert native.read_text() == "mouse"
 
@@ -114,6 +138,7 @@ else:
     native.write_text("vm")  # don't override a mode picked by a custom startup
     assert call("restore").returncode == 0
     assert native.read_text() == "vm"
+    assert modifier.read_text() == "Super"
     assert live_state.read_text() == "vm"
     assert preference.read_text() == "noalt\n"
 

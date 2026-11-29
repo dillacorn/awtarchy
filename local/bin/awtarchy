@@ -25,6 +25,20 @@ log()  { printf '%s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
+private_source_enabled() {
+  local path="$TARGET_HOME/.local/state/awtarchy/private-update-source.json"
+  [[ -e "$path" || -L "$path" ]]
+}
+
+private_source() {
+  local helper="$INSTALL_DIR/awtarchy-source.py"
+  [[ -f "$helper" && ! -L "$helper" && -O "$helper" ]] || {
+    printf 'ERROR: Private source helper missing or unsafe; refresh from a trusted checkout.\n' >&2
+    return 1
+  }
+  HOME="$TARGET_HOME" python3 "$helper" "$@"
+}
+
 root_free_mib() {
   local available_kib=""
   available_kib="$(/usr/bin/df -Pk / 2>/dev/null | awk 'NR == 2 { print $4 }')"
@@ -282,6 +296,10 @@ curl_args() {
 }
 
 latest_release_tag() {
+  if private_source_enabled; then
+    private_source latest
+    return $?
+  fi
   have curl || return 1
   have python3 || return 1
   curl_args api
@@ -350,6 +368,10 @@ resolve_published_release_tag_commit() {
   local -a object_fields=()
   local -A seen=()
 
+  if private_source_enabled; then
+    private_source release-commit "$tag"
+    return $?
+  fi
   have curl || return 1
   have python3 || return 1
   tag_enc="$(urlencode_ref "$tag")" || return 1
@@ -409,6 +431,10 @@ PY
 commit_has_quickshell_payload() {
   local revision="$1"
   [[ $revision =~ ^[0-9a-f]{40}$ ]] || return 1
+  if private_source_enabled; then
+    private_source has-file "$revision" local/share/awtarchy/quickshell-managed-history.sha256
+    return $?
+  fi
   have curl || return 1
   curl_args api
   curl "${CURL_ARGS[@]}" \
@@ -422,6 +448,15 @@ commit_has_quickshell_payload() {
 release_has_quickshell_payload() {
   local tag="$1" revision=""
   revision="$(resolve_published_release_tag_commit "$tag")" || return 2
+  if private_source_enabled; then
+    local rc=0
+    commit_has_quickshell_payload "$revision" || rc=$?
+    case "$rc" in
+      0) return 0 ;;
+      3) return 1 ;;
+      *) return 2 ;;
+    esac
+  fi
   commit_has_quickshell_payload "$revision"
 }
 
@@ -483,6 +518,10 @@ self_update_safely() {
 }
 
 updater_branch_head() {
+  if private_source_enabled; then
+    private_source branch-head "$UPDATER_BRANCH"
+    return $?
+  fi
   local revision=""
 
   revision="$(remote_branch_head_via_git "$UPDATER_BRANCH" 2>/dev/null || true)"
@@ -564,6 +603,10 @@ remote_branches_via_git() {
 }
 
 remote_git_branches() {
+  if private_source_enabled; then
+    private_source branches
+    return $?
+  fi
   local git_branches=""
   git_branches="$(remote_branches_via_git 2>/dev/null || true)"
   if [[ -n $git_branches ]]; then
@@ -618,6 +661,10 @@ PY
 }
 
 remote_git_branch_head() {
+  if private_source_enabled; then
+    private_source branch-head "$1"
+    return $?
+  fi
   local branch="$1" encoded="" json="" revision=""
   revision="$(remote_branch_head_via_git "$branch" 2>/dev/null || true)"
   if [[ $revision =~ ^[0-9a-f]{40}$ ]]; then
@@ -653,6 +700,10 @@ PY
 git_commit_belongs_to_branch() {
   local commit="$1" branch_head="$2" json=""
   [[ $commit == "$branch_head" ]] && return 0
+  if private_source_enabled; then
+    private_source ancestor "$commit" "$branch_head"
+    return $?
+  fi
   have python3 || return 1
 
   json="$(github_api \
@@ -673,6 +724,16 @@ merge_base = str((payload.get("merge_base_commit") or {}).get("sha") or "").lowe
 if status not in {"ahead", "identical"} or merge_base != requested:
     raise SystemExit(1)
 PY
+}
+
+download_source_archive() {
+  local commit="$1" archive="$2"
+  if private_source_enabled; then
+    private_source archive "$commit" "$archive"
+  else
+    curl "${CURL_ARGS[@]}" -o "$archive" \
+      "https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/${commit}.tar.gz"
+  fi
 }
 
 archive_topdir() {
@@ -756,8 +817,7 @@ self_update() {
 
   curl_args download
   log "Downloading Awtarchy updater ${UPDATER_BRANCH}@${commit} (stalled transfers abort after 30 seconds)..."
-  if ! curl "${CURL_ARGS[@]}" -o "$archive" \
-    "https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/${commit}.tar.gz";
+  if ! download_source_archive "$commit" "$archive";
   then
     rm -rf -- "$tmp"
     die "Failed to download updater commit ${commit}."
@@ -810,6 +870,17 @@ self_update() {
       die "Downloaded compositor manager missing or invalid."
     fi
   done
+  local new_source_helper="$repo_dir/local/share/awtarchy/awtarchy-source.py"
+  if [[ -f "$new_source_helper" && ! -L "$new_source_helper" ]]; then
+    python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$new_source_helper" || {
+      rm -rf -- "$tmp"
+      die "Downloaded update-source helper failed validation."
+    }
+    atomic_install "$new_source_helper" "$INSTALL_DIR/awtarchy-source.py" 0644
+  elif private_source_enabled; then
+    rm -rf -- "$tmp"
+    die "Selected main predates private source support; installed updater preserved."
+  fi
   atomic_install "$new_compositor_stable" "$INSTALL_DIR/awtarchy-compositor-stable.sh" 0755
   atomic_install "$new_compositor_core" "$INSTALL_DIR/awtarchy-compositor-core.sh" 0755
   atomic_install "$new_runtime" "$RUNTIME" 0755
@@ -1000,6 +1071,13 @@ print_version_status() {
       printf 'Umbriel config:     Tracked separately (personal settings may be retained)\n'
     fi
   fi
+  if private_source_enabled; then
+    local source_status
+    source_status="$(private_source status)" || source_status="Private source configured (unavailable)"
+    printf 'Update source:      %s\n' "$source_status"
+  else
+    printf 'Update source:      GitHub (default)\n'
+  fi
   printf 'Git testing:        %s\n' "$git_status"
   if [[ $git_status == active ]]; then
     printf 'Git branch:         %s\n' "$git_branch"
@@ -1032,7 +1110,7 @@ run_git_revision_runtime() {
   archive="${tmp}/awtarchy.tar.gz"
   curl_args download
   log "Loading Awtarchy runtime from Git testing ${branch}@${revision}..."
-  if ! curl "${CURL_ARGS[@]}" -o "$archive"     "https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/${revision}.tar.gz";
+  if ! download_source_archive "$revision" "$archive";
   then
     rm -rf -- "$tmp"
     die "Failed to download Git-testing runtime revision ${revision}."
@@ -1053,6 +1131,10 @@ run_git_revision_runtime() {
 
   repo_dir="${tmp}/${top}"
   testing_runtime="${repo_dir}/local/share/awtarchy/awtarchy-runtime.sh"
+  if private_source_enabled && [[ ! -f "$repo_dir/local/share/awtarchy/awtarchy-source.py" || -L "$repo_dir/local/share/awtarchy/awtarchy-source.py" ]]; then
+    rm -rf -- "$tmp"
+    die "Selected testing revision predates private source support; update the branch first."
+  fi
   if ! [[ -f $testing_runtime && ! -L $testing_runtime ]]; then
     rm -rf -- "$tmp"
     die "Git-testing revision ${revision} does not contain a safe Awtarchy runtime."
@@ -1103,8 +1185,7 @@ run_git_testing_package_reconciler() {
   archive="${tmp}/awtarchy.tar.gz"
   curl_args download
   log "Loading package reconciler from Git testing ${branch}@${revision}..."
-  if ! curl "${CURL_ARGS[@]}" -o "$archive" \
-    "https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/${revision}.tar.gz";
+  if ! download_source_archive "$revision" "$archive";
   then
     rm -rf -- "$tmp"
     die "Failed to download active Git-testing revision ${revision}."
@@ -1126,6 +1207,10 @@ run_git_testing_package_reconciler() {
   repo_dir="${tmp}/${top}"
   testing_runtime="${repo_dir}/local/share/awtarchy/awtarchy-runtime.sh"
   testing_reconciler="${repo_dir}/local/share/awtarchy/awtarchy-package-reconcile.sh"
+  if private_source_enabled && [[ ! -f "$repo_dir/local/share/awtarchy/awtarchy-source.py" || -L "$repo_dir/local/share/awtarchy/awtarchy-source.py" ]]; then
+    rm -rf -- "$tmp"
+    die "Selected testing revision predates private source support."
+  fi
 
   [[ -f $testing_runtime && ! -L $testing_runtime ]] || {
     rm -rf -- "$tmp"
@@ -1162,13 +1247,6 @@ run_package_reconciler() {
 run_current_nvidia_rollback() {
   require_package_reconciler
   AWTARCHY_RUNTIME="$RUNTIME" bash "$PACKAGE_RECONCILER" --nvidia-rollback "$@"
-}
-
-run_failure_reports() {
-  local report_helper="${TARGET_HOME}/.config/hypr/scripts/awtarchy_report_failure.sh"
-  [[ -f "$report_helper" && ! -L "$report_helper" && -O "$report_helper" ]] \
-    || die "Awtarchy failure reporting is unavailable. Run 'awtarchy update' to restore the managed reporting helper."
-  bash "$report_helper" pending
 }
 
 replace_quickshell_ui_from_baseline() {
@@ -1263,7 +1341,7 @@ reconcile_quickshell_ui_after_update() {
   if (( replaced == 1 )); then
     manager="${TARGET_HOME}/.config/hypr/scripts/quickshell.sh"
     if [[ -f "$manager" && ! -L "$manager" ]]; then
-      if ! AWTARCHY_REPORT_FAILURE_STAGE=restart_after_update bash "$manager" restart; then
+      if ! AWTARCHY_REPORT_SCRIPT=/dev/null AWTARCHY_REPORT_SUPPRESS_QUICKSHELL=1 bash "$manager" restart; then
         printf 'WARN: Quickshell UI files were updated, but Quickshell could not be restarted automatically.\n' >&2
       fi
     fi
@@ -2312,7 +2390,6 @@ Usage:
   awtarchy sunshine-autostart [status|enable|disable]
   awtarchy nvidia-rollback [--pick | --list | --version <driver-version>]
   awtarchy review [--tag <tag>]
-  awtarchy report
   awtarchy git
   awtarchy git review --branch <branch> [--commit <40-character-sha>]
   awtarchy git update --branch <branch> [--commit <40-character-sha>] [update options]
@@ -2323,9 +2400,11 @@ Usage:
   awtarchy version
   awtarchy check-update
   awtarchy self-update
+  awtarchy source [status|github|gitea <https-origin> <username>]
   awtarchy help
 
 The updater always refreshes from the current `main` branch head.
+GitHub remains the default; awtarchy source selects an optional private Gitea origin.
 Managed configs update only from the latest published release or an exact
 published release selected with --tag.
 
@@ -2354,17 +2433,30 @@ main() {
   init_target
 
   case "${1:-}" in
+    source)
+      shift
+      case "${1:-status}" in
+        status)
+          (( $# <= 1 )) || die "Usage: awtarchy source status"
+          if private_source_enabled; then private_source status; else printf 'GitHub (default)\n'; fi
+          ;;
+        github)
+          (( $# == 1 )) || die "Usage: awtarchy source github"
+          private_source github
+          ;;
+        gitea)
+          (( $# == 3 )) || die "Usage: awtarchy source gitea <https-origin> <username>"
+          private_source "$@"
+          ;;
+        *) die "Usage: awtarchy source [status|github|gitea <https-origin> <username>]" ;;
+      esac
+      return $?
+      ;;
     troubleshoot)
       shift
       (( $# == 0 )) || die "troubleshoot does not accept options."
       require_runtime
       AWTARCHY_TROUBLESHOOT_COMMAND=awtarchy exec bash "$RUNTIME" troubleshoot
-      ;;
-    report)
-      shift
-      (( $# == 0 )) || die "report does not accept options."
-      run_failure_reports
-      return 0
       ;;
     resume-update)
       shift
@@ -2520,10 +2612,6 @@ main() {
       refresh_menu_updater_if_available
       check_package_mirrors_once
       menu_managed_file_health
-      local report_helper="${TARGET_HOME}/.config/hypr/scripts/awtarchy_report_failure.sh"
-      if [[ -f "$report_helper" && ! -L "$report_helper" && -O "$report_helper" ]]; then
-        bash "$report_helper" prompt-pending || true
-      fi
       maintenance_menu
       ;;
     *)

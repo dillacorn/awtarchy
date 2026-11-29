@@ -512,11 +512,10 @@ def render(repo: Path, destination: Path):
                         if text.count(cursor) != 1:
                             raise ValueError("Umbriel bar state anchor drift")
                     if source.name == "Bar.qml":
-                        # The compositor's native drag modifier is Alt; the
-                        # Super keyboard chords are bound explicitly.
+                        # Native window dragging requires Super even in mouse mode.
                         text = text.replace(
-                            "Toggle Umbriel mouse mode (Alt still required to drag/resize)",
-                            "Toggle Umbriel mouse mode (Alt+drag/resize)")
+                            'tooltip: "Toggle mouse submap"',
+                            'tooltip: "Mouse submap (Super+drag still required)"')
                         text = text.replace(
                             "/umbriel/awtarchy/scripts/mode-control.sh",
                             "/umbriel/awtarchy/scripts/mode-control.py")

@@ -9,7 +9,8 @@ QUICK_SETTINGS="${ROOT}/config/quickshell/awtarchy/QuickSettings.qml"
 SHELL_QML="${ROOT}/config/quickshell/awtarchy/shell.qml"
 THEME_SELECT="${ROOT}/config/hypr/scripts/theme_select.sh"
 MANAGED_HISTORY="${ROOT}/local/share/awtarchy/quickshell-managed-history.sha256"
-PERMANENT_CI="${ROOT}/.github/workflows/validate-awtarchy.yml"
+PERMANENT_CI="${ROOT}/.gitea/ci/validate-static.sh"
+INVENTORY="${ROOT}/.gitea/ci/integration-tests.txt"
 managed_history_missing=0
 
 fail() {
@@ -119,11 +120,15 @@ require_managed_hash "$CATALOG" '.config/hypr/scripts/quickshell_theme_catalog.s
 require_managed_hash "$SHELL_QML" '.config/quickshell/awtarchy/shell.qml'
 (( managed_history_missing == 0 )) || exit 1
 
-catalog_ci_count="$(grep -Fc 'tests/test-quickshell-theme-catalog.sh' "$PERMANENT_CI" || true)"
-picker_ci_count="$(grep -Fc 'tests/test-quickshell-theme-picker.sh' "$PERMANENT_CI" || true)"
-catalog_helper_ci_count="$(grep -Fc 'config/hypr/scripts/quickshell_theme_catalog.sh' "$PERMANENT_CI" || true)"
-[[ "$catalog_ci_count" -ge 3 ]] || fail 'Validate Awtarchy does not cover theme catalog syntax, ShellCheck, and execution'
-[[ "$picker_ci_count" -ge 3 ]] || fail 'Validate Awtarchy does not cover theme picker syntax, ShellCheck, and execution'
-[[ "$catalog_helper_ci_count" -ge 2 ]] || fail 'Validate Awtarchy does not syntax-check and ShellCheck the theme catalog helper'
+for path in tests/test-quickshell-theme-catalog.sh tests/test-quickshell-theme-picker.sh config/hypr/scripts/quickshell_theme_catalog.sh; do
+    grep -Fq "$path" "$PERMANENT_CI" || fail "Static CI does not cover $path"
+done
+# shellcheck disable=SC2016 # compare literal source code
+grep -Fq 'bash -n "$file"' "$PERMANENT_CI" || fail 'Missing static syntax check'
+# shellcheck disable=SC2016 # compare literal source code
+grep -Fq 'shellcheck "${shell_sources[@]}"' "$PERMANENT_CI" || fail 'Missing ShellCheck'
+for path in tests/test-quickshell-theme-catalog.sh tests/test-quickshell-theme-picker.sh; do
+    grep -Fxq "bash $path" "$INVENTORY" || fail "Integration CI does not execute $path"
+done
 
 printf '%s\n' 'Quickshell visual theme picker contract test passed.'

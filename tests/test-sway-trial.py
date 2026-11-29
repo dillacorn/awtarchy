@@ -179,7 +179,7 @@ assert "toggleLockscreenEditor" in (
     ROOT / "config/quickshell/awtarchy/shell.qml").read_text()
 
 for rule in (
-    "floating_modifier Mod1 normal",
+    "floating_modifier Mod4 normal",
     "seat seat0 xcursor_theme Bibata-Modern-Ice 24",
     "seat seat0 hide_cursor 0",
     "gaps inner 6", "gaps outer 9",
@@ -259,7 +259,10 @@ assert "/hypr/scripts/default_applications.py" not in CONFIG
 # Sway-only installs have no ~/.config/hypr/scripts/Qalc wrapper. Every
 # normal, no-alt and VM-mode binding must run Qalc directly inside Foot.
 qalc_command = "exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
-assert CONFIG.count(qalc_command) == 5
+assert CONFIG.count(qalc_command) == 4
+noalt_config = CONFIG.split('mode "noalt" {', 1)[1].split("\n}", 1)[0]
+assert "    bindsym Mod4+Shift+c " + qalc_command in noalt_config
+assert "    bindsym Mod1+Shift+c " + qalc_command not in noalt_config
 assert "/hypr/scripts/qalc-terminal.sh" not in CONFIG
 for chord in ("Mod1+Shift+c", "Mod4+Shift+c"):
     assert any(qalc_command == action for action in bindings[chord]), chord
@@ -467,9 +470,10 @@ assert "config" in names and "sway-portals.conf" in names
 assert "toggle-utility.py" in names and "theme-colors.sh" in names
 for name in names:
     assert name and "/" not in name, name
-    source = TRIAL.parent / name if name == "cursor_common.py" else TRIAL / name
+    source = TRIAL.parent / name if name in ("cursor_common.py", "portal_session.py") else TRIAL / name
     assert source.is_file() and not source.is_symlink(), name
 assert "cursor_common.py" in names and "cursor-theme.py" in names
+assert "portal_session.py" in names
 sync = (TRIAL / "sync.py").read_text(encoding="utf-8")
 assert ".config/sway/awtarchy/config/config" in sync
 

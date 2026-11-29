@@ -52,6 +52,17 @@ for cmd in curl python3 tar mktemp; do
 done
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
+private_settings="$HOME/.local/state/awtarchy/private-update-source.json"
+private_helper="$here/awtarchy-source.py"
+private_mode=0
+if [[ -e "$private_settings" || -L "$private_settings" ]]; then
+    private_mode=1
+    [[ -f "$private_helper" && ! -L "$private_helper" && -O "$private_helper" ]] || {
+        printf 'Missing or unsafe private source helper.\n' >&2
+        false
+    }
+    sha="$(python3 "$private_helper" release-commit "$tag")"
+else
 api='https://api.github.com/repos/dillacorn/awtarchy'
 curl_args=(-fLsS --connect-timeout 8 --max-time 45 --retry 2 --retry-all-errors
            -H 'Accept: application/vnd.github+json'
@@ -95,15 +106,20 @@ PY
     read -r kind sha <<< "$revision"
 done
 [[ $kind == commit ]] || { printf 'Cannot resolve immutable release commit.\n' >&2; false; }
+fi
 recorded_revision="$(sed -n 's/^revision=//p' "$version_file" | head -n1)"
 if [[ -n "$recorded_revision" && "$recorded_revision" != "$sha" ]]; then
     printf 'Installed config revision differs from the published tag; run Update configs first.\n' >&2
     false
 fi
 printf 'Using Awtarchy %s at %.12s.\n' "$tag" "$sha"
-curl -fLsS --connect-timeout 8 --max-time 300 --retry 2 \
-    --speed-limit 1024 --speed-time 30 \
-    "https://github.com/dillacorn/awtarchy/archive/$sha.tar.gz" -o "$tmp/source.tar.gz"
+if (( private_mode )); then
+    python3 "$private_helper" archive "$sha" "$tmp/source.tar.gz"
+else
+    curl -fLsS --connect-timeout 8 --max-time 300 --retry 2 \
+        --speed-limit 1024 --speed-time 30 \
+        "https://github.com/dillacorn/awtarchy/archive/$sha.tar.gz" -o "$tmp/source.tar.gz"
+fi
 python3 - "$tmp/source.tar.gz" "awtarchy-$sha" <<'PY'
 from pathlib import PurePosixPath
 import sys, tarfile

@@ -71,8 +71,8 @@ assert_contains "$NOTIFICATIONS" '? centeredAnchorForScreen(targetScreen) : anch
 assert_contains "$NOTIFICATIONS" 'if (edgeCentered && activeScreen)' \
     'notification edge-centering is not maintained when panel size changes'
 
-# SUPER+N is intentionally available only in default and noalt. Existing
-# application launcher and power-menu behavior must remain unchanged.
+# SUPER+N and Super launcher/power bindings remain in default and noalt.
+# ALT-only launcher shortcuts now pass through applications in NoAlt.
 [[ -f "$TOGGLE" ]] || fail 'notification toggle wrapper does not exist'
 assert_contains "$TOGGLE" 'exec qs -c awtarchy ipc call notifications toggle' \
     'notification toggle wrapper does not call the Notifications IPC target'
@@ -80,8 +80,8 @@ assert_contains "$HYPR" 'local notifications_toggle = "~/.config/hypr/scripts/qu
     'Hyprland config does not define the notification toggle command'
 assert_count "$HYPR" 'hl.bind("SUPER + N", hl.dsp.exec_cmd(notifications_toggle), {})' 2 \
     'SUPER+N must exist exactly once in default mode and once in noalt'
-assert_count "$HYPR" '{ "ALT + P", app_launcher },' 2 \
-    'ALT+P application launcher binding changed unexpectedly'
+assert_count "$HYPR" '{ "ALT + P", app_launcher },' 1 \
+    'ALT+P must remain in default mode only'
 assert_count "$HYPR" '{ "SUPER + D", app_launcher },' 2 \
     'SUPER+D application launcher binding changed unexpectedly'
 assert_count "$HYPR" 'hl.bind("SUPER + P", function()' 2 \
@@ -115,6 +115,8 @@ for name in ("mouse", "vm"):
 noalt = blocks.get("noalt")
 if noalt is None or 'hl.bind("SUPER + N", hl.dsp.exec_cmd(notifications_toggle), {})' not in noalt:
     raise SystemExit("FAIL: SUPER+N is not present in noalt submap")
+if '{ "ALT + P", app_launcher },' in noalt:
+    raise SystemExit("FAIL: ALT+P leaked into NoAlt")
 PY
 
 printf '%s\n' 'PASS: flyouts center when the bar is not effectively visible; notifications keep edge/item behavior and expected binds.'
