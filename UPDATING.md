@@ -95,9 +95,10 @@ Use `awtarchy update` to return from Git-testing to the normal stable release pa
 
 ## Optional private development source
 
-Normal installations continue to use GitHub; no private account or service is required.
-The same maintenance command can be configured to use an independently hosted,
-private Gitea repository with the same project identity.
+Unprefixed maintenance commands always use GitHub, even with saved Gitea
+credentials. No private account or service is required. Configure an independently
+hosted private Gitea repository with the same project identity, then use the
+explicit `awtarchy gitea` prefix for private operations.
 
 After installing the source-aware maintenance command from a trusted checkout:
 
@@ -114,6 +115,23 @@ configuration. Do not share the file, add it to Git, or use an admin/write
 token. The updater verifies the selected HTTPS origin and repository and does
 not fall back to GitHub on private-source failures.
 
+Use the explicit Gitea prefix to make the intended provider visible:
+
+```bash
+awtarchy gitea update
+awtarchy gitea git review --branch main
+awtarchy gitea git update --branch main
+```
+
+`awtarchy gitea` also supports `reset`, `git reset`, and `self-update`.
+These commands require configured private credentials and refuse public fallback.
+Unprefixed commands always use GitHub and do not modify the saved credentials.
+With private credentials configured, updater refresh and branch runtime selection
+reject older code that might silently select Gitea from the credential file.
+Use a compatible revision or the trusted-checkout bootstrap below before main
+is updated. Normal update notifications refer to GitHub. Deferred updates resume
+with their original provider; ambiguous old markers require manual continuation.
+
 The maintenance command tracks the selected origin's main branch; stable
 updates require published non-draft, non-prerelease version tags. Git testing
 requires a branch and exact commit with private-source-aware runtime support.
@@ -129,9 +147,10 @@ refreshing main. Do not use this override for ordinary stable maintenance.
 
 Private Gitea is the development source of truth; public releases may later
 be published from the identical approved commit and tag on GitHub. Publication
-requires explicit release approval. To return to the public provider, first
-leave active Git testing and finish any pending updates, then run
-`awtarchy source github` (removes the local private credential file).
+requires explicit release approval. To use GitHub, omit the Gitea prefix;
+the stored private credentials remain available for later use. Only to remove
+the private credentials, finish pending updates and leave active Git testing,
+then run `awtarchy source github`.
 
 ## Other maintenance commands
 

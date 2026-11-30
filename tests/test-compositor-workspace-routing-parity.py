@@ -155,7 +155,9 @@ for n in range(1, 11):
     for prefix in ("Super", "Alt", "submap[noalt],Super", "submap[vm],Super+Alt"):
         assert keys[f"{prefix}+Shift+{key}"] == f"window-move-to-workspace-silent --name {n}"
         assert keys[f"{prefix}+{key}"] == f"workspace-switch --name {n}"
-    for prefix in ("Mod4", "Mod1", "Mod4+Mod1"):
+    for prefix in ("$super", "$alt", "$super+$alt"):
         assert f"bindsym {prefix}+Shift+{key} move container to workspace number {n}" in sway
-assert not any(v.startswith("window-move-to-workspace --") for v in keys.values())
+actions = [binding["action"] if isinstance(binding, dict) else binding
+           for binding in keys.values()]
+assert not any(action.startswith("window-move-to-workspace --") for action in actions)
 print("PASS: all 40 Umbriel numbered window moves are silent; switch bindings retained")

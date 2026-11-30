@@ -126,6 +126,31 @@ def replay_personal(base: bytes, local: bytes, target: bytes) -> bytes | None:
     return result
 
 
+def migrate_modifier_block(base: bytes, local: bytes, target: bytes):
+    """Migrate only the known old modifier block; keep direct personal edits."""
+    old = (b"# Umbriel has a single native modifier for mouse-move and mouse-resize.\n"
+           b"# Use Super for both drags in every submap; keep default Alt keyboard aliases explicit.\n")
+    stock = old + b'mod_key = "Super"\n'
+    new = (b"# Umbriel has one native mouse modifier. Edit either value directly.\n"
+           b"# Keep these labels for mode switching, or use a single unmarked mod_key.\n"
+           b'mod_key = "Alt" # Awtarchy default mode\n'
+           b'# mod_key = "Super" # Awtarchy alternate modes\n')
+    if base.count(stock) != 1 or target.count(new) != 1:
+        return base, local
+    matches = list(re.finditer(re.escape(old) + rb"(mod_key[ \t]*=[^\r\n]+)\n", local))
+    if len(matches) != 1:
+        return base, local
+    match = matches[0]
+    value = tomllib.loads(match[1].decode("utf-8")).get("mod_key")
+    if not isinstance(value, str) or value != tomllib.loads(local.decode("utf-8")).get("general", {}).get("mod_key"):
+        return base, local
+    replacement = new
+    if match[1] != b'mod_key = "Super"':
+        replacement = new.replace(b'mod_key = "Alt" # Awtarchy default mode',
+                                  match[1] + b" # Awtarchy default mode", 1)
+    return base.replace(stock, new, 1), local[:match.start()] + replacement + local[match.end():]
+
+
 def merge_config(repo: Path, state: Path, recorded: str | None,
                  local: bytes, target: bytes) -> tuple[bytes, str]:
     """Return merged text; never silently keep stale config on conflict."""
@@ -172,6 +197,7 @@ def merge_config(repo: Path, state: Path, recorded: str | None,
         return merged, "recovered historical baseline"
     if base == target:
         return local, "personal settings retained"
+    base, local = migrate_modifier_block(base, local, target)
     with tempfile.TemporaryDirectory(prefix="umbriel-config-merge-") as tmp:
         files = [Path(tmp) / name for name in ("local", "base", "target")]
         for path, data in zip(files, (local, base, target)):

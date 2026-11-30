@@ -214,6 +214,11 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     floating_module = importlib.util.module_from_spec(floating_spec)
     floating_spec.loader.exec_module(floating_module)
     result[target_config / "floating-rules.toml"] = floating_module.OFF
+    game_cursor_spec = importlib.util.spec_from_file_location(
+        "awtarchy_umbriel_game_cursor", src / "game-cursor-lock.py")
+    game_cursor_module = importlib.util.module_from_spec(game_cursor_spec)
+    game_cursor_spec.loader.exec_module(game_cursor_module)
+    result[target_config / "game-cursor-rules.toml"] = game_cursor_module.OFF
     theme_spec = importlib.util.spec_from_file_location(
         "awtarchy_umbriel_colors", src / "theme-colors.py")
     theme_module = importlib.util.module_from_spec(theme_spec)
@@ -240,11 +245,12 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
                  "workspace-events.py", "capture.sh", "toggle-utility.py",
                  "display-settings.py", "lock.sh", "lock-manager.sh", "lock-capture.sh",
                  "idle-action.sh", "idle-manager.py", "swayidle.conf",
-                 "mode-control.py", "resize.py", "animations.sh",
+                 "mode-control.py", "mouse_modifier.py", "resize.py", "animations.sh",
                  "default-apps.sh", "steam-layout.sh", "workspace-nav.py",
                  "screenshare-guard.sh", "screenshare-guard.py",
                  "sensitive-capture.sh", "vpn-position.py",
-                 "floating-windows.sh", "floating-windows.py", "position.sh", "runtime-rules.sh", "theme-apply.sh", "theme-colors.py"):
+                 "floating-windows.sh", "floating-windows.py", "game-cursor-lock.py",
+                 "position.sh", "runtime-rules.sh", "theme-apply.sh", "theme-colors.py"):
         sources[target_scripts / name] = src / name
     sources[target_scripts / "cursor_common.py"] = repo / "compositors/cursor_common.py"
     sources[target_scripts / "portal_session.py"] = repo / "compositors/portal_session.py"
@@ -344,6 +350,8 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
              result[target_config / "capture-rules.toml"]),
             ("awtarchy/config/floating-rules.toml",
              result[target_config / "floating-rules.toml"]),
+            ("awtarchy/config/game-cursor-rules.toml",
+             result[target_config / "game-cursor-rules.toml"]),
         ):
             dest = testroot / name
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -625,7 +633,7 @@ def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False, liv
         root = Path(temp) / "umbriel"
         for target in (native, *(target_root / "config" / name for name in
                 ("config.toml", "theme.toml", "display.toml", "capture-rules.toml",
-                 "floating-rules.toml"))):
+                 "floating-rules.toml", "game-cursor-rules.toml"))):
             data = desired[target]
             if target == main_config:
                 data = merged_main

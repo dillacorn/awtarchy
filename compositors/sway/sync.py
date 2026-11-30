@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Preview/apply Sway updates with preserve mode and explicit managed reset."""
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -13,7 +14,8 @@ import tempfile
 from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from menu_stock import snapshot_menu_stock
-from update_transaction import ComponentTransaction, managed_mode, regular_bytes, sync_dir
+from update_transaction import (ComponentTransaction, durable_replace, managed_mode,
+                                regular_bytes, sync_dir)
 from live_preview import (LivePreview, UserRollback, RecoveryRequired, AcceptedUpdateError,
                           LEGACY_SWAY_KEY, LEGACY_SWAY_BRIDGE)
 
@@ -209,8 +211,7 @@ def expected_files(repo, home, temporary):
 def prepare_config_update(old: bytes, new: bytes) -> bytes:
     """Keep the original Sway output profile byte-for-byte across updates.
 
-    Called only when the installed config hash still matches Awtarchy's
-    recorded baseline. A user-edited config is preserved without guessing.
+    Use the trusted stock ancestor's monitor block, not arbitrary local edits.
     """
     start = "# AWTARCHY-SWAY-OUTPUTS-BEGIN"
     end = "# AWTARCHY-SWAY-OUTPUTS-END"
@@ -222,6 +223,119 @@ def prepare_config_update(old: bytes, new: bytes) -> bytes:
     imported = previous.split(start, 1)[1].split(end, 1)[0]
     return (proposed.split(start, 1)[0] + start + imported + end
             + proposed.split(end, 1)[1]).encode("utf-8")
+
+
+def stock_snapshot(state, data):
+    return state / ("sway-config-stock-" + sha(data) + ".conf")
+
+
+def save_config_stock(state, data):
+    # Immutable, content-addressed stock; a failed transaction may leave an
+    # unreferenced snapshot, but never advances the baseline to personal bytes.
+    path = stock_snapshot(state, data)
+    previous, _ = regular_bytes(path)
+    if previous is None:
+        durable_replace(path, data)
+    elif previous != data:
+        raise ValueError("Sway stock snapshot checksum mismatch")
+
+
+def migrate_modifier_bindings(base, local, stock):
+    """Translate only untouched historical bindings, not personal chords."""
+    if (b"set $super Mod4\nfloating_modifier Mod4 normal\n" not in base
+            or b"set $mouse Mod4\nfloating_modifier $mouse normal\n" not in stock):
+        return base, local
+    old_lines = base.splitlines(keepends=True)
+    user_lines = local.splitlines(keepends=True)
+    super_lines = [i for i, line in enumerate(user_lines)
+                   if re.match(rb"^[ \t]*set[ \t]+\$super[ \t]+", line)]
+    alt_lines = [line for line in user_lines
+                 if re.match(rb"^[ \t]*set[ \t]+\$alt[ \t]+", line)]
+    if (len(super_lines) != 1 or len(alt_lines) != 1 or
+            any(re.match(rb"^[ \t]*set[ \t]+\$mouse[ \t]+", line)
+                for line in user_lines)):
+        raise ValueError("Sway modifier migration requires manual review of custom variables")
+    aliases = {b"Mod1": b"$alt", b"Alt": b"$alt", b"Mod4": b"$super"}
+
+    def translate(line):
+        m = re.match(rb"^([ \t]*bind(?:sym|code)(?:[ \t]+--\S+)*[ \t]+)(\S+)", line)
+        if m:
+            chord = b"+".join(aliases.get(part, part) for part in m[2].split(b"+"))
+            return line[:m.start(2)] + chord + line[m.end(2):]
+        if line == b"floating_modifier Mod4 normal\n":
+            return b"floating_modifier $mouse normal\n"
+        if line == b"# Super handles native window dragging in every mode; Alt keyboard aliases remain in default mode.\n":
+            return b"# Change the keyboard modifiers above; mouse dragging has its own native modifier.\n"
+        if line == b"# Unmodified mouse clicks remain functional; Super+drag/resize persists.\n":
+            return b"# Unmodified mouse clicks remain functional; $mouse+drag/resize persists.\n"
+        return line
+
+    # Map matching stock lines by position, not a global substitution. An
+    # explicitly changed binding or literal custom floating modifier stays as-is.
+    for match in difflib.SequenceMatcher(None, old_lines, user_lines, autojunk=False).get_matching_blocks():
+        for offset in range(match.size):
+            index = match.b + offset
+            user_lines[index] = translate(user_lines[index])
+    stock_lines = [translate(line) for line in old_lines]
+    index = stock_lines.index(b"set $super Mod4\n")
+    stock_lines.insert(index + 1, b"set $mouse Mod4\n")
+    user_lines.insert(super_lines[0] + 1, b"set $mouse Mod4\n")
+    return b"".join(stock_lines), b"".join(user_lines)
+
+
+def merge_config_update(repo, state, recorded, local, target):
+    """Return (merged profile, pristine installed ancestor) or fail closed."""
+    limit = 2 * 1024 * 1024
+    if max(len(local), len(target)) > limit:
+        raise ValueError("Sway main configuration exceeds merge limit")
+    if recorded == sha(local):
+        stock = prepare_config_update(local, target)
+        return stock, stock
+    if local == target:
+        return target, target
+    if not isinstance(recorded, str) or not re.fullmatch(r"[0-9a-f]{64}", recorded):
+        raise ValueError("Sway config requires manual merge: no trusted stock baseline")
+    saved = state / ("sway-config-stock-" + recorded + ".conf")
+    base, _ = regular_bytes(saved)
+    if base is not None and (len(base) > limit or sha(base) != recorded):
+        raise ValueError("Sway stock snapshot checksum mismatch")
+    if base is None:
+        # Before stock snapshots existed, the baseline included the one-time
+        # monitor import. Reconstruct it from shipped history ONLY if the
+        # result hashes to the recorded ancestor; similarity is not proof.
+        history = repo / "compositors/sway/config-history"
+        if history.is_symlink():
+            raise ValueError("Unsafe Sway stock history")
+        sources = [target]
+        for source in sorted(history.glob("*.conf")):
+            if source.is_symlink() or not source.is_file() or source.stat().st_size > limit:
+                raise ValueError("Unsafe Sway historical stock")
+            data = source.read_bytes()
+            if data.count(b"include ../workspaces") != 1:
+                raise ValueError("Invalid Sway historical workspace include")
+            sources.append(data.replace(b"include ../workspaces", b"include ../../workspaces"))
+        for candidate in sources:
+            for possible in (candidate, prepare_config_update(local, candidate)):
+                if sha(possible) == recorded:
+                    base = possible
+                    break
+            if base is not None:
+                break
+    if base is None:
+        raise ValueError("Sway config requires manual merge: recorded stock unavailable")
+    stock = prepare_config_update(base, target)
+    if base == stock:
+        return local, stock
+    base, local = migrate_modifier_bindings(base, local, stock)
+    with tempfile.TemporaryDirectory(prefix="sway-config-merge-") as temp:
+        paths = [Path(temp) / name for name in ("local", "base", "target")]
+        for path, body in zip(paths, (local, base, stock)):
+            path.write_bytes(body)
+        result = subprocess.run(["git", "merge-file", "-p", "--", *map(str, paths)],
+                                capture_output=True, timeout=15)
+    if result.returncode != 0:
+        raise ValueError("Sway config requires manual merge: overlapping changes")
+    return result.stdout, stock
 
 
 def validate_sway_config(target: Path, content: bytes):
@@ -569,6 +683,14 @@ def sync_profile(args, home, repo, transaction):
                 # Includes the one-time imported monitor profile, not base defaults.
                 if key not in actual:
                     raise ValueError("No installed Sway configuration")
+                installed, _ = regular_bytes(path)
+                if sha(installed) != actual[key]:
+                    raise ValueError("Sway config changed during baseline recording")
+                if installed == prepare_config_update(installed, body):
+                    save_config_stock(state, installed)
+                else:
+                    baseline.pop(key, None)
+                    print("PRESERVE: personal Sway profile not adopted as stock")
             elif key in (".config/sway/workspaces",
                          ".config/sway/awtarchy/config/outputs") and actual.get(key) != sha(body):
                 if key not in actual:
@@ -650,6 +772,24 @@ def sync_profile(args, home, repo, transaction):
                 "legacy file to migrate. Refusing to replace saved display "
                 "state or apply a partial update; review Sway backups.")
 
+    # Preflight the merge before staging any dependent scripts or QML.
+    main_path = home / config_key
+    main_plan = None
+    if reset_managed:
+        if args.mode == "apply":
+            save_config_stock(state, desired[main_path])
+    elif config_key in actual and config_key in original:
+        transaction.path_for(config_key)
+        local, _ = regular_bytes(main_path)
+        if sha(local) != actual[config_key]:
+            raise ValueError("Sway config changed during merge preflight")
+        main_plan = merge_config_update(repo, state, original[config_key],
+                                        local, desired[main_path])
+        if main_plan[0] != local:
+            validate_sway_config(main_path, main_plan[0])
+        if args.mode == "apply":
+            save_config_stock(state, main_plan[1])
+
     updated = dict(original)
     changed_keys = set()
     counts = dict(unchanged=0, update=0, preserve=0, missing=0)
@@ -682,6 +822,22 @@ def sync_profile(args, home, repo, transaction):
             if args.mode == "apply":
                 updated[key] = target
             continue
+        if key == config_key and current is not None and main_plan is not None:
+            candidate, stock = main_plan
+            if sha(candidate) == current:
+                counts["unchanged"] += 1
+            else:
+                counts["update"] += 1
+                print(("UPDATE: " if args.mode == "apply" else "WOULD UPDATE: ")
+                      + key + " (three-way merge; preserve personal settings)")
+                if args.mode == "apply":
+                    transaction.write(path, candidate, atomic_replace,
+                                      expected=current, check_expected=True)
+                    changed_keys.add(key)
+            if args.mode == "apply":
+                # Record the stock ancestor, never the personalized result.
+                updated[key] = sha(stock)
+            continue
         if current == target:
             # A new managed asset may have been installed by setup.sh after
             # the original baseline was recorded. Adopt only byte-for-byte
@@ -704,32 +860,16 @@ def sync_profile(args, home, repo, transaction):
                 print(("ADOPT: " if args.mode == "apply" else "WOULD ADOPT: ")
                       + key + " (exact source match; no file write)")
                 if args.mode == "apply":
+                    if key == config_key:
+                        save_config_stock(state, body)
                     updated[key] = target
             counts["unchanged"] += 1
             continue
         if key == config_key and current is not None:
-            # Awtarchy's original installer records the installed config
-            # *after* one-time monitor import. Honor that exact hash as proof
-            # the user has not edited it. Preserve every personal change.
-            if original.get(key) != current:
-                counts["preserve"] += 1
-                print("PRESERVE user-modified Sway config: " + key)
-                continue
-            candidate = prepare_config_update(path.read_bytes(), body)
-            if sha(candidate) == current:
-                counts["unchanged"] += 1
-                continue
-            validate_sway_config(path, candidate)
-            counts["update"] += 1
-            print(("UPDATE: " if args.mode == "apply" else "WOULD UPDATE: ")
-                  + key + " (preserve imported monitor layout)")
-            if args.mode == "apply":
-                if sha(path.read_bytes()) != current:
-                    raise ValueError("Sway config changed during update; refusing")
-                transaction.write(path, candidate, atomic_replace,
-                                  expected=current, check_expected=True)
-                updated[key] = sha(candidate)
-                changed_keys.add(key)
+            # A legacy personalized profile without an ancestor remains
+            # user-owned. Do not claim that new native rules were applied.
+            counts["preserve"] += 1
+            print("PRESERVE user-modified Sway config (no trusted ancestor; manual merge required): " + key)
             continue
         if current is None:
             legacy = (pending_config_migration if key == config_key and
@@ -760,6 +900,8 @@ def sync_profile(args, home, repo, transaction):
                     transaction.write(path, migration, atomic_replace,
                                       expected=None, check_expected=True)
                     if managed:
+                        if key == config_key:
+                            save_config_stock(state, migration)
                         updated[key] = sha(migration)
                     changed_keys.add(key)
                 continue

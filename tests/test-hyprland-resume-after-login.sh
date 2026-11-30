@@ -61,7 +61,7 @@ stage_hyprland_resume_update v4.1.3
   fail "stable update failed to create a regular owned marker"
 [[ "$(stat -c %a "$marker")" == 600 ]] || fail "marker permissions must be 0600"
 mapfile -t payload <"$marker"
-[[ ${#payload[@]} == 2 && ${payload[0]} == v4.1.3 && ${payload[1]} == old-session ]] ||
+[[ ${#payload[@]} == 3 && ${payload[0]} == v4.1.3 && ${payload[1]} == old-session && ${payload[2]} == github ]] ||
   fail "marker did not capture approved target and initial session"
 
 # Never launch in the same Hyprland session or against an old compositor.
@@ -110,10 +110,28 @@ stage_hyprland_resume_update v4.1.3
 [[ ! -e $marker ]] || fail "Git testing accidentally scheduled an unattended resume"
 TESTING_COMMIT=""
 
+# Private deferrals reopen an explicitly prefixed command.
+AWTARCHY_REQUIRE_GITEA=1 stage_hyprland_resume_update v4.1.3
+mapfile -t payload <"$marker"
+[[ ${payload[2]} == gitea ]] || fail "private provider not recorded"
+HYPRLAND_INSTANCE_SIGNATURE=new-session
+resume_deferred_hyprland_update
+[[ ! -e $marker ]] || fail "private resume marker was not consumed"
+grep -Fq 'awtarchy gitea update --tag v4.1.3' "$TMP/foot-invocations" ||
+  fail "Gitea resume switched providers"
+
+# A legacy marker with saved credentials is ambiguous; preserve it.
+printf 'v4.1.3\nold-session\n' >"$marker"
+printf '{}\n' >"$STATE_DIR/private-update-source.json"
+resume_deferred_hyprland_update
+[[ -f $marker && "$(wc -l <"$TMP/foot-invocations")" == 2 ]] ||
+  fail "ambiguous legacy marker was executed"
+rm -f -- "$STATE_DIR/private-update-source.json"
+
 # A damaged marker cannot result in arbitrary terminal commands.
 printf 'v4.1.3\nold-session\nthird-line\n' >"$marker"
 resume_deferred_hyprland_update
-[[ -f $marker && "$(wc -l <"$TMP/foot-invocations")" == 1 ]] ||
+[[ -f $marker && "$(wc -l <"$TMP/foot-invocations")" == 2 ]] ||
   fail "malformed marker was executed"
 
 python3 - "$LAUNCHER" "$RUNTIME" "$HYPR_LUA" <<'PY'

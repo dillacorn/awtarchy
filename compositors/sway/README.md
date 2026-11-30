@@ -17,6 +17,24 @@ Jay failed these checks; Mango tags did not match expected workspaces.
 
 - Sway native profile: ~/.config/sway/awtarchy/config/config
 
+### Native modifiers
+
+Edit `set $alt`, `set $super`, and `set $mouse` in the native profile.
+Stock keyboard chords reference the first two variables; `floating_modifier`
+references the independent mouse variable. Defaults remain Mod1 (Alt), Mod4
+(Super), and Mod4 respectively. Mode switches do not change the mouse modifier.
+Previously customized literal binding lines retain their explicit chords during
+migration. Avoid assigning overlapping modifiers and validate/reload using Sway.
+
+### Appearance ownership
+
+The native profile contains `# Awtarchy cursor ownership: quick-settings` and
+`# Awtarchy border colors ownership: quick-settings`. Change either value to
+`native` and edit the corresponding native `seat ... xcursor_theme` or
+`client.*` directives. Reload Sway to apply the native settings. The theme
+picker still controls application and shell palettes; cursor variant buttons
+are inactive while the native cursor owns the theme. Cursor size is native.
+
 ### Config map
 
 | Setting | Where to edit |
@@ -25,6 +43,7 @@ Jay failed these checks; Mango tags did not match expected workspaces.
 | Display geometry and VRR | `~/.config/sway/awtarchy/config/outputs`, saved by `nwg-displays` |
 | Workspace/output assignments | `~/.config/sway/workspaces` |
 | Ly native entrypoint | `~/.config/sway/config`, includes the Awtarchy Sway profile unless customized |
+| Idle timeout policy | `~/.config/sway/awtarchy/scripts/swayidle.conf` |
 | Quickshell layout | Shared Awtarchy Quickshell state where supported |
 
 The installed profile is organized as `awtarchy/config/` for native Sway
@@ -46,10 +65,11 @@ when safe, and an unknown native configuration is never replaced.
 - Installing from live Hyprland copies the active monitor setup where safe. An offline installation can import only complete literal monitor values from `~/.config/hypr/hyprland.lua`; automatic/dynamic profiles cannot be inferred and remain unchanged.
 - Sway's native `sway.desktop` may bypass Awtarchy's root-owned launch wrapper. Hardware-specific environment compatibility, including the NVIDIA unsupported-GPU notice, must be verified on the real machine before release.
 
-The updater compares the installed Sway config to its recorded baseline. If
-it is still unmodified, the updater can install new window rules while keeping
-the exact imported monitor block. User-modified configs and other edited files
-are preserved, with a backup before any managed replacement. Removals use exact Awtarchy package ownership and non-cascading
+Edit the managed native profile directly. Updates three-way merge personal edits
+against a verified stock ancestor, preserving imported monitor settings and
+backing up changed files. Conflicting edits or an unavailable recorded ancestor
+require manual review rather than overwriting your configuration. Untracked
+personal profiles and other edited files remain user-owned. Removals use exact Awtarchy package ownership and non-cascading
 pacman transactions. Shared packages are preserved.
 
 ## Compatibility matrix
@@ -175,8 +195,9 @@ The manager checks the exact active Sway session and PID identity so config
 reloads do not spawn duplicate daemons or affect Hyprland. New managed idle
 files activate during the Sway updater without logging out.
 
-The idle timers use 180 seconds to lock (secure awtarchy-lock), 240 seconds to
-switch displays off, and 540 seconds to request suspend. Before and after
+The idle timers default to 180 seconds to lock (secure awtarchy-lock), 240 seconds to
+switch displays off, and 540 seconds to request suspend. Edit those timeout
+values directly in swayidle.conf, then reload Sway to restart the policy if changed. Before and after
 system sleep the same lock and display handlers run. If the lock cannot be
 verified secure, automatic display-off and suspend refuse to proceed. The
 suspend action honors logind sleep inhibitors, unlike the manual power menu's

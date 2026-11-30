@@ -51,10 +51,10 @@ contains "$HYPR_LUA" '{ "ALT + F", hl.dsp.window.float({ action = "toggle" }) },
     'ALT+F active-window floating bind changed or disappeared'
 [[ "$(grep -Fc '{ "SUPER + F", hl.dsp.window.float({ action = "toggle" }) },' "$HYPR_LUA")" == 2 ]] \
     || fail 'Hyprland normal and noalt SUPER+F bindings must both remain'
-for bind in 'bindsym Mod1+f floating toggle' 'bindsym Mod4+Mod1+f floating toggle'; do
+for bind in 'bindsym $alt+f floating toggle' 'bindsym $super+$alt+f floating toggle'; do
     contains "$ROOT/compositors/sway/config" "$bind" "Sway lost per-window bind: $bind"
 done
-[[ "$(grep -Fc 'bindsym Mod4+f floating toggle' "$ROOT/compositors/sway/config")" == 2 ]] \
+[[ "$(grep -Fc 'bindsym $super+f floating toggle' "$ROOT/compositors/sway/config")" == 2 ]] \
     || fail 'Sway normal and noalt SUPER+F bindings must both remain'
 for bind in '"Super+F"' '"Alt+F"' '"submap[noalt],Super+F"' '"submap[vm],Super+Alt+F"'; do
     contains "$ROOT/compositors/umbriel/config.toml" "$bind = \"window-toggle-floating\"" "Umbriel lost per-window bind: $bind"

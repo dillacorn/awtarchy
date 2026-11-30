@@ -67,11 +67,12 @@ set $trial $HOME/.config/sway/awtarchy/scripts
 
 # Spawn the separate Sway shell once; never invoke Hyprland autostart.
 exec bash $trial/session.sh
-# Reapply the selected border palette after every Sway config reload.
+# Reapply the selected border palette after reload when Quick Settings owns it.
 exec_always bash $trial/theme-colors.sh
 exec_always bash $trial/mode-state.sh sync
 # Restore the saved native cursor after config reload, not on a timer.
 exec_always bash $trial/cursor-theme.sh reapply
+# Idle timings: ~/.config/sway/awtarchy/scripts/swayidle.conf
 # One validated swayidle per Sway socket; no session logout/restart required.
 exec_always python3 $trial/idle-manager.py start
 
@@ -88,12 +89,19 @@ smart_gaps off
 hide_edge_borders none
 font pango:monospace 10
 
+# Set ownership to native to use client.* colors directly without theme IPC.
+# Awtarchy border colors ownership: quick-settings
+# client.focused #a0a0a0 #353535 #d0d0d0 #a0a0a0 #a0a0a0
+
 # Quickshell owns the bar, flyouts and desktop surfaces; no swaybar.
 
 # ───────────────────────────────────────────────────────────────────────────────
 # INPUT
 # ───────────────────────────────────────────────────────────────────────────────
 
+# Quick Settings owns the saved cursor theme by default; change ownership
+# to native to use your native cursor settings without a saved UI override.
+# Awtarchy cursor ownership: quick-settings
 # Cursor: explicit XCursor theme instead of the unverified Jay rendering path.
 seat seat0 xcursor_theme Bibata-Modern-Ice 24
 seat seat0 hide_cursor 0
@@ -233,222 +241,223 @@ xwayland enable
 
 set $alt Mod1
 set $super Mod4
-floating_modifier Mod4 normal
+set $mouse Mod4
+floating_modifier $mouse normal
 
-# Super handles native window dragging in every mode; Alt keyboard aliases remain in default mode.
+# Change the keyboard modifiers above; mouse dragging has its own native modifier.
 
 # ───────────────────────────────────────────────────────────────────────────────
 # LAUNCHERS / COMMANDS
 # ───────────────────────────────────────────────────────────────────────────────
 
 # Bar controls use the same state owner as the Quickshell UI.
-bindsym Mod4+Mod1+b exec qs -c awtarchy-sway ipc call control rotateBarFocused
-bindsym Mod4+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
-bindsym Mod4+Mod1+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
+bindsym $super+$alt+b exec qs -c awtarchy-sway ipc call control rotateBarFocused
+bindsym $super+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
+bindsym $super+$alt+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
 
 # App shortcuts (match the existing Hyprland combinations).
-bindsym Mod1+p exec bash $trial/ipc.sh launcher toggle
-bindsym Mod4+d exec bash $trial/ipc.sh launcher toggle
-bindsym Mod4+p exec bash $trial/ipc.sh powermenu begin
-bindsym Mod4+n exec bash $trial/ipc.sh notifications toggle
-bindsym Mod4+c exec bash $trial/ipc.sh clipboard toggle
-bindsym Mod4+Mod1+BackSpace exec bash $trial/ipc.sh quicksettings toggle
-bindsym Mod1+Return exec foot
-bindsym Mod4+Return exec foot
-bindsym Mod1+Shift+Return exec foot
-bindsym Mod4+Shift+Return exec foot
+bindsym $alt+p exec bash $trial/ipc.sh launcher toggle
+bindsym $super+d exec bash $trial/ipc.sh launcher toggle
+bindsym $super+p exec bash $trial/ipc.sh powermenu begin
+bindsym $super+n exec bash $trial/ipc.sh notifications toggle
+bindsym $super+c exec bash $trial/ipc.sh clipboard toggle
+bindsym $super+$alt+BackSpace exec bash $trial/ipc.sh quicksettings toggle
+bindsym $alt+Return exec foot
+bindsym $super+Return exec foot
+bindsym $alt+Shift+Return exec foot
+bindsym $super+Shift+Return exec foot
 # Match Hyprland's floating-only utility toggles. Never close tiled apps.
-bindsym Mod1+Shift+b exec python3 $trial/toggle-utility.py btop
-bindsym Mod4+Shift+b exec python3 $trial/toggle-utility.py btop
-bindsym Mod1+Shift+m exec python3 $trial/toggle-utility.py maccel
-bindsym Mod4+Shift+m exec python3 $trial/toggle-utility.py maccel
-bindsym Mod1+v exec python3 $trial/toggle-utility.py wiremix
-bindsym Mod4+v exec python3 $trial/toggle-utility.py wiremix
-bindsym Mod4+Control+m exec python3 $trial/toggle-utility.py displays
-bindsym Mod4+Mod1+e exec bash $trial/ipc.sh control toggleLockscreenEditor
-bindsym Mod4+Mod1+equal exec bash $trial/hypr-ddc-brightness.sh up 5
-bindsym Mod4+Mod1+minus exec bash $trial/hypr-ddc-brightness.sh down 5
-bindsym Mod4+Mod1+g exec python3 $trial/toggle-utility.py smtty
-bindsym Mod4+Mod1+l exec smtty -S -l
-bindsym Mod4+Mod1+o exec python3 $trial/toggle-utility.py smtty-O
-bindsym Mod4+Mod1+k exec smtty -k
-bindsym Mod4+w exec python3 $trial/toggle-utility.py wallpicker
-bindsym Mod4+Shift+w exec bash $trial/awtwall.sh --random-current
-bindsym Mod4+Control+w exec bash $trial/awtwall.sh --random-all
-bindsym Mod4+Mod1+w exec bash $trial/awtwall.sh --random-all-different
-bindsym Mod4+t exec bash $trial/ipc.sh themes toggle
-bindsym Mod4+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
-bindsym Mod4+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
-bindsym Mod4+Shift+e exec foot yazi
-bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
+bindsym $alt+Shift+b exec python3 $trial/toggle-utility.py btop
+bindsym $super+Shift+b exec python3 $trial/toggle-utility.py btop
+bindsym $alt+Shift+m exec python3 $trial/toggle-utility.py maccel
+bindsym $super+Shift+m exec python3 $trial/toggle-utility.py maccel
+bindsym $alt+v exec python3 $trial/toggle-utility.py wiremix
+bindsym $super+v exec python3 $trial/toggle-utility.py wiremix
+bindsym $super+Control+m exec python3 $trial/toggle-utility.py displays
+bindsym $super+$alt+e exec bash $trial/ipc.sh control toggleLockscreenEditor
+bindsym $super+$alt+equal exec bash $trial/hypr-ddc-brightness.sh up 5
+bindsym $super+$alt+minus exec bash $trial/hypr-ddc-brightness.sh down 5
+bindsym $super+$alt+g exec python3 $trial/toggle-utility.py smtty
+bindsym $super+$alt+l exec smtty -S -l
+bindsym $super+$alt+o exec python3 $trial/toggle-utility.py smtty-O
+bindsym $super+$alt+k exec smtty -k
+bindsym $super+w exec python3 $trial/toggle-utility.py wallpicker
+bindsym $super+Shift+w exec bash $trial/awtwall.sh --random-current
+bindsym $super+Control+w exec bash $trial/awtwall.sh --random-all
+bindsym $super+$alt+w exec bash $trial/awtwall.sh --random-all-different
+bindsym $super+t exec bash $trial/ipc.sh themes toggle
+bindsym $super+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
+bindsym $super+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
+bindsym $super+Shift+e exec foot yazi
+bindsym $super+$alt+a exec python3 $trial/toggle-utility.py default-apps
 # Hyprland SUPER+SPACE dismisses the first popup; no launcher substitution.
-bindsym Mod4+space exec bash $trial/ipc.sh notifications hideFirstPopup
-bindsym Mod1+space exec bash $trial/ipc.sh notifications hideFirstPopup
-bindsym Mod1+Control+space exec bash $trial/ipc.sh notifications hideFirstPopup
-bindsym Mod1+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
-bindsym Mod1+Control+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
+bindsym $super+space exec bash $trial/ipc.sh notifications hideFirstPopup
+bindsym $alt+space exec bash $trial/ipc.sh notifications hideFirstPopup
+bindsym $alt+Control+space exec bash $trial/ipc.sh notifications hideFirstPopup
+bindsym $alt+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
+bindsym $alt+Control+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
 # Super+Shift+Space is a Quickshell launcher alias; retired Fuzzel is not used.
-bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle
-bindsym Mod1+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
-bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
+bindsym $super+Shift+space exec bash $trial/ipc.sh launcher toggle
+bindsym $alt+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
+bindsym $super+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
 
 # ───────────────────────────────────────────────────────────────────────────────
 # DEFAULT MODE (ALT modifier; SUPER app/meta)
 # ───────────────────────────────────────────────────────────────────────────────
 
 # Native Sway modes (Super+Alt+N/M/V).
-bindsym --inhibited Mod4+Mod1+n exec bash $trial/mode-control.sh toggle noalt
-bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse
-bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
+bindsym --inhibited $super+$alt+n exec bash $trial/mode-control.sh toggle noalt
+bindsym --inhibited $super+$alt+m exec bash $trial/mode-control.sh toggle mouse
+bindsym --inhibited $super+$alt+v exec bash $trial/mode-control.sh toggle vm
 
 # Window controls
 # Cycle actual application toplevels in the focused workspace, across
 # Sway's separate tiling and floating container trees.
-bindsym Mod1+Tab exec python3 $trial/focus-cycle.py next
-bindsym Mod1+Shift+Tab exec python3 $trial/focus-cycle.py prev
-bindsym Mod4+q kill
-bindsym Mod4+Shift+q kill
-bindsym Mod1+Shift+q kill
-bindsym Mod1+F4 kill
-bindsym Mod1+f floating toggle
-bindsym Mod4+f floating toggle
-bindsym Mod1+Control+f fullscreen toggle
-bindsym Mod4+Control+f fullscreen toggle
+bindsym $alt+Tab exec python3 $trial/focus-cycle.py next
+bindsym $alt+Shift+Tab exec python3 $trial/focus-cycle.py prev
+bindsym $super+q kill
+bindsym $super+Shift+q kill
+bindsym $alt+Shift+q kill
+bindsym $alt+F4 kill
+bindsym $alt+f floating toggle
+bindsym $super+f floating toggle
+bindsym $alt+Control+f fullscreen toggle
+bindsym $super+Control+f fullscreen toggle
 # Sway toggles split orientation but lacks Hyprland's distinct swapsplit.
 # Alt+Shift+R must not unexpectedly reload the compositor.
-bindsym Mod1+r split toggle
-bindsym Mod4+r split toggle
-bindsym Mod1+Shift+r split toggle
-bindsym Mod4+Mod1+Shift+r reload
-bindsym Mod4+Shift+r split toggle
+bindsym $alt+r split toggle
+bindsym $super+r split toggle
+bindsym $alt+Shift+r split toggle
+bindsym $super+$alt+Shift+r reload
+bindsym $super+Shift+r split toggle
 
 # Scratchpad: Sway's native scratchpad, not Hyprland's special workspace.
-bindsym Mod4+x scratchpad show
-bindsym Mod4+Control+x move scratchpad
-bindsym Mod4+y sticky toggle
+bindsym $super+x scratchpad show
+bindsym $super+Control+x move scratchpad
+bindsym $super+y sticky toggle
 
 # Directional focus and movement
 # Focus and directional movement. ALT/SUPER are both valid in default mode.
-bindsym Mod1+Left focus left
-bindsym Mod1+h focus left
-bindsym Mod1+Shift+Left move left
-bindsym Mod1+Shift+h move left
-bindsym Mod1+Control+Shift+Left move workspace to output left
-bindsym Mod4+Left focus left
-bindsym Mod4+h focus left
-bindsym Mod4+Shift+Left move left
-bindsym Mod4+Shift+h move left
-bindsym Mod4+Control+Shift+Left move workspace to output left
-bindsym Mod1+Down focus down
-bindsym Mod1+j focus down
-bindsym Mod1+Shift+Down move down
-bindsym Mod1+Shift+j move down
-bindsym Mod1+Control+Shift+Down move workspace to output down
-bindsym Mod4+Down focus down
-bindsym Mod4+j focus down
-bindsym Mod4+Shift+Down move down
-bindsym Mod4+Shift+j move down
-bindsym Mod4+Control+Shift+Down move workspace to output down
-bindsym Mod1+Up focus up
-bindsym Mod1+k focus up
-bindsym Mod1+Shift+Up move up
-bindsym Mod1+Shift+k move up
-bindsym Mod1+Control+Shift+Up move workspace to output up
-bindsym Mod4+Up focus up
-bindsym Mod4+k focus up
-bindsym Mod4+Shift+Up move up
-bindsym Mod4+Shift+k move up
-bindsym Mod4+Control+Shift+Up move workspace to output up
-bindsym Mod1+Right focus right
-bindsym Mod1+l focus right
-bindsym Mod1+Shift+Right move right
-bindsym Mod1+Shift+l move right
-bindsym Mod1+Control+Shift+Right move workspace to output right
-bindsym Mod4+Right focus right
-bindsym Mod4+l focus right
-bindsym Mod4+Shift+Right move right
-bindsym Mod4+Shift+l move right
-bindsym Mod4+Control+Shift+Right move workspace to output right
+bindsym $alt+Left focus left
+bindsym $alt+h focus left
+bindsym $alt+Shift+Left move left
+bindsym $alt+Shift+h move left
+bindsym $alt+Control+Shift+Left move workspace to output left
+bindsym $super+Left focus left
+bindsym $super+h focus left
+bindsym $super+Shift+Left move left
+bindsym $super+Shift+h move left
+bindsym $super+Control+Shift+Left move workspace to output left
+bindsym $alt+Down focus down
+bindsym $alt+j focus down
+bindsym $alt+Shift+Down move down
+bindsym $alt+Shift+j move down
+bindsym $alt+Control+Shift+Down move workspace to output down
+bindsym $super+Down focus down
+bindsym $super+j focus down
+bindsym $super+Shift+Down move down
+bindsym $super+Shift+j move down
+bindsym $super+Control+Shift+Down move workspace to output down
+bindsym $alt+Up focus up
+bindsym $alt+k focus up
+bindsym $alt+Shift+Up move up
+bindsym $alt+Shift+k move up
+bindsym $alt+Control+Shift+Up move workspace to output up
+bindsym $super+Up focus up
+bindsym $super+k focus up
+bindsym $super+Shift+Up move up
+bindsym $super+Shift+k move up
+bindsym $super+Control+Shift+Up move workspace to output up
+bindsym $alt+Right focus right
+bindsym $alt+l focus right
+bindsym $alt+Shift+Right move right
+bindsym $alt+Shift+l move right
+bindsym $alt+Control+Shift+Right move workspace to output right
+bindsym $super+Right focus right
+bindsym $super+l focus right
+bindsym $super+Shift+Right move right
+bindsym $super+Shift+l move right
+bindsym $super+Control+Shift+Right move workspace to output right
 
 # Window resizing
 # Hyprland-compatible manual resizing, including directional and quick resize.
-bindsym Mod1+y resize shrink width 30 px
-bindsym Mod1+o resize grow width 30 px
-bindsym Mod1+i resize grow height 30 px
-bindsym Mod1+u resize shrink height 30 px
-bindsym Mod1+Control+Left resize shrink width 30 px
-bindsym Mod1+Control+Right resize grow width 30 px
-bindsym Mod1+Control+Up resize shrink height 30 px
-bindsym Mod1+Control+Down resize grow height 30 px
-bindsym Mod4+Control+Left resize shrink width 30 px
-bindsym Mod4+Control+Right resize grow width 30 px
-bindsym Mod4+Control+Up resize shrink height 30 px
-bindsym Mod4+Control+Down resize grow height 30 px
-bindsym Mod1+Control+h resize shrink width 30 px
-bindsym Mod4+Control+h resize shrink width 30 px
-bindsym Mod1+Control+l resize grow width 30 px
-bindsym Mod4+Control+l resize grow width 30 px
-bindsym Mod1+Control+k resize shrink height 30 px
-bindsym Mod4+Control+k resize shrink height 30 px
-bindsym Mod1+Control+j resize grow height 30 px
-bindsym Mod4+Control+j resize grow height 30 px
+bindsym $alt+y resize shrink width 30 px
+bindsym $alt+o resize grow width 30 px
+bindsym $alt+i resize grow height 30 px
+bindsym $alt+u resize shrink height 30 px
+bindsym $alt+Control+Left resize shrink width 30 px
+bindsym $alt+Control+Right resize grow width 30 px
+bindsym $alt+Control+Up resize shrink height 30 px
+bindsym $alt+Control+Down resize grow height 30 px
+bindsym $super+Control+Left resize shrink width 30 px
+bindsym $super+Control+Right resize grow width 30 px
+bindsym $super+Control+Up resize shrink height 30 px
+bindsym $super+Control+Down resize grow height 30 px
+bindsym $alt+Control+h resize shrink width 30 px
+bindsym $super+Control+h resize shrink width 30 px
+bindsym $alt+Control+l resize grow width 30 px
+bindsym $super+Control+l resize grow width 30 px
+bindsym $alt+Control+k resize shrink height 30 px
+bindsym $super+Control+k resize shrink height 30 px
+bindsym $alt+Control+j resize grow height 30 px
+bindsym $super+Control+j resize grow height 30 px
 
 # Numbered workspaces
 # Global numbered workspaces, independent of output/tag.
-bindsym Mod1+1 workspace number 1
-bindsym Mod1+Shift+1 move container to workspace number 1
-bindsym Mod4+1 workspace number 1
-bindsym Mod4+Shift+1 move container to workspace number 1
-bindsym Mod1+2 workspace number 2
-bindsym Mod1+Shift+2 move container to workspace number 2
-bindsym Mod4+2 workspace number 2
-bindsym Mod4+Shift+2 move container to workspace number 2
-bindsym Mod1+3 workspace number 3
-bindsym Mod1+Shift+3 move container to workspace number 3
-bindsym Mod4+3 workspace number 3
-bindsym Mod4+Shift+3 move container to workspace number 3
-bindsym Mod1+4 workspace number 4
-bindsym Mod1+Shift+4 move container to workspace number 4
-bindsym Mod4+4 workspace number 4
-bindsym Mod4+Shift+4 move container to workspace number 4
-bindsym Mod1+5 workspace number 5
-bindsym Mod1+Shift+5 move container to workspace number 5
-bindsym Mod4+5 workspace number 5
-bindsym Mod4+Shift+5 move container to workspace number 5
-bindsym Mod1+6 workspace number 6
-bindsym Mod1+Shift+6 move container to workspace number 6
-bindsym Mod4+6 workspace number 6
-bindsym Mod4+Shift+6 move container to workspace number 6
-bindsym Mod1+7 workspace number 7
-bindsym Mod1+Shift+7 move container to workspace number 7
-bindsym Mod4+7 workspace number 7
-bindsym Mod4+Shift+7 move container to workspace number 7
-bindsym Mod1+8 workspace number 8
-bindsym Mod1+Shift+8 move container to workspace number 8
-bindsym Mod4+8 workspace number 8
-bindsym Mod4+Shift+8 move container to workspace number 8
-bindsym Mod1+9 workspace number 9
-bindsym Mod1+Shift+9 move container to workspace number 9
-bindsym Mod4+9 workspace number 9
-bindsym Mod4+Shift+9 move container to workspace number 9
-bindsym Mod1+0 workspace number 10
-bindsym Mod1+Shift+0 move container to workspace number 10
-bindsym Mod4+0 workspace number 10
-bindsym Mod4+Shift+0 move container to workspace number 10
+bindsym $alt+1 workspace number 1
+bindsym $alt+Shift+1 move container to workspace number 1
+bindsym $super+1 workspace number 1
+bindsym $super+Shift+1 move container to workspace number 1
+bindsym $alt+2 workspace number 2
+bindsym $alt+Shift+2 move container to workspace number 2
+bindsym $super+2 workspace number 2
+bindsym $super+Shift+2 move container to workspace number 2
+bindsym $alt+3 workspace number 3
+bindsym $alt+Shift+3 move container to workspace number 3
+bindsym $super+3 workspace number 3
+bindsym $super+Shift+3 move container to workspace number 3
+bindsym $alt+4 workspace number 4
+bindsym $alt+Shift+4 move container to workspace number 4
+bindsym $super+4 workspace number 4
+bindsym $super+Shift+4 move container to workspace number 4
+bindsym $alt+5 workspace number 5
+bindsym $alt+Shift+5 move container to workspace number 5
+bindsym $super+5 workspace number 5
+bindsym $super+Shift+5 move container to workspace number 5
+bindsym $alt+6 workspace number 6
+bindsym $alt+Shift+6 move container to workspace number 6
+bindsym $super+6 workspace number 6
+bindsym $super+Shift+6 move container to workspace number 6
+bindsym $alt+7 workspace number 7
+bindsym $alt+Shift+7 move container to workspace number 7
+bindsym $super+7 workspace number 7
+bindsym $super+Shift+7 move container to workspace number 7
+bindsym $alt+8 workspace number 8
+bindsym $alt+Shift+8 move container to workspace number 8
+bindsym $super+8 workspace number 8
+bindsym $super+Shift+8 move container to workspace number 8
+bindsym $alt+9 workspace number 9
+bindsym $alt+Shift+9 move container to workspace number 9
+bindsym $super+9 workspace number 9
+bindsym $super+Shift+9 move container to workspace number 9
+bindsym $alt+0 workspace number 10
+bindsym $alt+Shift+0 move container to workspace number 10
+bindsym $super+0 workspace number 10
+bindsym $super+Shift+0 move container to workspace number 10
 
 # Previous/next workspace and output fallback.
-bindsym Mod1+bracketleft workspace prev
-bindsym Mod1+bracketright workspace next
-bindsym Mod4+bracketleft workspace prev
-bindsym Mod4+bracketright workspace next
-bindsym Mod1+Control+Shift+bracketleft move workspace to output left
-bindsym Mod1+Control+Shift+bracketright move workspace to output right
-bindsym Mod4+Control+Shift+bracketleft move workspace to output left
-bindsym Mod4+Control+Shift+bracketright move workspace to output right
+bindsym $alt+bracketleft workspace prev
+bindsym $alt+bracketright workspace next
+bindsym $super+bracketleft workspace prev
+bindsym $super+bracketright workspace next
+bindsym $alt+Control+Shift+bracketleft move workspace to output left
+bindsym $alt+Control+Shift+bracketright move workspace to output right
+bindsym $super+Control+Shift+bracketleft move workspace to output left
+bindsym $super+Control+Shift+bracketright move workspace to output right
 
 # Audio / keyboard
 # Keyboard layouts, microphone and audio.
-bindsym Mod4+m exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+bindsym $super+m exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
 bindsym XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
 bindsym XF86AudioRaiseVolume exec wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
 bindsym XF86AudioLowerVolume exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
@@ -463,10 +472,10 @@ bindsym XF86AudioPrev exec playerctl previous
 # Capturing remains available; capture hiding is NOT implemented.
 # Exact existing screenshot keys; window-only capture awaits a safe dedicated
 # implementation and therefore is not mapped to a misleading full display.
-bindsym Mod4+Shift+f exec bash $trial/capture.sh display
-bindsym Mod4+Shift+d exec bash $trial/capture.sh display-copy
-bindsym Mod4+Shift+x exec bash $trial/capture.sh area
-bindsym Mod4+Shift+s exec bash $trial/capture.sh window
+bindsym $super+Shift+f exec bash $trial/capture.sh display
+bindsym $super+Shift+d exec bash $trial/capture.sh display-copy
+bindsym $super+Shift+x exec bash $trial/capture.sh area
+bindsym $super+Shift+s exec bash $trial/capture.sh window
 bindsym Print exec bash $trial/capture.sh output
 
 # ───────────────────────────────────────────────────────────────────────────────
@@ -476,104 +485,104 @@ bindsym Print exec bash $trial/capture.sh output
 # Native Sway modes deliberately do not modify the Hyprland configuration.
 # Keep toggles accessible in every mode, even behind a keyboard inhibitor.
 mode "noalt" {
-    bindsym Mod4+d exec bash $trial/ipc.sh launcher toggle
-    bindsym Mod4+p exec bash $trial/ipc.sh powermenu begin
-    bindsym Mod4+n exec bash $trial/ipc.sh notifications toggle
-    bindsym Mod4+c exec bash $trial/ipc.sh clipboard toggle
-    bindsym Mod4+Mod1+BackSpace exec bash $trial/ipc.sh quicksettings toggle
-    bindsym Mod4+Mod1+b exec qs -c awtarchy-sway ipc call control rotateBarFocused
-    bindsym Mod4+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
-    bindsym Mod4+Mod1+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
-    bindsym Mod4+Return exec foot
-    bindsym Mod4+Shift+Return exec foot
-    bindsym Mod4+Shift+b exec python3 $trial/toggle-utility.py btop
-    bindsym Mod4+Shift+m exec python3 $trial/toggle-utility.py maccel
-    bindsym Mod4+v exec python3 $trial/toggle-utility.py wiremix
-    bindsym Mod4+Control+m exec python3 $trial/toggle-utility.py displays
-    bindsym Mod4+Mod1+e exec bash $trial/ipc.sh control toggleLockscreenEditor
-    bindsym Mod4+Mod1+equal exec bash $trial/hypr-ddc-brightness.sh up 5
-    bindsym Mod4+Mod1+minus exec bash $trial/hypr-ddc-brightness.sh down 5
-    bindsym Mod4+Mod1+g exec python3 $trial/toggle-utility.py smtty
-    bindsym Mod4+Mod1+l exec smtty -S -l
-    bindsym Mod4+Mod1+o exec python3 $trial/toggle-utility.py smtty-O
-    bindsym Mod4+Mod1+k exec smtty -k
-    bindsym Mod4+w exec python3 $trial/toggle-utility.py wallpicker
-    bindsym Mod4+Shift+w exec bash $trial/awtwall.sh --random-current
-    bindsym Mod4+Control+w exec bash $trial/awtwall.sh --random-all
-    bindsym Mod4+Mod1+w exec bash $trial/awtwall.sh --random-all-different
-    bindsym Mod4+t exec bash $trial/ipc.sh themes toggle
-    bindsym Mod4+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
-    bindsym Mod4+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
-    bindsym Mod4+Shift+e exec foot yazi
-    bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
-    bindsym Mod4+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle
-    bindsym Mod4+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
-    bindsym Mod4+Tab exec python3 $trial/focus-cycle.py next
-    bindsym Mod4+Shift+Tab exec python3 $trial/focus-cycle.py prev
-    bindsym Mod4+q kill
-    bindsym Mod4+Shift+q kill
-    bindsym Mod4+f floating toggle
-    bindsym Mod4+Control+f fullscreen toggle
-    bindsym Mod4+r split toggle
-    bindsym Mod4+Shift+r split toggle
-    bindsym Mod4+Mod1+Shift+r reload
-    bindsym Mod4+x scratchpad show
-    bindsym Mod4+Control+x move scratchpad
-    bindsym Mod4+y sticky toggle
-    bindsym Mod4+Left focus left
-    bindsym Mod4+h focus left
-    bindsym Mod4+Shift+Left move left
-    bindsym Mod4+Shift+h move left
-    bindsym Mod4+Control+Shift+Left move workspace to output left
-    bindsym Mod4+Control+Shift+bracketleft move workspace to output left
-    bindsym Mod4+Control+Shift+bracketright move workspace to output right
-    bindsym Mod4+Down focus down
-    bindsym Mod4+j focus down
-    bindsym Mod4+Shift+Down move down
-    bindsym Mod4+Shift+j move down
-    bindsym Mod4+Control+Shift+Down move workspace to output down
-    bindsym Mod4+Up focus up
-    bindsym Mod4+k focus up
-    bindsym Mod4+Shift+Up move up
-    bindsym Mod4+Shift+k move up
-    bindsym Mod4+Control+Shift+Up move workspace to output up
-    bindsym Mod4+Right focus right
-    bindsym Mod4+l focus right
-    bindsym Mod4+Shift+Right move right
-    bindsym Mod4+Shift+l move right
-    bindsym Mod4+Control+Shift+Right move workspace to output right
-    bindsym Mod4+Control+Left resize shrink width 30 px
-    bindsym Mod4+Control+Right resize grow width 30 px
-    bindsym Mod4+Control+Up resize shrink height 30 px
-    bindsym Mod4+Control+Down resize grow height 30 px
-    bindsym Mod4+Control+h resize shrink width 30 px
-    bindsym Mod4+Control+l resize grow width 30 px
-    bindsym Mod4+Control+k resize shrink height 30 px
-    bindsym Mod4+Control+j resize grow height 30 px
-    bindsym Mod4+1 workspace number 1
-    bindsym Mod4+Shift+1 move container to workspace number 1
-    bindsym Mod4+2 workspace number 2
-    bindsym Mod4+Shift+2 move container to workspace number 2
-    bindsym Mod4+3 workspace number 3
-    bindsym Mod4+Shift+3 move container to workspace number 3
-    bindsym Mod4+4 workspace number 4
-    bindsym Mod4+Shift+4 move container to workspace number 4
-    bindsym Mod4+5 workspace number 5
-    bindsym Mod4+Shift+5 move container to workspace number 5
-    bindsym Mod4+6 workspace number 6
-    bindsym Mod4+Shift+6 move container to workspace number 6
-    bindsym Mod4+7 workspace number 7
-    bindsym Mod4+Shift+7 move container to workspace number 7
-    bindsym Mod4+8 workspace number 8
-    bindsym Mod4+Shift+8 move container to workspace number 8
-    bindsym Mod4+9 workspace number 9
-    bindsym Mod4+Shift+9 move container to workspace number 9
-    bindsym Mod4+0 workspace number 10
-    bindsym Mod4+Shift+0 move container to workspace number 10
-    bindsym Mod4+bracketleft workspace prev
-    bindsym Mod4+bracketright workspace next
-    bindsym Mod4+m exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+    bindsym $super+d exec bash $trial/ipc.sh launcher toggle
+    bindsym $super+p exec bash $trial/ipc.sh powermenu begin
+    bindsym $super+n exec bash $trial/ipc.sh notifications toggle
+    bindsym $super+c exec bash $trial/ipc.sh clipboard toggle
+    bindsym $super+$alt+BackSpace exec bash $trial/ipc.sh quicksettings toggle
+    bindsym $super+$alt+b exec qs -c awtarchy-sway ipc call control rotateBarFocused
+    bindsym $super+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
+    bindsym $super+$alt+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
+    bindsym $super+Return exec foot
+    bindsym $super+Shift+Return exec foot
+    bindsym $super+Shift+b exec python3 $trial/toggle-utility.py btop
+    bindsym $super+Shift+m exec python3 $trial/toggle-utility.py maccel
+    bindsym $super+v exec python3 $trial/toggle-utility.py wiremix
+    bindsym $super+Control+m exec python3 $trial/toggle-utility.py displays
+    bindsym $super+$alt+e exec bash $trial/ipc.sh control toggleLockscreenEditor
+    bindsym $super+$alt+equal exec bash $trial/hypr-ddc-brightness.sh up 5
+    bindsym $super+$alt+minus exec bash $trial/hypr-ddc-brightness.sh down 5
+    bindsym $super+$alt+g exec python3 $trial/toggle-utility.py smtty
+    bindsym $super+$alt+l exec smtty -S -l
+    bindsym $super+$alt+o exec python3 $trial/toggle-utility.py smtty-O
+    bindsym $super+$alt+k exec smtty -k
+    bindsym $super+w exec python3 $trial/toggle-utility.py wallpicker
+    bindsym $super+Shift+w exec bash $trial/awtwall.sh --random-current
+    bindsym $super+Control+w exec bash $trial/awtwall.sh --random-all
+    bindsym $super+$alt+w exec bash $trial/awtwall.sh --random-all-different
+    bindsym $super+t exec bash $trial/ipc.sh themes toggle
+    bindsym $super+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
+    bindsym $super+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
+    bindsym $super+Shift+e exec foot yazi
+    bindsym $super+$alt+a exec python3 $trial/toggle-utility.py default-apps
+    bindsym $super+space exec bash $trial/ipc.sh notifications hideFirstPopup
+    bindsym $super+Shift+space exec bash $trial/ipc.sh launcher toggle
+    bindsym $super+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
+    bindsym $super+Tab exec python3 $trial/focus-cycle.py next
+    bindsym $super+Shift+Tab exec python3 $trial/focus-cycle.py prev
+    bindsym $super+q kill
+    bindsym $super+Shift+q kill
+    bindsym $super+f floating toggle
+    bindsym $super+Control+f fullscreen toggle
+    bindsym $super+r split toggle
+    bindsym $super+Shift+r split toggle
+    bindsym $super+$alt+Shift+r reload
+    bindsym $super+x scratchpad show
+    bindsym $super+Control+x move scratchpad
+    bindsym $super+y sticky toggle
+    bindsym $super+Left focus left
+    bindsym $super+h focus left
+    bindsym $super+Shift+Left move left
+    bindsym $super+Shift+h move left
+    bindsym $super+Control+Shift+Left move workspace to output left
+    bindsym $super+Control+Shift+bracketleft move workspace to output left
+    bindsym $super+Control+Shift+bracketright move workspace to output right
+    bindsym $super+Down focus down
+    bindsym $super+j focus down
+    bindsym $super+Shift+Down move down
+    bindsym $super+Shift+j move down
+    bindsym $super+Control+Shift+Down move workspace to output down
+    bindsym $super+Up focus up
+    bindsym $super+k focus up
+    bindsym $super+Shift+Up move up
+    bindsym $super+Shift+k move up
+    bindsym $super+Control+Shift+Up move workspace to output up
+    bindsym $super+Right focus right
+    bindsym $super+l focus right
+    bindsym $super+Shift+Right move right
+    bindsym $super+Shift+l move right
+    bindsym $super+Control+Shift+Right move workspace to output right
+    bindsym $super+Control+Left resize shrink width 30 px
+    bindsym $super+Control+Right resize grow width 30 px
+    bindsym $super+Control+Up resize shrink height 30 px
+    bindsym $super+Control+Down resize grow height 30 px
+    bindsym $super+Control+h resize shrink width 30 px
+    bindsym $super+Control+l resize grow width 30 px
+    bindsym $super+Control+k resize shrink height 30 px
+    bindsym $super+Control+j resize grow height 30 px
+    bindsym $super+1 workspace number 1
+    bindsym $super+Shift+1 move container to workspace number 1
+    bindsym $super+2 workspace number 2
+    bindsym $super+Shift+2 move container to workspace number 2
+    bindsym $super+3 workspace number 3
+    bindsym $super+Shift+3 move container to workspace number 3
+    bindsym $super+4 workspace number 4
+    bindsym $super+Shift+4 move container to workspace number 4
+    bindsym $super+5 workspace number 5
+    bindsym $super+Shift+5 move container to workspace number 5
+    bindsym $super+6 workspace number 6
+    bindsym $super+Shift+6 move container to workspace number 6
+    bindsym $super+7 workspace number 7
+    bindsym $super+Shift+7 move container to workspace number 7
+    bindsym $super+8 workspace number 8
+    bindsym $super+Shift+8 move container to workspace number 8
+    bindsym $super+9 workspace number 9
+    bindsym $super+Shift+9 move container to workspace number 9
+    bindsym $super+0 workspace number 10
+    bindsym $super+Shift+0 move container to workspace number 10
+    bindsym $super+bracketleft workspace prev
+    bindsym $super+bracketright workspace next
+    bindsym $super+m exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
     bindsym XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
     bindsym XF86AudioRaiseVolume exec wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
     bindsym XF86AudioLowerVolume exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
@@ -583,15 +592,15 @@ mode "noalt" {
     bindsym XF86AudioPlay exec bash $HOME/.config/awtarchy/scripts/play_pause.sh sway
     bindsym XF86AudioNext exec playerctl next
     bindsym XF86AudioPrev exec playerctl previous
-    bindsym Mod4+Shift+f exec bash $trial/capture.sh display
-    bindsym Mod4+Shift+d exec bash $trial/capture.sh display-copy
-    bindsym Mod4+Shift+x exec bash $trial/capture.sh area
-    bindsym Mod4+Shift+s exec bash $trial/capture.sh window
+    bindsym $super+Shift+f exec bash $trial/capture.sh display
+    bindsym $super+Shift+d exec bash $trial/capture.sh display-copy
+    bindsym $super+Shift+x exec bash $trial/capture.sh area
+    bindsym $super+Shift+s exec bash $trial/capture.sh window
     bindsym Print exec bash $trial/capture.sh output
-    bindsym Mod4+Control+Alt+Shift+q exec swaymsg exit
-    bindsym --inhibited Mod4+Mod1+n exec bash $trial/mode-control.sh toggle noalt
-    bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse
-    bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
+    bindsym $super+Control+$alt+Shift+q exec swaymsg exit
+    bindsym --inhibited $super+$alt+n exec bash $trial/mode-control.sh toggle noalt
+    bindsym --inhibited $super+$alt+m exec bash $trial/mode-control.sh toggle mouse
+    bindsym --inhibited $super+$alt+v exec bash $trial/mode-control.sh toggle vm
 }
 
 # ───────────────────────────────────────────────────────────────────────────────
@@ -599,11 +608,11 @@ mode "noalt" {
 # ───────────────────────────────────────────────────────────────────────────────
 
 # Stock Sway cannot dynamically change floating_modifier per input mode.
-# Unmodified mouse clicks remain functional; Super+drag/resize persists.
+# Unmodified mouse clicks remain functional; $mouse+drag/resize persists.
 mode "mouse" {
-    bindsym --inhibited Mod4+Mod1+n exec bash $trial/mode-control.sh toggle noalt
-    bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse
-    bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
+    bindsym --inhibited $super+$alt+n exec bash $trial/mode-control.sh toggle noalt
+    bindsym --inhibited $super+$alt+m exec bash $trial/mode-control.sh toggle mouse
+    bindsym --inhibited $super+$alt+v exec bash $trial/mode-control.sh toggle vm
 }
 
 # ───────────────────────────────────────────────────────────────────────────────
@@ -612,41 +621,41 @@ mode "mouse" {
 
 # Pass normal Super and Alt shortcuts into VM software; keep host escapes.
 mode "vm" {
-    bindsym Mod4+Mod1+q kill
-    bindsym Mod4+Mod1+f floating toggle
-    bindsym Mod4+Mod1+p exec bash $trial/ipc.sh launcher toggle
-    bindsym Mod4+Mod1+a exec python3 $trial/toggle-utility.py default-apps
-    bindsym Mod4+Mod1+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
-    bindsym Mod4+Mod1+Control+v exec python3 $trial/toggle-utility.py wiremix
-    bindsym Mod4+Mod1+x exec bash $trial/capture.sh area
-    bindsym Mod4+Mod1+s exec bash $trial/capture.sh window
-    bindsym Mod4+Mod1+d exec bash $trial/capture.sh display-copy
-    bindsym Mod4+Mod1+Return exec foot
-    bindsym Mod4+Mod1+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym Mod4+Mod1+Control+f fullscreen toggle
-    bindsym Mod4+Mod1+1 workspace number 1
-    bindsym Mod4+Mod1+Shift+1 move container to workspace number 1
-    bindsym Mod4+Mod1+2 workspace number 2
-    bindsym Mod4+Mod1+Shift+2 move container to workspace number 2
-    bindsym Mod4+Mod1+3 workspace number 3
-    bindsym Mod4+Mod1+Shift+3 move container to workspace number 3
-    bindsym Mod4+Mod1+4 workspace number 4
-    bindsym Mod4+Mod1+Shift+4 move container to workspace number 4
-    bindsym Mod4+Mod1+5 workspace number 5
-    bindsym Mod4+Mod1+Shift+5 move container to workspace number 5
-    bindsym Mod4+Mod1+6 workspace number 6
-    bindsym Mod4+Mod1+Shift+6 move container to workspace number 6
-    bindsym Mod4+Mod1+7 workspace number 7
-    bindsym Mod4+Mod1+Shift+7 move container to workspace number 7
-    bindsym Mod4+Mod1+8 workspace number 8
-    bindsym Mod4+Mod1+Shift+8 move container to workspace number 8
-    bindsym Mod4+Mod1+9 workspace number 9
-    bindsym Mod4+Mod1+Shift+9 move container to workspace number 9
-    bindsym Mod4+Mod1+0 workspace number 10
-    bindsym Mod4+Mod1+Shift+0 move container to workspace number 10
-    bindsym --inhibited Mod4+Mod1+n exec bash $trial/mode-control.sh toggle noalt
-    bindsym --inhibited Mod4+Mod1+m exec bash $trial/mode-control.sh toggle mouse
-    bindsym --inhibited Mod4+Mod1+v exec bash $trial/mode-control.sh toggle vm
+    bindsym $super+$alt+q kill
+    bindsym $super+$alt+f floating toggle
+    bindsym $super+$alt+p exec bash $trial/ipc.sh launcher toggle
+    bindsym $super+$alt+a exec python3 $trial/toggle-utility.py default-apps
+    bindsym $super+$alt+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
+    bindsym $super+$alt+Control+v exec python3 $trial/toggle-utility.py wiremix
+    bindsym $super+$alt+x exec bash $trial/capture.sh area
+    bindsym $super+$alt+s exec bash $trial/capture.sh window
+    bindsym $super+$alt+d exec bash $trial/capture.sh display-copy
+    bindsym $super+$alt+Return exec foot
+    bindsym $super+$alt+space exec bash $trial/ipc.sh notifications hideFirstPopup
+    bindsym $super+$alt+Control+f fullscreen toggle
+    bindsym $super+$alt+1 workspace number 1
+    bindsym $super+$alt+Shift+1 move container to workspace number 1
+    bindsym $super+$alt+2 workspace number 2
+    bindsym $super+$alt+Shift+2 move container to workspace number 2
+    bindsym $super+$alt+3 workspace number 3
+    bindsym $super+$alt+Shift+3 move container to workspace number 3
+    bindsym $super+$alt+4 workspace number 4
+    bindsym $super+$alt+Shift+4 move container to workspace number 4
+    bindsym $super+$alt+5 workspace number 5
+    bindsym $super+$alt+Shift+5 move container to workspace number 5
+    bindsym $super+$alt+6 workspace number 6
+    bindsym $super+$alt+Shift+6 move container to workspace number 6
+    bindsym $super+$alt+7 workspace number 7
+    bindsym $super+$alt+Shift+7 move container to workspace number 7
+    bindsym $super+$alt+8 workspace number 8
+    bindsym $super+$alt+Shift+8 move container to workspace number 8
+    bindsym $super+$alt+9 workspace number 9
+    bindsym $super+$alt+Shift+9 move container to workspace number 9
+    bindsym $super+$alt+0 workspace number 10
+    bindsym $super+$alt+Shift+0 move container to workspace number 10
+    bindsym --inhibited $super+$alt+n exec bash $trial/mode-control.sh toggle noalt
+    bindsym --inhibited $super+$alt+m exec bash $trial/mode-control.sh toggle mouse
+    bindsym --inhibited $super+$alt+v exec bash $trial/mode-control.sh toggle vm
 }
 
 # ───────────────────────────────────────────────────────────────────────────────
@@ -655,7 +664,7 @@ mode "vm" {
 
 # No swaylock shortcut: the secure Awtarchy Quickshell session lock is
 # the only supported lock surface; failure to lock must fail closed.
-bindsym Mod4+Control+Alt+Shift+q exec swaymsg exit
+bindsym $super+Control+$alt+Shift+q exec swaymsg exit
 
 # ───────────────────────────────────────────────────────────────────────────────
 # RULES

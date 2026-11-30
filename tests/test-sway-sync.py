@@ -490,6 +490,58 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     assert (old_awtarchy / "scripts/screenshot_sound.sh").exists()
 
 
+# Real three-way merge with a verified historical installed ancestor, including
+# an imported monitor block. A conflict or corrupted ancestor must fail closed.
+with tempfile.TemporaryDirectory(prefix="sway-native-merge-") as tmp:
+    state = Path(tmp)
+    historical = ROOT / "compositors/sway/config-history/v4.5.1.conf"
+    base = historical.read_bytes().replace(b"include ../workspaces", b"include ../../workspaces")
+    base = base.replace(b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\n",
+                        b"# AWTARCHY-SWAY-OUTPUTS-BEGIN\noutput DP-3 scale 1.25\n")
+    local = base.replace(b"gaps inner 6", b"gaps inner 12") + b"\n# personal note\n"
+    target = base.replace(b"default_border pixel 1", b"default_border pixel 2")
+    merged, stock = sway_sync.merge_config_update(ROOT, state, digest(base), local, target)
+    assert b"gaps inner 12" in merged and b"default_border pixel 2" in merged
+    assert b"output DP-3 scale 1.25" in merged and merged.endswith(b"# personal note\n")
+    assert b"gaps inner 6" in stock and b"# personal note" not in stock
+    assert not list(state.iterdir()), "review merge wrote state"
+    sway_sync.save_config_stock(state, stock)
+    newer = target.replace(b"pointer_accel 0", b"pointer_accel 0.1")
+    merged_again, next_stock = sway_sync.merge_config_update(
+        ROOT, state, digest(stock), merged, newer)
+    assert b"gaps inner 12" in merged_again and b"pointer_accel 0.1" in merged_again
+    assert b"gaps inner 6" in next_stock and b"# personal note" not in next_stock
+    try:
+        sway_sync.merge_config_update(ROOT, state, digest(stock), merged,
+                                     target.replace(b"gaps inner 6", b"gaps inner 8"))
+    except ValueError as error:
+        assert "overlapping changes" in str(error)
+    else:
+        raise AssertionError("Conflicting personal Sway edit accepted")
+    # Migration from the last stable config changes only untouched bindings.
+    next_config = (ROOT / "compositors/sway/config").read_bytes().replace(
+        b"include ../workspaces", b"include ../../workspaces")
+    personal = local.replace(b"bindsym Mod1+p exec bash $trial/ipc.sh launcher toggle",
+                             b"bindsym Mod1+z exec bash $trial/ipc.sh launcher toggle")
+    result, ancestor = sway_sync.merge_config_update(ROOT, state, digest(base), personal, next_config)
+    assert b"set $mouse Mod4\nfloating_modifier $mouse normal" in result
+    assert b"bindsym $alt+Tab " in result and b"bindsym $super+d " in result
+    assert b"bindsym Mod1+z " in result and b"bindsym $alt+p " not in result
+    assert b"gaps inner 12" in result and b"gaps inner 6" in ancestor
+    custom = personal.replace(b"set $alt Mod1", b"set $alt Mod3").replace(
+        b"floating_modifier Mod4 normal", b"floating_modifier Mod1 normal")
+    result, ancestor = sway_sync.merge_config_update(ROOT, state, digest(base), custom, next_config)
+    assert b"set $alt Mod3" in result and b"floating_modifier Mod1 normal" in result
+    assert b"set $alt Mod1" in ancestor and b"floating_modifier $mouse normal" in ancestor
+    sway_sync.stock_snapshot(state, stock).write_bytes(b"corrupt ancestor")
+    try:
+        sway_sync.merge_config_update(ROOT, state, digest(stock), merged, newer)
+    except ValueError as error:
+        assert "checksum mismatch" in str(error)
+    else:
+        raise AssertionError("Corrupt Sway ancestor accepted")
+
+
 # Upgrade a legacy flat Sway profile without discarding user monitor
 # geometry or replacing an edited native helper. No user's live Sway is used.
 with tempfile.TemporaryDirectory(prefix="sway-layout-upgrade-") as tmp:

@@ -74,6 +74,17 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
         structured = config_root / "config"
         state = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
         hashes = json.loads(state.read_text())["hashes"]
+        # The historical flat layout predates the game cursor preference.
+        # Recreate that absence instead of inventing a historical flat rule.
+        game_rules = structured / "game-cursor-rules.toml"
+        game_default = game_rules.read_bytes()
+        assert game_default == b"# Awtarchy game cursor lock: disabled.\n"
+        game_helper = config_root / "scripts/game-cursor-lock.py"
+        for new_file in (game_rules, game_helper):
+            hashes.pop(str(new_file.relative_to(home)))
+            new_file.unlink()
+        native.write_bytes(native.read_bytes().replace(
+            b'  "awtarchy/config/game-cursor-rules.toml",\n', b""))
         names = ("config.toml", "theme.toml", "display.toml",
                  "capture-rules.toml", "floating-rules.toml")
         for name in names:
@@ -135,8 +146,19 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
             assert (config_root / name).read_bytes() == (
                 old_bytes + (b"\n# personalized awtwall\n"
                              if name == "awtwall.sh" else b""))
-        # A second run uses the organized profile and retains personalized data.
+        # Older profiles receive the disabled default; explicit opt-in and
+        # subsequent opt-out must both survive ordinary updates.
+        assert game_rules.read_bytes() == game_default
+        assert game_helper.is_file()
+        cursor_spec = importlib.util.spec_from_file_location("legacy_cursor_lock", game_helper)
+        cursor = importlib.util.module_from_spec(cursor_spec)
+        cursor_spec.loader.exec_module(cursor)
+        game_rules.write_bytes(cursor.ON)
         sync.reconcile(ROOT, home, "apply")
+        assert game_rules.read_bytes() == cursor.ON
+        game_rules.write_bytes(cursor.OFF)
+        sync.reconcile(ROOT, home, "apply")
+        assert game_rules.read_bytes() == cursor.OFF
         assert (structured / "config.toml").read_bytes() == original_files["config.toml"]
         assert (structured / "display.toml").read_bytes() == original_files["display.toml"]
         assert (structured / "capture-rules.toml").read_bytes() == original_files["capture-rules.toml"]

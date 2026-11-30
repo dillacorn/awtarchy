@@ -31,6 +31,7 @@ assert any(w["match"].get("app_id") == "^(wdisplays|network[.]cycles[.]wdisplays
 assert "wdisplays" in (UMBRIEL / "manage.sh").read_text()
 assert "awtarchy/config/theme.toml" in native["include"]["files"]
 assert native["include"]["files"].index("awtarchy/config/theme.toml") < (
+    native["include"]["files"].index("awtarchy/config/config.toml")) < (
     native["include"]["files"].index("awtarchy/config/display.toml"))
 subprocess.run(["bash", "-n", str(UMBRIEL / "theme-apply.sh")], check=True)
 

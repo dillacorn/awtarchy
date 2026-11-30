@@ -22,7 +22,10 @@ jobs:
           test ! -S /var/run/docker.sock
           test ! -e /etc/gitea-runner
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends git ca-certificates util-linux jq procps
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends git ca-certificates util-linux jq procps python3
+          # Cursor fixtures deliberately restrict PATH to system directories.
+          test -x /usr/bin/python3
+          env PATH=/usr/bin:/bin python3 -c 'import fcntl, json, tomllib'
       - name: Verify exact private checkout
         shell: bash
         env:
@@ -58,6 +61,11 @@ jobs:
           chown -R nobody:nogroup "$work"
           runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-umbriel-mode-persistence.py"
           runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-portal-session.py"
+          if [[ "${GITHUB_REF_NAME:-}" == fix/umbriel-mode-mouse-modifier ]]; then
+            for test in test-sway-modes.py test-sway-sync.py test-sway-cursor-theme.py test-sway-theme-colors.py test-umbriel-config-merge.py test-umbriel-cursor-theme.py test-umbriel-appearance.py test-umbriel-game-cursor-lock.py; do
+              runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/$test"
+            done
+          fi
           if [[ "${GITHUB_REF_NAME:-}" == fix/portal-session-recovery ]]; then
             for script in compositors/sway/setup.sh compositors/sway/session.sh compositors/umbriel/session.sh; do
               bash -n "$work/$script"

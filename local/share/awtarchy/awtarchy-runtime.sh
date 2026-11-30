@@ -6303,9 +6303,9 @@ EOF
   fi
 }
 
+# AWTARCHY_EXPLICIT_GITEA_V2
 private_source_enabled() {
-  local path="$HOME_DIR/.local/state/awtarchy/private-update-source.json"
-  [[ -e "$path" || -L "$path" ]]
+  [[ ${AWTARCHY_REQUIRE_GITEA:-0} == 1 ]]
 }
 
 private_source() {
@@ -10049,7 +10049,8 @@ repair_scxctl_update_helper() {
 # checkupdates uses an isolated sync database; pacman -Qu is a stale-cache fallback.
 # Record an already-approved stable config update for one later login.
 stage_hyprland_resume_update() {
-  local target_tag="$1" marker="${STATE_DIR}/hyprland-update-resume-pending" tmp=""
+  local target_tag="$1" marker="${STATE_DIR}/hyprland-update-resume-pending" tmp="" provider=github
+  [[ ${AWTARCHY_REQUIRE_GITEA:-0} != 1 ]] || provider=gitea
   [[ -z ${TESTING_COMMIT:-} ]] || {
     warn "Git-testing updates require manual continuation after logging back in."
     return 0
@@ -10072,7 +10073,7 @@ stage_hyprland_resume_update() {
     return 0
   }
   chmod 0600 -- "$tmp"
-  if ! printf '%s\n%s\n' "$target_tag" "$HYPRLAND_INSTANCE_SIGNATURE" >"$tmp" ||
+  if ! printf '%s\n%s\n%s\n' "$target_tag" "$HYPRLAND_INSTANCE_SIGNATURE" "$provider" >"$tmp" ||
      ! mv -f -- "$tmp" "$marker"; then
     rm -f -- "$tmp"
     warn "Could not persist pending Hyprland update; run awtarchy update manually after login."
@@ -11067,6 +11068,23 @@ main() {
   ensure_yazi_ripdrag_dependency_for_target "$target_home"
   ensure_qalc_for_target "$target_home" \
     || die "Qalc is required for the new calculator shortcut; no managed files were changed."
+
+  # Only an installed managed Umbriel profile using this new helper needs wtype.
+  if [[ -f "$repo_dir/compositors/umbriel/mouse_modifier.py" &&
+        ! -L "$repo_dir/compositors/umbriel/mouse_modifier.py" ]] &&
+     { pacman -Qq umbriel-git >/dev/null 2>&1 || pacman -Qq umbriel >/dev/null 2>&1; } &&
+     { [[ -f "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+          ! -L "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
+       [[ -f "$target_home/.local/state/awtarchy/umbriel-trial-baseline.json" &&
+          ! -L "$target_home/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; } &&
+     ! pacman -Qq wtype >/dev/null 2>&1; then
+    log "Installing Umbriel mouse mode dependency: wtype"
+    update_pacman_install_with_404_recovery root /usr/bin/pacman wtype ||
+      die "Could not install wtype; no managed configurations changed."
+    pacman -Qq wtype >/dev/null 2>&1 ||
+      die "Umbriel mouse mode dependency installation could not be verified."
+    record_managed_packages wtype
+  fi
 
   log "Checking Awtarchy system integration..."
   if target_uses_direct_aur_scanner "$target_home"; then

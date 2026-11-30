@@ -189,7 +189,7 @@ def main(action):
             if not verified(info, executable, socket):
                 raise ValueError("New swayidle process identity not verified")
             save_state(state, info)
-            print("Sway idle active: lock 3m, screens off 4m, suspend 9m")
+            print("Sway idle active using " + str(CONFIG))
         except Exception:
             if child.poll() is None:
                 child.terminate()

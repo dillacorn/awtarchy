@@ -2,11 +2,13 @@
 # The official umbriel.desktop / start-umbriel entry remains package-owned.
 [include]
 files = [
-  "awtarchy/config/config.toml",
+  # Generated palette is a fallback; direct native colors in config.toml win.
   "awtarchy/config/theme.toml",
+  "awtarchy/config/config.toml",
   "awtarchy/config/display.toml",
   "awtarchy/config/capture-rules.toml",
   "awtarchy/config/floating-rules.toml",
+  "awtarchy/config/game-cursor-rules.toml",
 ]
 
 # Display editor changes belong to the user, not the generated migration.

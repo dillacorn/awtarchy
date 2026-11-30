@@ -93,6 +93,15 @@ start_lock() {
             ;;
     esac
 
+    # Do not carry a synthetic modifier into the managed secure lock.
+    local desktop="${XDG_CURRENT_DESKTOP:-}"
+    if [[ "${desktop,,}" == umbriel && -f "$SCRIPT_DIR/mouse_modifier.py" &&
+          ! -L "$SCRIPT_DIR/mouse_modifier.py" ]]; then
+        if ! timeout 12 python3 "$SCRIPT_DIR/mode-control.py" reset-mouse; then
+            timeout 5 python3 "$SCRIPT_DIR/mouse_modifier.py" stop || true
+            printf "Umbriel mouse mode release needs review; continuing secure lock.\n" >&2
+        fi
+    fi
     mkdir -p -- "$LOG_DIR"
 
     if [[ -f "$capture_helper" ]]; then

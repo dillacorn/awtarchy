@@ -27,7 +27,9 @@ From a local TTY, type `umbriel` with no arguments to enter the same upstream `s
 | Native keybindings, submaps, layout, window rules and animations | `~/.config/umbriel/awtarchy/config/config.toml` |
 | Guarded initial display-only import | `~/.config/umbriel/awtarchy/config/display.toml` (preserved once created) |
 | Saved `wdisplays` changes | `~/.config/umbriel/awtarchy/config/display-settings.toml` (user-owned; optional late include) |
-| Border and appearance theme | `~/.config/umbriel/awtarchy/config/theme.toml` |
+| Native colors and cursor | `~/.config/umbriel/awtarchy/config/config.toml` |
+| Generated theme fallback (theme picker-owned) | `~/.config/umbriel/awtarchy/config/theme.toml` |
+| Idle timeout policy | `~/.config/umbriel/awtarchy/scripts/swayidle.conf` |
 | Quickshell layout | Shared Awtarchy Quickshell state, not a source compositor config |
 
 `~/.config/umbriel/config.toml` is the native entrypoint. The installed
@@ -46,6 +48,51 @@ safe defaults. An existing `display.toml`, older imported profile or user-owned
 `display-settings.toml` is retained through managed updates, not reimported.
 
 `awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
+
+## Native mouse modifier
+
+Edit the existing [general] section in `~/.config/umbriel/awtarchy/config/config.toml`:
+
+```toml
+mod_key = "Alt" # Awtarchy default mode
+# mod_key = "Super" # Awtarchy alternate modes
+```
+
+Both values are native settings (one is commented). Edit either value;
+mode switching changes only the comment prefixes. Explicit keyboard bindings
+are independent. To use one modifier in every mode, replace both marked
+lines with a single ordinary `mod_key = "Super"` or another supported value.
+Mode restoration removes an existing runtime override of general.mod_key
+rather than masking the config with another override. Other overrides are
+untouched. Invalid configurations or failed reloads stop the transition.
+
+Mouse mode uses the Umbriel-only `wtype` dependency to hold the selected
+native pointer modifier via an empty input pipe. No text is injected. The
+helper exists only while the mouse submap is active, waits on native events
+without polling, and closes the virtual keyboard on mode exit or compositor
+disconnect. The managed lock exits mouse mode before locking. Keyboard input
+can inherit the held modifier while mouse mode is enabled; turn the mode off
+before normal typing. Supported virtual modifiers are Super, Alt, Ctrl, Shift
+and AltGr (including their supported aliases). Unsupported values fail closed.
+Use the mouse icon or Super+Alt+M to leave mouse mode. Managed Umbriel
+install/update ensures `wtype`; it is not a Hyprland or Sway dependency.
+
+## Appearance ownership
+
+The generated theme include loads before the main native profile. Set native
+`[colors]` or `[colors.border]` values directly in the main profile to override
+only those colors. The theme picker continues to manage the remaining colors.
+For native cursor control, change the cursor ownership comment to `native` and
+edit `[input.cursor]` directly. Use `umbriel config unset input.cursor.theme`
+once if a previous Quick Settings cursor override is active; the next login
+honors the native ownership choice. The cursor variant controls are inactive
+while native owns the cursor theme.
+
+Super+A temporarily overrides `animation.enabled`; use
+`umbriel config unset animation.enabled` to restore the file value without
+logging out. The opt-in Disable Num Lock at session start UI setting also uses
+an explicit runtime override; turn it off and relogin or unset only
+`input.keyboard.numlock_toggle` to restore the native Num Lock setting.
 
 ## Differences
 
@@ -78,6 +125,9 @@ Sway keeps its VPN layer-shell panel disabled.
 
 The **Super+P** Power Menu uses six keyboard actions: **L** locks, **H** hibernates, **R** reboots, **S** shuts down, **O** logs out, and **Z** suspends. The Lock, Hibernate and Suspend actions use the private Umbriel `lock.sh` and `lock-manager.sh` scripts, which require confirmed Quickshell `WlSessionLock.secure` before sleep; there is no insecure fallback. Reboot and Shutdown retain systemd commands, while Logout calls Umbriel's native `session-quit skip-confirmation` IPC rather than depending on `XDG_SESSION_ID`. A failure to acquire a secure lock must refuse sleeping.
 
+Edit the timeout values directly in `~/.config/umbriel/awtarchy/scripts/swayidle.conf`.
+After editing, run `python3 ~/.config/umbriel/awtarchy/scripts/idle-manager.py start`
+in the active Umbriel session or relogin; the manager replaces only its own changed policy.
 Umbriel runs one supervised `swayidle` instance per Wayland session. Its default policy is to lock at **3 minutes**, turn displays off at **4 minutes**, and request suspend at **9 minutes**; resume turns displays back on using native Umbriel DPMS IPC. Automatic idle actions honor Wayland idle inhibition, Awtarchy's manual Keep Awake setting, active OBS output, Teams for Linux inhibitors, and normal logind sleep inhibitors. An explicit Power Menu Suspend is a user-initiated action and follows the existing Awtarchy manual-suspend policy. Runtime lock authentication and GPU suspend/resume must be tested on the physical host.
 
 ## Upstream
@@ -85,3 +135,7 @@ Umbriel runs one supervised `swayidle` instance per Wayland session. Its default
 - [Umbriel source](https://github.com/noctalia-dev/umbriel)
 - [Umbriel documentation](https://docs.noctalia.dev/umbriel/)
 - [AUR umbriel-git](https://aur.archlinux.org/packages/umbriel-git)
+
+## Game Cursor Lock
+
+Disabled by default for managed Umbriel profiles. The selected state is stored in `~/.config/umbriel/awtarchy/config/game-cursor-rules.toml` and persists across logins and updates. Updates migrate the previous unmodified enabled default to Off; an earlier explicit On selection identical to that old default cannot be distinguished from it. Native window rules confine recognized focused games, including Gamescope, Steam numeric application IDs and windows reporting game content. Dialogs and arbitrary Wine executable names are excluded. Focus/workspace shortcuts still release compositor confinement. Quick Settings (Window Behavior section) or Super+F12 (Super+Alt+F12 in mouse/VM modes) toggles the same saved preference; press again to restore. Disabling removes only Awtarchy's game rules, not pointer locks requested by games or separate personal rules. Some games do not advertise a recognized identity; they keep native pointer behavior. No animation settings are changed.

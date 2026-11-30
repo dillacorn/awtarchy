@@ -53,13 +53,15 @@ QT6CT_PLATFORM_PLUGIN = "qt6ct"
 # ───────────────────────────────────────────────────────────────────────────────
 
 [general]
+# Idle timings: ~/.config/umbriel/awtarchy/scripts/swayidle.conf
 autostart = ["bash ~/.config/umbriel/awtarchy/scripts/session.sh"]
 show_cheatsheet = false
 # Ignore XDG activation requests from apps on other workspaces.
 focus_on_activate = false
-# Umbriel has a single native modifier for mouse-move and mouse-resize.
-# Use Super for both drags in every submap; keep default Alt keyboard aliases explicit.
-mod_key = "Super"
+# Umbriel has one native mouse modifier. Edit either value directly.
+# Keep these labels for mode switching, or use a single unmarked mod_key.
+mod_key = "Alt" # Awtarchy default mode
+# mod_key = "Super" # Awtarchy alternate modes
 
 # ───────────────────────────────────────────────────────────────────────────────
 # LOOK & FEEL
@@ -70,6 +72,11 @@ mode = "dwindle"
 gap = 6
 
 # Match Awtarchy Hyprland's square, thin window borders.
+# The generated theme.toml is loaded first. Uncomment native colors here
+# to override individual palette entries without editing the theme helper.
+# [colors.border]
+# focused = "#A0A0A0FF"
+# unfocused = "#4B4B4BFF"
 
 [appearance]
 border_width = 1
@@ -90,6 +97,8 @@ enabled = false
 # conservative translation of Awtarchy's fast fades and window motion
 # profile; no scaling on window open/close or forced workspace slide.
 
+# Super+A is a session-only animation override. To restore native file values:
+# umbriel config unset animation.enabled
 [animation]
 enabled = true
 duration_ms = 160
@@ -135,6 +144,15 @@ curve = "0.4,0.1,0.2,1.0"
 # INPUT
 # ───────────────────────────────────────────────────────────────────────────────
 
+# Quick Settings owns the saved cursor theme by default; change ownership
+# to native to use your native cursor settings without a saved UI override.
+# Awtarchy cursor ownership: quick-settings
+# Uncomment native cursor settings below as needed. Cursor size stays native.
+# If switching ownership during a session: umbriel config unset input.cursor.theme
+# [input.cursor]
+# theme = "Bibata-Modern-Ice"
+# size = 24
+
 [input.mouse]
 # Match Awtarchy Hyprland/Sway: no libinput acceleration or speed offset.
 accel_profile = "flat"
@@ -147,6 +165,9 @@ hover_raises = false
 
 # NumLock on an embedded laptop keypad turns letter keys into digits.
 # Default to off; users can opt in through their native Umbriel config.
+# The optional Quick Settings disable-at-login preference overrides this.
+# Turn that preference off and relogin (or unset input.keyboard.numlock_toggle)
+# to restore the native setting in the active session.
 [input.keyboard]
 numlock_toggle = false
 
@@ -260,7 +281,7 @@ numlock_toggle = false
 # MODIFIERS
 # ───────────────────────────────────────────────────────────────────────────────
 
-# [general].mod_key above selects Super for pointer move/resize.
+# [general].mod_key above selects the native pointer modifier.
 # Keyboard bindings use explicit Alt and Super chords below.
 # The native table owns those bindings; #347 will remove inherited legacy
 # shortcut translations from the separate generated include.
@@ -293,6 +314,7 @@ numlock_toggle = false
 "Super+N" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications toggle"
 "Super+C" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh clipboard toggle"
 "Super+Alt+BackSpace" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh quicksettings toggle"
+"Super+F12" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/game-cursor-lock.py toggle", repeat = false, allow_when_inhibited = true }
 "Super+Alt+E" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh control toggleLockscreenEditor"
 "Super+Alt+Equal" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh up 5"
 "Super+Alt+Minus" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh down 5"
@@ -504,6 +526,7 @@ numlock_toggle = false
 "submap[noalt],Super+Ctrl+B" = "spawn qs -c awtarchy-umbriel ipc call control flipBarFocused"
 "submap[noalt],Super+Alt+Ctrl+B" = "spawn qs -c awtarchy-umbriel ipc call control toggleBarAutoHideFocused"
 "submap[noalt],Super+Alt+BackSpace" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh quicksettings toggle"
+"submap[noalt],Super+F12" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/game-cursor-lock.py toggle", repeat = false, allow_when_inhibited = true }
 "submap[noalt],Super+Alt+E" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh control toggleLockscreenEditor"
 "submap[noalt],Super+Alt+Equal" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh up 5"
 "submap[noalt],Super+Alt+Minus" = "spawn bash ~/.config/umbriel/awtarchy/scripts/hypr-ddc-brightness.sh down 5"
@@ -621,6 +644,7 @@ numlock_toggle = false
 
 # Native [general].mod_key handles pointer dragging; these keys switch modes.
 "submap[mouse],Super+Alt+N" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle noalt"
+"submap[mouse],Super+Alt+F12" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/game-cursor-lock.py toggle", repeat = false, allow_when_inhibited = true }
 "submap[mouse],Super+Alt+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle mouse"
 "submap[mouse],Super+Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/mode-control.py toggle vm"
 
@@ -630,6 +654,7 @@ numlock_toggle = false
 
 # Leave bare Escape for the VM and Quickshell; host actions use Super+Alt.
 "submap[vm],Super+Alt+Q" = "window-close"
+"submap[vm],Super+Alt+F12" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/game-cursor-lock.py toggle", repeat = false, allow_when_inhibited = true }
 "submap[vm],Super+Alt+F" = "window-toggle-floating"
 "submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"

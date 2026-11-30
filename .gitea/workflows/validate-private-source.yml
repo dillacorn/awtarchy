@@ -7,6 +7,8 @@ on:
       - feature/private-update-source
       - test/private-source-super-noalt
       - ci/complete-private-validation
+      - feature/umbriel-game-cursor-lock
+      - fix/umbriel-mode-mouse-modifier
       - main
   workflow_dispatch:
 

@@ -54,7 +54,7 @@ elif args[:2] == ["config", "set"]:
         sys.exit(2)
     p.write_text(json.dumps({"value":json.loads(args[3]),"override":True}))
 elif args[:2] == ["config", "unset"]:
-    p.write_text(json.dumps({"value":"Bibata-Modern-Ice","override":False}))
+    p.write_text(json.dumps({"value":os.environ.get("MOCK_NATIVE_THEME","Bibata-Modern-Ice"),"override":False}))
 else:
     sys.exit(3)
 """)
@@ -110,4 +110,15 @@ else:
     run("reapply")
     assert json.loads(native.read_text())["value"] == "PersonalCursor"
     assert run("status").stdout.strip() == ""
+    # A saved UI preference must not mask an explicit native owner.
+    state.write_text('{"enabled":true,"cursor_variant":"ice"}')
+    profile = config / "umbriel/awtarchy/config/config.toml"
+    profile.parent.mkdir()
+    profile.write_text("# Awtarchy cursor ownership: native\n[input.cursor]\ntheme = \"PersonalCursor\"\n")
+    native.write_text(json.dumps({"value":"Bibata-Modern-Ice","override":True}))
+    run("reapply", MOCK_NATIVE_THEME="PersonalCursor")
+    assert json.loads(native.read_text()) == {"value":"PersonalCursor","override":False}
+    assert run("status").stdout.strip() == "native"
+    assert run("set", "ice", check=False).returncode != 0
+    assert json.loads(state.read_text())["cursor_variant"] == "ice"
 print("PASS: Umbriel native cursor variants, status, persistence, rollback and size preservation")

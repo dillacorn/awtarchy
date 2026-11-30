@@ -15,7 +15,7 @@ import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from cursor_common import (
     CACHE, CONFIG, DATA, ICON_ROOT, VARIANTS, atomic_replace, command,
-    optional_application_settings, prepare_files, saved_variant,
+    native_cursor_owned, optional_application_settings, prepare_files, saved_variant,
 )
 
 STATE_WRITER = CONFIG / "sway/awtarchy/scripts/application-state.sh"
@@ -87,7 +87,7 @@ def apply(variant, persist):
 def main(args):
     active()
     if args == ["status"]:
-        print(saved_variant() or "")
+        print("native" if native_cursor_owned("sway") else (saved_variant() or ""))
         return
     if args != ["reapply"] and not (len(args) == 2 and args[0] == "set" and args[1] in VARIANTS):
         raise ValueError("Usage: cursor-theme.py status|reapply|set <variant>")
@@ -100,6 +100,10 @@ def main(args):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
             raise ValueError("Unsafe Sway cursor lock")
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        if native_cursor_owned("sway"):
+            if args == ["reapply"]:
+                return
+            raise ValueError("Native configuration owns the cursor theme; select quick-settings ownership to use Bibata controls")
         variant = saved_variant()
         if args == ["reapply"]:
             # Without an explicit Awtarchy preference, the user's native

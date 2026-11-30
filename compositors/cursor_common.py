@@ -86,6 +86,26 @@ def atomic_replace(path, expected, body, mode):
             os.unlink(temporary)
 
 
+def native_cursor_owned(component):
+    """Read explicit ownership from the editable native profile."""
+    if component not in ("sway", "umbriel"):
+        raise ValueError("Invalid cursor compositor")
+    leaf = "config.toml" if component == "umbriel" else "config"
+    profile = CONFIG / component / "awtarchy/config" / leaf
+    body, _ = snapshot(profile)
+    if body is None:
+        return False  # older profiles retain their existing UI behavior
+    prefix = "# Awtarchy cursor ownership:"
+    values = [line.strip()[len(prefix):].strip()
+              for line in body.decode("utf-8").splitlines()
+              if line.strip().startswith(prefix)]
+    if not values:
+        return False
+    if len(values) != 1 or values[0] not in ("native", "quick-settings"):
+        raise ValueError("Invalid Awtarchy cursor ownership in " + str(profile))
+    return values[0] == "native"
+
+
 def prepare_files(theme):
     # Update only the existing managed fields. Standalone installations
     # need not have GTK3, nwg-look or Xresources files.

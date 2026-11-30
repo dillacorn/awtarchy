@@ -289,14 +289,61 @@ class SourceTests(unittest.TestCase):
                 return subprocess.run(["bash", str(ROOT / "local/bin/awtarchy"), *args],
                                       env=env, capture_output=True, text=True, timeout=20)
             self.assertEqual(run("source", "status").stdout.strip(), "GitHub (default)")
+            for args in (("gitea", "update"), ("gitea", "git", "review", "--branch", "main"),
+                         ("gitea", "self-update")):
+                result = run(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Explicit Gitea command requires", result.stderr)
+                self.assertFalse(trace.exists())
+            self.assertIn("awtarchy gitea git", run("help").stdout)
             path = state / "private-update-source.json"
             path.write_text("invalid json")
             path.chmod(0o600)
             result = run("git", "review", "--branch", "main")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Could not resolve remote Awtarchy branch", result.stderr)
-            self.assertFalse(trace.exists(), "Private failure fell back to public network tools")
+            self.assertTrue(trace.exists(), "Unprefixed command did not use public network tools")
+            trace.unlink()
             self.assertEqual(path.read_text(), "invalid json")
+            result = run("gitea", "git", "review", "--branch", "main")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Explicit Gitea command requires", result.stderr)
+            self.assertFalse(trace.exists())
+            self.assertEqual(path.read_text(), "invalid json")
+
+            # Valid saved credentials must not change the public default.
+            path.write_text(json.dumps(SETTINGS))
+            self.assertIn("GitHub (default)", run("source", "status").stdout)
+            self.assertIn(SETTINGS["origin"], run("source", "status").stdout)
+            for inherited in ("0", "1"):
+                env["AWTARCHY_REQUIRE_GITEA"] = inherited
+                result = run("git", "review", "--branch", "main")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Update source: GitHub", result.stdout)
+                self.assertTrue(trace.exists())
+                trace.unlink()
+                self.assertEqual(SOURCE.secure_read(path), SETTINGS)
+            env.pop("AWTARCHY_REQUIRE_GITEA")
+            # Simulate a valid private origin disappearing after explicit
+            # preflight, before branch resolution. Never enter public curl/git.
+            helper = install_dir / "awtarchy-source.py"
+            helper.write_text(
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "assert os.environ.get(\"AWTARCHY_REQUIRE_GITEA\") == \"1\"\n"
+                "if sys.argv[1] == \"origin\":\n"
+                "    Path.home().joinpath(\".local/state/awtarchy/private-update-source.json\").unlink()\n"
+                "    print(\"https://gitea.example.test\")\n"
+                "else:\n"
+                "    assert sys.argv[1:] == [\"branch-head\", \"main\"]\n"
+                "    raise SystemExit(1)\n"
+            )
+            result = run("gitea", "git", "review", "--branch", "main")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Update source: Gitea (https://gitea.example.test)", result.stdout)
+            self.assertIn("Could not resolve remote Awtarchy branch", result.stderr)
+            self.assertFalse(path.exists())
+            self.assertFalse(trace.exists(), "Explicit Gitea operation fell back to GitHub")
 
 
 if __name__ == "__main__":

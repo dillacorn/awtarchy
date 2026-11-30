@@ -7,7 +7,23 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = ROOT / "compositors/sway"
-config = (TRIAL / "config").read_text()
+raw_config = (TRIAL / "config").read_text()
+assert "set $alt Mod1\nset $super Mod4\nset $mouse Mod4\nfloating_modifier $mouse normal" in raw_config
+for line in raw_config.splitlines():
+    if line.lstrip().startswith(("bindsym ", "bindcode ")):
+        chord = next(word for word in line.split()[1:] if not word.startswith("--"))
+        assert not set(chord.split("+")) & {"Mod1", "Mod4", "Alt", "Super"}, chord
+# Check the effective stock chords (including explicit Alt alias in old source).
+def binding_lines(body):
+    return [line for line in body.splitlines() if line.lstrip().startswith(("bindsym ", "bindcode "))]
+config = raw_config.replace("$alt", "Mod1").replace("$super", "Mod4").replace("$mouse", "Mod4")
+old = (TRIAL / "config-history/v4.5.1.conf").read_text()
+assert binding_lines(config) == [line.replace("+Alt+", "+Mod1+") for line in binding_lines(old)]
+# Custom Alt and mouse definitions must actually appear in their own native
+# commands; native parser CI separately validates the real config.
+assert "bindsym $alt+Tab " in raw_config
+assert "floating_modifier $mouse normal" in raw_config
+
 blocks = {}
 for name in ("noalt", "mouse", "vm"):
     prefix = 'mode "' + name + '" {\n'
@@ -63,7 +79,7 @@ assert "'/sway/awtarchy/scripts/mode-control.sh'" in render
 assert '[bar.mouseSubmapScript, "toggle", "mouse"]' in render
 assert 'boolean:transient:true' in (TRIAL / "mode-control.sh").read_text()
 assert 'submap: ON' in (TRIAL / "mode-control.sh").read_text()
-assert 'Mouse submap (Super+drag still required)' in render
+assert 'Mouse submap (native drag modifier required)' in render
 assert 'Current mode: ' not in render
 flyout = (TRIAL / "SwayFlyoutWindow.qml").read_text()
 assert '((cornerRole || notificationRole) && (placement === "top"' in flyout

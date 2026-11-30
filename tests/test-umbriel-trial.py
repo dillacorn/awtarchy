@@ -166,7 +166,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     original_config = (TRIAL / "config.toml").read_text()
     native.write_text(original_config)
     entry.write_text((TRIAL / "native-config.toml").read_text())
-    for name in ("theme.toml", "display.toml", "capture-rules.toml", "floating-rules.toml"):
+    for name in ("theme.toml", "display.toml", "capture-rules.toml", "floating-rules.toml",
+                 "game-cursor-rules.toml"):
         (native.parent / name).write_text("# fixture\n")
     shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
     network_file.write_text(
@@ -403,7 +404,8 @@ assert all(r.get("default_floating") is not True
 
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key, Super.
-assert config["general"]["mod_key"] == "Super"
+assert config["general"]["mod_key"] == "Alt"
+assert '# mod_key = "Super" # Awtarchy alternate modes' in (TRIAL / "config.toml").read_text()
 keybinds = config["keybinds"]
 assert keybinds["Super+1"] == "workspace-switch --name 1"
 for chord in ("Super+F", "Alt+F", "submap[noalt],Super+F", "submap[vm],Super+Alt+F"):
@@ -469,7 +471,9 @@ noalt_aliases = {
 for chord, expected in noalt_aliases.items():
     assert keybinds["submap[noalt]," + chord].endswith(expected), chord
 assert not any(chord.startswith("submap[noalt],Alt+") for chord in keybinds)
-assert not any("fuzzel" in action for action in keybinds.values())
+actions = [binding["action"] if isinstance(binding, dict) else binding
+           for binding in keybinds.values()]
+assert not any("fuzzel" in action for action in actions)
 assert "fuzzel" not in (TRIAL / "manage.sh").read_text()
 assert "control:toggleLockscreenEditor" in (TRIAL / "ipc.sh").read_text()
 assert "toggleLockscreenEditor" in (
@@ -508,7 +512,7 @@ for key, direction in {"Y": "left", "O": "right",
         "spawn python3 ~/.config/umbriel/awtarchy/scripts/resize.py " + direction)
 assert not any(action.startswith(("window-modify-width-", "window-modify-height-",
                                   "window-modify-primary-", "window-modify-secondary-"))
-               for action in keybinds.values())
+               for action in actions)
 assert '"resize.py"' in (TRIAL / "sync.py").read_text()
 # Plain Escape belongs to the focused application, even within a submap.
 # Explicit mode chords remain usable in every mode.
@@ -921,7 +925,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     assert "awtarchy-umbriel-floating-windows-state" in floating
     assert "awtarchy-umbriel" in (rendered / "shell.qml").read_text()
     bar_labels = (rendered / "Bar.qml").read_text()
-    assert 'Mouse submap (Super+drag still required)' in bar_labels
+    assert 'Mouse submap (drag without holding a modifier)' in bar_labels
     assert 'Current submap: ' in bar_labels
     home = root / "home"
     home.mkdir()
@@ -948,6 +952,29 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        cursor_spec = importlib.util.spec_from_file_location("cursor_lock_defaults", TRIAL / "game-cursor-lock.py")
+        cursor = importlib.util.module_from_spec(cursor_spec)
+        cursor_spec.loader.exec_module(cursor)
+        cursor_rules = home / ".config/umbriel/awtarchy/config/game-cursor-rules.toml"
+        assert cursor_rules.read_bytes() == cursor.OFF
+        # Simulate the old stock default and its verified baseline.
+        manifest = home / ".local/state/awtarchy/umbriel-managed-baseline.json"
+        cursor_key = str(cursor_rules.relative_to(home))
+        previous = json.loads(manifest.read_text())
+        previous["hashes"][cursor_key] = sync.digest(cursor.ON)
+        manifest.write_text(json.dumps(previous))
+        cursor_rules.write_bytes(cursor.ON)
+        sync.reconcile(ROOT, home, "preview")
+        assert cursor_rules.read_bytes() == cursor.ON
+        sync.reconcile(ROOT, home, "apply")
+        assert cursor_rules.read_bytes() == cursor.OFF
+        # Explicit opt-in is now different from stock and survives updating.
+        cursor_rules.write_bytes(cursor.ON)
+        sync.reconcile(ROOT, home, "apply")
+        assert cursor_rules.read_bytes() == cursor.ON
+        cursor_rules.write_bytes(cursor.OFF)
+        sync.reconcile(ROOT, home, "apply")
+        assert cursor_rules.read_bytes() == cursor.OFF
         # The managed native include carries theme environment into genuine
         # compositor-spawned Qt applications, not merely session.sh children.
         installed_config = home / ".config/umbriel/awtarchy/config/config.toml"

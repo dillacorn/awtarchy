@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = ROOT / "compositors/sway"
-CONFIG = (TRIAL / "config").read_text(encoding="utf-8")
+CONFIG = (TRIAL / "config").read_text(encoding="utf-8").replace("$alt", "Mod1").replace("$super", "Mod4").replace("$mouse", "Mod4")
 RUNTIME = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text(encoding="utf-8")
 MANAGER = (ROOT / "local/share/awtarchy/awtarchy-compositor-manager.sh").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "local/bin/awtarchy").read_text(encoding="utf-8")

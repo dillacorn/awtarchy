@@ -84,5 +84,16 @@ else:
     assert "seat seat0 xcursor_theme Bibata-Original-Amber-Right 36" in log.read_text()
     assert run("set", "ice", check=False, XCURSOR_SIZE="").returncode != 0
     assert run("set", "ice", check=False, XDG_CURRENT_DESKTOP="Umbriel").returncode != 0
+    profile = config / "sway/awtarchy/config/config"
+    profile.parent.mkdir()
+    profile.write_text("# Awtarchy cursor ownership: native\nseat seat0 xcursor_theme PersonalCursor 36\n")
+    before = log.read_bytes()
+    run("reapply")
+    assert run("status").stdout.strip() == "native"
+    assert run("set", "ice", check=False).returncode != 0
+    assert log.read_bytes() == before
+    profile.write_text("# Awtarchy cursor ownership: quick-settings\n")
+    run("reapply")
+    assert run("status").stdout.strip() == "amber-sharp-right"
     assert not (config / "hypr").exists()
 print("PASS: all Sway cursor variants, acknowledged persistence, size and rejected writes")

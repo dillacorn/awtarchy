@@ -53,17 +53,17 @@ def render(repo: Path, destination: Path):
                     ('/hypr/scripts/quickshell_cursor_theme.sh',
                      '/umbriel/awtarchy/scripts/cursor-theme.py', 1),
                     ('["bash", root.cursorScript,', '["python3", root.cursorScript,', 2),
-                    ('property string cursorVariant: "ice"', 'property string cursorVariant: ""', 1),
+                    ('property string cursorVariant: "ice"', 'property string cursorVariant: ""\n    property bool nativeCursor: false', 1),
                     ('if (writer.running || variant === cursorVariant',
-                     'if (writer.running || statusRunner.running', 1),
+                     'if (writer.running || statusRunner.running || root.nativeCursor', 1),
                     ('if (root.supportedVariants.indexOf(value) >= 0)\n                    root.cursorVariant = value;',
-                     'root.cursorVariant = root.supportedVariants.indexOf(value) >= 0 ? value : "";', 1),
+                     'const wasNative = root.nativeCursor;\n                root.nativeCursor = value === "native";\n                root.cursorVariant = root.supportedVariants.indexOf(value) >= 0 ? value : "";\n                if (root.nativeCursor) root.message = "Native configuration owns cursor theme";\n                else if (wasNative) root.message = "";', 1),
                     ('active: root.cursorColor ===', 'active: root.cursorVariant.length > 0 && root.cursorColor ===', 3),
                     ('active: !root.cursorSharp', 'active: root.cursorVariant.length > 0 && !root.cursorSharp', 1),
                     ('active: root.cursorSharp', 'active: root.cursorVariant.length > 0 && root.cursorSharp', 1),
                     ('active: !root.cursorRightHand', 'active: root.cursorVariant.length > 0 && !root.cursorRightHand', 1),
                     ('active: root.cursorRightHand', 'active: root.cursorVariant.length > 0 && root.cursorRightHand', 1),
-                    ('available: !writer.running', 'available: !writer.running && !statusRunner.running', 7),
+                    ('available: !writer.running', 'available: !writer.running && !statusRunner.running && !root.nativeCursor', 7),
                     ('root.message = "Bibata cursor applied";',
                      'root.message = root.runnerError.length > 0 ? root.runnerError.split("\\n")[0] : "Bibata cursor applied";', 1),
                 )
@@ -161,6 +161,15 @@ def render(repo: Path, destination: Path):
                         if text.count(before_numlock) != 1:
                             raise ValueError("Umbriel NumLock settings source changed")
                         text = text.replace(before_numlock, after_numlock, 1)
+                        anchor = "                  FloatingWindowsCard {"
+                        if text.count(anchor) != 1:
+                            raise ValueError("Umbriel game cursor settings source changed")
+                        text = text.replace(anchor, (
+                            "                  GameCursorLockCard {\n"
+                            "                      active: root.secondaryCardsActive\n"
+                            "                      textScale: root.effectiveTextScale\n"
+                            "                      iconScale: root.effectiveIconScale\n"
+                            "                  }\n\n" + anchor), 1)
                     if source.name in ("DisplayScaleSettings.qml", "FloatingWindowsState.qml",
                                         "FloatingWindowsCard.qml"):
                         # Restore stock controls before applying Umbriel's
@@ -512,10 +521,12 @@ def render(repo: Path, destination: Path):
                         if text.count(cursor) != 1:
                             raise ValueError("Umbriel bar state anchor drift")
                     if source.name == "Bar.qml":
-                        # Native window dragging requires Super even in mouse mode.
+                        # Native mouse mode holds only its configured virtual modifier.
+                        old = 'tooltip: "Mouse submap (native drag modifier required)"'
+                        if text.count(old) != 2:
+                            raise ValueError("Umbriel mouse-mode tooltip source changed")
                         text = text.replace(
-                            'tooltip: "Toggle mouse submap"',
-                            'tooltip: "Mouse submap (Super+drag still required)"')
+                            old, 'tooltip: "Mouse submap (drag without holding a modifier)"')
                         text = text.replace(
                             "/umbriel/awtarchy/scripts/mode-control.sh",
                             "/umbriel/awtarchy/scripts/mode-control.py")
@@ -598,6 +609,8 @@ def render(repo: Path, destination: Path):
                     if "swaymsg " in text or "hyprctl " in text or "import Quickshell.I3" in text:
                         raise ValueError("Unported compositor-specific QML: " + source.name)
             (result / target).write_text(text, encoding="utf-8")
+        for name in ("GameCursorLockCard.qml", "GameCursorLockState.qml"):
+            shutil.copyfile(bridge_dir / name, result / name)
         if not (result / "UmbrielBridge.qml").is_file():
             raise ValueError("Umbriel bridge not generated")
         shutil.copytree(result, destination)

@@ -25,10 +25,29 @@ log()  { printf '%s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-private_source_enabled() {
+private_source_configured() {
   local path="$TARGET_HOME/.local/state/awtarchy/private-update-source.json"
   [[ -e "$path" || -L "$path" ]]
 }
+
+private_source_enabled() {
+  [[ ${AWTARCHY_REQUIRE_GITEA:-0} == 1 ]]
+}
+
+require_gitea_capability() {
+  if ! private_source_enabled && ! private_source_configured; then
+    return 0
+  fi
+  local file
+  for file in "$@"; do
+    if [[ ! -f "$file" || -L "$file" ]] || ! grep -Fxq -- '# AWTARCHY_EXPLICIT_GITEA_V2' "$file"; then
+      printf 'ERROR: Selected code predates explicit provider routing; use a compatible revision.\n' >&2
+      return 1
+    fi
+  done
+}
+
+# AWTARCHY_EXPLICIT_GITEA_V2
 
 private_source() {
   local helper="$INSTALL_DIR/awtarchy-source.py"
@@ -129,8 +148,8 @@ clear_deferred_resume_marker() {
 
 resume_deferred_hyprland_update() {
   (
-  local marker="" lock="" tag="" previous_session="" installed="" running="" version_json=""
-  local -a marker_lines=()
+  local marker="" lock="" tag="" previous_session="" installed="" running="" version_json="" provider=""
+  local -a marker_lines=() provider_args=()
   local lock_fd=""
   marker="$(deferred_resume_marker)"
   [[ -f $marker && ! -L $marker && -O $marker ]] || return 0
@@ -147,7 +166,22 @@ resume_deferred_hyprland_update() {
   flock -n "$lock_fd" || return 0
   [[ -f $marker && ! -L $marker && -O $marker ]] || return 0
   mapfile -t marker_lines <"$marker" || return 0
-  (( ${#marker_lines[@]} == 2 )) || return 0
+  case "${#marker_lines[@]}" in
+    2)
+      if [[ -e "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" ||
+            -L "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" ]]; then
+        printf 'Awtarchy: legacy pending update has no provider; resume manually using the original source.\n' >&2
+        return 0
+      fi
+      provider=github ;;
+    3) provider="${marker_lines[2]}" ;;
+    *) return 0 ;;
+  esac
+  case "$provider" in
+    github) ;;
+    gitea) provider_args=(gitea) ;;
+    *) return 0 ;;
+  esac
   tag="${marker_lines[0]}"
   previous_session="${marker_lines[1]}"
   [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
@@ -169,7 +203,7 @@ resume_deferred_hyprland_update() {
   rm -f -- "$marker" || return 0
   log "Opening one-time deferred Awtarchy config update for ${tag}."
   foot --hold --app-id awtarchy-update-resume --title "Awtarchy Update Resume" \
-    "${TARGET_HOME}/.local/bin/awtarchy" update --tag "$tag"
+    "${TARGET_HOME}/.local/bin/awtarchy" "${provider_args[@]}" update --tag "$tag"
   )
 }
 
@@ -870,6 +904,10 @@ self_update() {
       die "Downloaded compositor manager missing or invalid."
     fi
   done
+  if ! require_gitea_capability "$new_launcher" "$new_runtime" "$new_compositor_stable"; then
+    rm -rf -- "$tmp"
+    die "Explicit provider routing would be lost; installed updater preserved."
+  fi
   local new_source_helper="$repo_dir/local/share/awtarchy/awtarchy-source.py"
   if [[ -f "$new_source_helper" && ! -L "$new_source_helper" ]]; then
     python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$new_source_helper" || {
@@ -902,6 +940,9 @@ ensure_latest_updater() {
 
   if [[ $installed != "$remote" ]]; then
     self_update "$remote"
+    if [[ ${AWTARCHY_REQUIRE_GITEA:-0} == 1 ]]; then
+      exec "${TARGET_HOME}/.local/bin/awtarchy" gitea "$@"
+    fi
     exec "${TARGET_HOME}/.local/bin/awtarchy" "$@"
   fi
 }
@@ -1088,6 +1129,7 @@ print_version_status() {
 
 require_runtime() {
   [[ -f $RUNTIME ]] || die "Installed runtime is missing: ${RUNTIME}. Run awtarchy-install.sh once to repair it."
+  require_gitea_capability "$RUNTIME" || die "Refresh the installed runtime from a compatible Gitea revision."
 }
 
 run_runtime() {
@@ -1138,6 +1180,10 @@ run_git_revision_runtime() {
   if ! [[ -f $testing_runtime && ! -L $testing_runtime ]]; then
     rm -rf -- "$tmp"
     die "Git-testing revision ${revision} does not contain a safe Awtarchy runtime."
+  fi
+  if ! require_gitea_capability "$testing_runtime"; then
+    rm -rf -- "$tmp"
+    die "Selected testing revision lacks the explicit Gitea source guard."
   fi
   if ! bash -n "$testing_runtime"; then
     rm -rf -- "$tmp"
@@ -1229,6 +1275,10 @@ run_git_testing_package_reconciler() {
     die "Git-testing package reconciler failed Bash syntax validation."
   }
 
+  if ! require_gitea_capability "$testing_runtime"; then
+    rm -rf -- "$tmp"
+    die "Git-testing runtime lacks explicit provider routing."
+  fi
   AWTARCHY_RUNTIME="$testing_runtime" bash "$testing_reconciler" "$@" || rc=$?
   rm -rf -- "$tmp"
   return "$rc"
@@ -1773,6 +1823,7 @@ run_compositor_manager() {
   local helper="$TARGET_HOME/.local/share/awtarchy/awtarchy-compositor-stable.sh"
   [[ -f "$helper" && ! -L "$helper" && -O "$helper" ]] ||
     die "Stable compositor manager missing. Run awtarchy self-update."
+  require_gitea_capability "$helper" || die "Refresh the stable compositor manager from a compatible revision."
   bash "$helper" "$@"
 }
 compositor_menu() {
@@ -2401,10 +2452,16 @@ Usage:
   awtarchy check-update
   awtarchy self-update
   awtarchy source [status|github|gitea <https-origin> <username>]
+  awtarchy gitea update|reset|review [--tag <tag>] [update options]
+  awtarchy gitea git review|update|reset --branch <branch> [--commit <40-character-sha>] [update options]
+  awtarchy gitea self-update
+  awtarchy gitea version|check-update|packages|compositor
   awtarchy help
 
 The updater always refreshes from the current `main` branch head.
-GitHub remains the default; awtarchy source selects an optional private Gitea origin.
+Unprefixed maintenance commands always use GitHub. Configure optional private
+Gitea credentials with awtarchy source gitea; only the explicit gitea prefix
+selects that provider, and it never falls back to GitHub.
 Managed configs update only from the latest published release or an exact
 published release selected with --tag.
 
@@ -2432,13 +2489,39 @@ main() {
   drop_launcher_privileges "$@"
   init_target
 
+  # An inherited environment variable must not select a provider for a new CLI invocation.
+  unset AWTARCHY_REQUIRE_GITEA
+  if [[ ${1:-} == gitea ]]; then
+    shift
+    case "${1:-}" in
+      update|reset|review|git|self-update|version|check-update|packages|compositor) ;;
+      *) die "Usage: awtarchy gitea {update|reset|review|git|self-update|version|check-update|packages|compositor} [options]" ;;
+    esac
+    export AWTARCHY_REQUIRE_GITEA=1
+  fi
+  if [[ ${AWTARCHY_REQUIRE_GITEA:-0} == 1 ]]; then
+    local origin
+    origin="$(private_source origin)" || die "Explicit Gitea command requires a valid configured private source; GitHub will not be used."
+    printf 'Update source: Gitea (%s)\n' "$origin"
+  else
+    case "${1:-}" in
+      update|reset|review|git|self-update|packages|compositor|update-reset-backup)
+        printf 'Update source: GitHub\n' ;;
+    esac
+  fi
+
   case "${1:-}" in
     source)
       shift
       case "${1:-status}" in
         status)
           (( $# <= 1 )) || die "Usage: awtarchy source status"
-          if private_source_enabled; then private_source status; else printf 'GitHub (default)\n'; fi
+          printf 'GitHub (default)\n'
+          if private_source_configured; then
+            local configured_source
+            configured_source="$(private_source status)" || configured_source="Gitea credentials invalid or unavailable"
+            printf 'Optional private source: %s\n' "$configured_source"
+          fi
           ;;
         github)
           (( $# == 1 )) || die "Usage: awtarchy source github"

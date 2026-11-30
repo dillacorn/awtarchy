@@ -14,9 +14,14 @@ for filename in \
     SwayFlyoutWindow.qml ScreenSharePicker.qml Launcher.qml ClipboardMenu.qml \
     Notifications.qml QuickSettings.qml ScreenshotSoundSettings.qml NetworkMenu.qml \
     BluetoothMenu.qml BatteryMenu.qml PowerMenu.qml KeyboardLockState.qml shell.qml \
-    DisplayScaleSettings.qml FloatingWindowsState.qml FloatingWindowsCard.qml; do
+    DisplayScaleSettings.qml FloatingWindowsState.qml FloatingWindowsCard.qml CursorThemeSettings.qml; do
   /usr/lib/qt6/bin/qmlformat \
     "$generated/awtarchy-sway/$filename" >/dev/null
+done
+python3 compositors/umbriel/render-quickshell.py \
+  --repo "$PWD" --dest "$generated/awtarchy-umbriel"
+for filename in QuickSettings.qml GameCursorLockCard.qml GameCursorLockState.qml CursorThemeSettings.qml; do
+  /usr/lib/qt6/bin/qmlformat "$generated/awtarchy-umbriel/$filename" >/dev/null
 done
 install -d -m 0700 "$XDG_RUNTIME_DIR"
 # Arch Sway carries file capabilities that GitHub container policy
@@ -33,6 +38,11 @@ sed 's|^include ../workspaces$|include ../../workspaces|' \
 cp compositors/sway/outputs "$XDG_RUNTIME_DIR/sway/awtarchy/config/outputs"
 : >"$XDG_RUNTIME_DIR/sway/workspaces"
 "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/config"
+# Test nondefault independent modifiers using the real native parser.
+sed -e 's/^set \$alt Mod1$/set $alt Mod3/' \
+    -e 's/^set \$mouse Mod4$/set $mouse Mod1/' \
+    "$XDG_RUNTIME_DIR/sway/awtarchy/config/config" >"$XDG_RUNTIME_DIR/sway/awtarchy/config/custom-modifiers"
+"$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/awtarchy/config/custom-modifiers"
 mkdir -p "$XDG_RUNTIME_DIR/sway/awtarchy-trial"
 printf '%s\n' '# Awtarchy legacy session compatibility entrypoint. Original retained in backup.' 'include ../awtarchy/config/config' >"$XDG_RUNTIME_DIR/sway/awtarchy-trial/config"
 "$XDG_RUNTIME_DIR/sway-validator" -C -c "$XDG_RUNTIME_DIR/sway/awtarchy-trial/config"

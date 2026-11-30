@@ -23,6 +23,33 @@ local = historical.replace(b"[layout]\n", b'[output.DP-1]\nmode = "2560x1440@165
 assert hashlib.sha256(local).hexdigest() == "5e3fcaf7762cad8fa3822e6a4df27b0dedb9692949f012cd48fb16ccb65fff82"
 stock = (SOURCE / "config.toml").read_bytes()
 
+# Direct modifier edits on the immediate previous stock must migrate without
+# losing unrelated personal settings or subsequent mode-specific edits.
+previous_modifier_stock = (SOURCE / "config-history" / "50ec3e8146218028ab90519b01e04db258c5e0b786be76ef6f25e49e5475deb8.toml").read_bytes()
+with tempfile.TemporaryDirectory() as temp:
+    state = Path(temp)
+    personal = previous_modifier_stock.replace(b'mod_key = "Super"\n',
+                                              b'mod_key = "Ctrl" # my modifier\n', 1)
+    personal = personal.replace(b"gap = 6\n", b"gap = 12\n", 1)
+    migrated, _ = merge_config(ROOT, state, hashlib.sha256(previous_modifier_stock).hexdigest(),
+                               personal, stock)
+    assert tomllib.loads(migrated.decode())["general"]["mod_key"] == "Ctrl"
+    assert b'# my modifier # Awtarchy default mode' in migrated
+    assert b'# mod_key = "Super" # Awtarchy alternate modes' in migrated
+    assert tomllib.loads(migrated.decode())["layout"]["gap"] == 12
+    switched = migrated.replace(b'mod_key = "Ctrl" # my modifier # Awtarchy default mode',
+                                b'# mod_key = "Ctrl" # my modifier # Awtarchy default mode')
+    switched = switched.replace(b'# mod_key = "Super" # Awtarchy alternate modes',
+                                  b'mod_key = "Super" # Awtarchy alternate modes')
+    stock_path(state, stock).write_bytes(stock)
+    next_stock = stock.replace(b"drag_opacity = 1.0\n", b"drag_opacity = 0.9\n", 1)
+    updated, _ = merge_config(ROOT, state, hashlib.sha256(stock).hexdigest(),
+                              switched, next_stock)
+    assert b'# mod_key = "Ctrl" # my modifier # Awtarchy default mode' in updated
+    assert tomllib.loads(updated.decode())["general"]["mod_key"] == "Super"
+    assert tomllib.loads(updated.decode())["appearance"]["drag_opacity"] == 0.9
+
+
 # Picker rule must merge into the immediate previous stock without losing
 # a personal layout setting, including updates from the testing candidate.
 picker_previous = (SOURCE / "config-history" / "99cd520e22fcde5ede4b973cae0605deabf330beb3d641f5a0b20bce964e0d94.toml").read_bytes()

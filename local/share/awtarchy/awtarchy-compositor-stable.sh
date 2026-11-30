@@ -52,10 +52,10 @@ for cmd in curl python3 tar mktemp; do
 done
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
-private_settings="$HOME/.local/state/awtarchy/private-update-source.json"
+# AWTARCHY_EXPLICIT_GITEA_V2
 private_helper="$here/awtarchy-source.py"
 private_mode=0
-if [[ -e "$private_settings" || -L "$private_settings" ]]; then
+if [[ ${AWTARCHY_REQUIRE_GITEA:-0} == 1 ]]; then
     private_mode=1
     [[ -f "$private_helper" && ! -L "$private_helper" && -O "$private_helper" ]] || {
         printf 'Missing or unsafe private source helper.\n' >&2

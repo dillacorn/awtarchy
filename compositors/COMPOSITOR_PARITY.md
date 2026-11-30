@@ -22,7 +22,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | App workspace assignments (1-10) | Native app_id/XWayland class and title rules aligned with Hyprland, including YouTube Music/Telegram Web; CI contract, runtime verify | Native app_id/title rules aligned with Hyprland, including XWayland `com.github.th_ch.youtube_music` → workspace 5; CI contract, runtime verify |
 | Focus on hover | Native Sway policy | Native sloppy focus |
 | Tiled-border drag without modifier | Compositor limitation | Compositor limitation |
-| Hyprland pointer-only mouse submap | Super drag required | Super drag required |
+| Hyprland pointer-only mouse submap | Super drag required | Umbriel-only virtual modifier via wtype; physical integration verification pending |
 | Global floating-only preference | Persistent Sway-only preference; native new-window IPC listener while Quickshell is active; runtime verify | User verified working |
 | Inline display scale | Native Sway readback and saved per-output scale; runtime verify | Native backend; runtime verify |
 | Quickshell DDC brightness | Adapted | User verified working |
@@ -97,7 +97,7 @@ display state takes priority. These source checks do not prove live behavior.
 | Alt+Shift+R / Super+Shift+R flip focused split | `split toggle`; explicit reload moved to Super+Alt+Shift+R | `layout-toggle-split` |
 | Alt+R / Super+R Hyprland `swapsplit` | Approximate `split toggle`, not child-swap parity | No exact native child-swap shortcut |
 | Alt+Tab, floating/fullscreen, scratchpad, pinned, window switching | Native or Sway-only helper, geometry differences | Native or Umbriel helper, geometry differences |
-| Default/noalt/mouse/vm modes | Native modes; Super-mouse required for window dragging in all modes | Native submaps; Super-mouse required for window dragging in all modes |
+| Default/noalt/mouse/vm modes | Native modes; Super-mouse required for window dragging in all modes | Native submaps; mouse mode holds the configured virtual pointer modifier; other modes use native modifiers |
 | Media keys | Shared Spotify / YouTube Music / other play-pause priority; native window PID adapter and metadata fallback | Same shared priority and native PID adapter; next/previous remain native playerctl |
 | Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
 | Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |
@@ -112,8 +112,12 @@ repeats, mode transitions, display-targeted DDC and effective includes.
 
 Before any new compositor release, audit all Hyprland-generated bindings,
 include order, UI controls and compositor-specific limitations per `AGENTS.md`.
-Umbriel's native entrypoint includes the Awtarchy-owned config, theme, display,
-capture and floating rules, then optionally user-owned display settings. The
+Umbriel's native entrypoint loads the generated theme fallback before the
+editable main config, then display, capture, floating and game cursor rules,
+and optionally user-owned display settings. Native color values in the main
+config take precedence; the remaining theme colors are UI-owned. Both native
+profiles expose cursor ownership; Sway also exposes border color ownership.
+Idle timeout configuration remains editable in each profile's scripts/swayidle.conf. The
 retired `migrated.toml` is **not** loaded as a general configuration fragment;
 only guarded first-install display data may be staged. Native Awtarchy
 shortcuts remain authoritative and cannot be replaced by imported bindings.

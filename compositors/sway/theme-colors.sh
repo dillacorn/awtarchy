@@ -8,6 +8,35 @@ set -euo pipefail
     exit 1
 }
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+# The native profile exposes ownership next to its border settings.
+# Old profiles without a marker keep the established theme picker behavior.
+profile="$config_home/sway/awtarchy/config/config"
+if [[ -e "$profile" || -L "$profile" ]]; then
+    [[ -f "$profile" && ! -L "$profile" && -O "$profile" && -r "$profile" ]] || {
+        printf 'Unsafe Sway native border configuration: %s\n' "$profile" >&2
+        exit 1
+    }
+    ownership="$(python3 - "$profile" <<'PY'
+from pathlib import Path
+import sys
+prefix = "# Awtarchy border colors ownership:"
+lines = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+values = [line.strip()[len(prefix):].strip()
+          for line in lines if line.strip().startswith(prefix)]
+if not values:
+    print("quick-settings")
+elif len(values) == 1 and values[0] in ("quick-settings", "native"):
+    print(values[0])
+else:
+    print("Invalid Awtarchy border colors ownership", file=sys.stderr)
+    sys.exit(1)
+PY
+)"
+    if [[ "$ownership" == native ]]; then
+        printf 'Sway: native configuration owns border colors\n'
+        exit 0
+    fi
+fi
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}/awtarchy"
 theme_name="${1:-}"
 if [[ -z "$theme_name" ]]; then

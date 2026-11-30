@@ -249,17 +249,17 @@ def render(source: Path, destination: Path, trial: Path):
                     text = text.replace(old, new)
                 if path.name == "CursorThemeSettings.qml":
                     replacements = (
-                        ('property string cursorVariant: "ice"', 'property string cursorVariant: ""', 1),
+                        ('property string cursorVariant: "ice"', 'property string cursorVariant: ""\n    property bool nativeCursor: false', 1),
                         ('if (writer.running || variant === cursorVariant',
-                         'if (writer.running || statusRunner.running', 1),
+                         'if (writer.running || statusRunner.running || root.nativeCursor', 1),
                         ('if (root.supportedVariants.indexOf(value) >= 0)\n                    root.cursorVariant = value;',
-                         'root.cursorVariant = root.supportedVariants.indexOf(value) >= 0 ? value : "";', 1),
+                         'const wasNative = root.nativeCursor;\n                root.nativeCursor = value === "native";\n                root.cursorVariant = root.supportedVariants.indexOf(value) >= 0 ? value : "";\n                if (root.nativeCursor) root.message = "Native configuration owns cursor theme";\n                else if (wasNative) root.message = "Saved preference; Sway has no live cursor readback";', 1),
                         ('active: root.cursorColor ===', 'active: root.cursorVariant.length > 0 && root.cursorColor ===', 3),
                         ('active: !root.cursorSharp', 'active: root.cursorVariant.length > 0 && !root.cursorSharp', 1),
                         ('active: root.cursorSharp', 'active: root.cursorVariant.length > 0 && root.cursorSharp', 1),
                         ('active: !root.cursorRightHand', 'active: root.cursorVariant.length > 0 && !root.cursorRightHand', 1),
                         ('active: root.cursorRightHand', 'active: root.cursorVariant.length > 0 && root.cursorRightHand', 1),
-                        ('available: !writer.running', 'available: !writer.running && !statusRunner.running', 7),
+                        ('available: !writer.running', 'available: !writer.running && !statusRunner.running && !root.nativeCursor', 7),
                         ('root.message = "Bibata cursor applied";',
                          'root.message = root.runnerError.length > 0 ? root.runnerError.split("\\n")[0] : "Sway accepted the cursor theme";', 1),
                         ('property string message: ""',
@@ -453,7 +453,7 @@ def render(source: Path, destination: Path, trial: Path):
                         '/sway/awtarchy/scripts/mode-control.sh')
                     text = text.replace(
                         'tooltip: "Toggle mouse submap"',
-                        'tooltip: "Mouse submap (Super+drag still required)"')
+                        'tooltip: "Mouse submap (native drag modifier required)"')
                     # Retain the shared "Current submap" terminology for all
                     # supported compositors. The mouse mode cannot intercept
                     # bare pointer buttons in Sway or Umbriel.

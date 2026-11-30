@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - ci/complete-private-validation
+      - feature/umbriel-game-cursor-lock
+      - fix/umbriel-mode-mouse-modifier
       - main
   workflow_dispatch:
 

@@ -26,7 +26,7 @@ assert "satty" not in "\n".join(line for line in source.splitlines()
                                 if not line.lstrip().startswith("#")).lower()
 assert "display-copy" in SWAY.read_text()
 assert SWAY_CONFIG.read_text().count(
-    "Mod4+Shift+d exec bash $trial/capture.sh display-copy") == 2
+    "$super+Shift+d exec bash $trial/capture.sh display-copy") == 2
 
 with tempfile.TemporaryDirectory(prefix="awtarchy-focused-screenshot-") as temp:
     root = Path(temp)

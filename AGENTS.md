@@ -375,6 +375,27 @@ upgrade paths, and test optional-compositor-only installations.
   effective native include stack, back up before replacing, and abort the
   Umbriel component on conflicts or untrusted ancestry before shell staging.
   Never mark a merged user file as pristine stock. Do not require custom.toml.
+- The managed Sway main config also uses a verified stock ancestor and a
+  three-way merge. Preserve the one-time imported monitor block, keep stock
+  snapshots separate from personalized results, and validate before staging.
+  A missing recorded ancestor or overlapping change requires manual review;
+  untracked personal profiles remain user-owned.
+- Native Umbriel and Sway configuration must be directly customizable, as in
+  Hyprland. Do not hide configurable native policy in scripts or apply stale
+  runtime overrides that mask edits. Helpers may validate, automate native
+  edits and restore explicitly chosen UI state; document ownership and preserve
+  unrelated settings. Umbriel mode changes switch only explicitly marked native
+  mod_key assignments; a single unmarked assignment remains user-controlled.
+  Umbriel-only mouse mode may hold that configured modifier via wtype's
+  virtual keyboard; never inject text or require privileged input access.
+  Bind the helper lifetime to the native submap/session, release it before
+  managed locking, and fail closed without affecting Sway or Hyprland.
+- Both optional profiles expose explicit native versus Quick Settings cursor
+  ownership. Sway exposes border color ownership; Umbriel loads its generated
+  theme before the main profile so direct color values win. Preserve the
+  existing selected UI palettes, pointer confinement, and explicit session
+  animation/Num Lock toggles; document the exact override reset path. Keep
+  idle timeout policy editable without changing the guarded action scripts.
 - Explicit clean reset must reach all installed managed compositors. Preview
   and approve optional profile resets before primary writes; use the existing
   per-component transactions and backups. Reset known private main configs,
@@ -649,9 +670,14 @@ distribution and update source. Never hard-code the private server, private
 account credentials, or a personal update preference into distributed
 configuration. A private source must be explicitly selected by its user and
 must survive managed configuration updates without becoming part of the
-managed baseline. A missing optional preference means public GitHub;
-an invalid private preference, authentication failure, or unavailable
-private repository must fail closed rather than fall back to GitHub.
+managed baseline. Unprefixed maintenance commands and ordinary update
+notifications always use public GitHub, even with private credentials saved.
+Only the explicit `awtarchy gitea` prefix selects the configured private provider;
+invalid credentials or unavailable private repositories must fail closed.
+Carry the provider guard through updater refresh and runtime selection; when
+private credentials exist, refuse older code that would implicitly switch to
+Gitea. Preserve the original provider on deferred update continuation. Never
+delete stored private credentials as a side effect of a GitHub operation.
 
 Keep branch testing, published stable releases, and release candidates
 distinct. Use private branches for ordinary testing; a private prerelease

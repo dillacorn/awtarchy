@@ -73,8 +73,20 @@ with tempfile.TemporaryDirectory(prefix="sway-theme-colors-") as temp:
     result = run("catppuccin-frappé")
     assert result.returncode == 0, result.stderr
     assert len(log.read_text().splitlines()) == 12
-    env["XDG_CURRENT_DESKTOP"] = "Hyprland"
+    profile = config / "sway/awtarchy/config/config"
+    profile.parent.mkdir(parents=True)
+    profile.write_text("# Awtarchy border colors ownership: native\nclient.focused #aabbcc #111111 #eeeeee\n")
+    result = run("test")
+    assert result.returncode == 0 and "native configuration owns border colors" in result.stdout
+    assert len(log.read_text().splitlines()) == 12
+    profile.write_text("# Awtarchy border colors ownership: typo\n")
     assert run("test").returncode != 0
     assert len(log.read_text().splitlines()) == 12
+    profile.write_text("# Awtarchy border colors ownership: quick-settings\n")
+    assert run("test").returncode == 0
+    assert len(log.read_text().splitlines()) == 16
+    env["XDG_CURRENT_DESKTOP"] = "Hyprland"
+    assert run("test").returncode != 0
+    assert len(log.read_text().splitlines()) == 16
 
 print("PASS: Sway theme border palette and input validation, no Hyprland IPC")

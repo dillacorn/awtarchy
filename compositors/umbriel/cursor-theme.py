@@ -13,7 +13,7 @@ import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from cursor_common import (
     CACHE, CONFIG, DATA, ICON_ROOT, VARIANTS, atomic_replace, command,
-    optional_application_settings, prepare_files, saved_variant, variant_for,
+    native_cursor_owned, optional_application_settings, prepare_files, saved_variant, variant_for,
 )
 
 STATE_WRITER = CONFIG / "umbriel/awtarchy/scripts/application-state.sh"
@@ -86,7 +86,7 @@ def apply(variant, persist):
 def main(args):
     active()
     if args == ["status"]:
-        print(variant_for(get_native(KEY)["value"]))
+        print("native" if native_cursor_owned("umbriel") else variant_for(get_native(KEY)["value"]))
         return
     if args != ["reapply"] and not (len(args) == 2 and args[0] == "set" and args[1] in VARIANTS):
         raise ValueError("Usage: cursor-theme.py status|reapply|set <variant>")
@@ -98,6 +98,16 @@ def main(args):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
             raise ValueError("Unsafe Umbriel cursor lock")
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if native_cursor_owned("umbriel"):
+            if args != ["reapply"]:
+                raise ValueError("Native configuration owns the cursor theme; select quick-settings ownership to use Bibata controls")
+            # This explicit ownership selection releases only the exact cursor
+            # theme override; all other runtime overrides remain untouched.
+            if get_native(KEY)["override"]:
+                command(["umbriel", "config", "unset", KEY])
+                if get_native(KEY)["override"]:
+                    raise RuntimeError("Umbriel did not release the cursor theme override")
+            return
         if args == ["reapply"]:
             variant = saved_variant()
             if variant is None:
