@@ -111,13 +111,12 @@ if run_validator "${TMP_DIR}/missing-validation.md" "${TMP_DIR}/previous.md" >/d
   fail "release without Validation was accepted"
 fi
 
-# The v4.4.0 publisher must use its committed, immutable candidate notes,
-# not a placeholder or a silently copied historical release body.
+# Preserve the historical v4.4.0 stable-release contract as a regression fixture..
 python3 "$VALIDATOR" \
   --version v4.4.0 \
   --title "Awtarchy v4.4.0: Umbriel Flyouts and Compositor Integration" \
-  --notes "$ROOT_DIR/RELEASE_NOTES/v4.4.0.md" \
-  --previous "$ROOT_DIR/RELEASE_NOTES/v4.3.9.md" >/dev/null \
+  --notes "$ROOT_DIR/tests/fixtures/release-notes/v4.4.0.md" \
+  --previous "$ROOT_DIR/tests/fixtures/release-notes/v4.3.9.md" >/dev/null \
   || fail "v4.4.0 release notes do not satisfy the stable-release contract"
 
 printf '%s\n' 'PASS: stable release notes validator enforces canonical guide links and rejects retired post-release sections'

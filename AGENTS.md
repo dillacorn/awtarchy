@@ -827,6 +827,8 @@ This does not retroactively unpublish v4.3.9 (published before the new gate).
 
 ### Standard stable release notes
 
+Published GitHub and Gitea Release bodies are the authoritative release notes for their respective publications. Do not maintain or recreate a top-level `RELEASE_NOTES/` directory or commit per-version release drafts to the repository. Prepare proposed notes and retrieve the previous published stable body into temporary files for validation and publication. Historical release-note samples used by regression tests belong only under `tests/fixtures/`.
+
 Inspect the latest published stable release for release-specific context, but do not blindly copy its structure, length, or repeated setup text. `INSTALL.md` and `UPDATING.md` are the canonical user instructions for installation and maintenance; release notes should link to them instead of duplicating them.
 
 A normal Awtarchy stable release body must include:
