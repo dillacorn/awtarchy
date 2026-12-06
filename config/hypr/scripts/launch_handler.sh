@@ -48,6 +48,162 @@ for c in hyprctl jq; do
 done
 hyprctl activeworkspace -j >/dev/null 2>&1 || { echo "Hyprland IPC not available" >&2; exit 1; }
 
+# The dedicated OpenCode and smtty-O identities need exact IPC targeting.
+# Recent Hyprland versions omit numeric IDs for named workspaces and expose
+# an address instead. Normalize both IPC schemas before any window action.
+if [[ $APP_NAME == awtarchy-opencode-float || $APP_NAME == smtty-O ]]; then
+  WS_SELECTOR_JQ='
+    def ws_selector:
+      if (.id | type) == "number" and .id > 0 and .id == (.id | floor) then
+        (.id | tostring)
+      elif ((.address // .name // "") | type) == "string" then
+        (.address // .name // "") as $name |
+        if ($name | length) == 0 or ($name | test("[[:cntrl:]]")) then null
+        elif ($name | startswith("special:") or startswith("name:")) then $name
+        else "name:" + $name end
+      else null end;
+  '
+  ws_snapshot="$(hyprctl activeworkspace -j)"
+  ws_rule="$(jq -er "$WS_SELECTOR_JQ"' ws_selector | select(. != null and (startswith("special:") | not))' <<<"$ws_snapshot")"
+  ws_arg="$ws_rule"
+  if [[ ! $ws_rule =~ ^[1-9][0-9]*$ ]]; then
+    ws_arg="$(jq -Rn --arg workspace "$ws_rule" '$workspace')"
+  fi
+  # Existing tiled OpenCode clients belong to the user, not the floating
+  # toggle. Snapshot their addresses before launch so a new tiled mapping
+  # can still be identified and floated without touching existing tiles.
+  ignored_tiled='[]'
+  utility_clients() {
+    hyprctl clients -j | jq -ce --arg app "$APP_NAME" --argjson ignored "$ignored_tiled" '
+      if type != "array" then error("Invalid clients") else
+        [.[] | select(.mapped == true and (.class == $app or .initialClass == $app))
+          | select(.address as $addr | ($ignored | index($addr)) == null)]
+      end'
+  }
+  utility_here() {
+    jq -e --arg ws "$ws_rule" "$WS_SELECTOR_JQ"'
+      .[0] | (.workspace | ws_selector) == $ws and .hidden == false
+    ' <<<"$clients" >/dev/null
+  }
+  utility_dispatch() {
+    local reply
+    reply="$(hyprctl dispatch "$1")" || return 1
+    if [[ $reply != ok ]]; then
+      printf 'Hyprland rejected utility action: %s\n' "$reply" >&2
+      return 1
+    fi
+  }
+  utility_close() {
+    local addr="$1" action
+    clients="$(utility_clients)" || return 1
+    jq -e --arg addr "$addr" 'length == 1 and (.[0] | .address == $addr and .floating == true)' <<<"$clients" >/dev/null || return 1
+    printf -v action 'hl.dsp.window.close({ window = "address:%s" })' "$addr"
+    utility_dispatch "$action" || return 1
+    for (( attempt=0; attempt<30; attempt++ )); do
+      clients="$(utility_clients)" || return 1
+      if jq -e --arg addr "$addr" 'all(.[]; .address != $addr)' <<<"$clients" >/dev/null; then
+        return 0
+      fi
+      sleep 0.1
+    done
+    printf '%s\n' 'Utility window did not close; refusing a duplicate launch.' >&2
+    return 1
+  }
+  shared_service_enabled() {
+    local setting
+    setting="$(timeout 3s opencode service get disabled 2>/dev/null)" || return 1
+    [[ $setting == false ]]
+  }
+
+  clients="$(utility_clients)"
+  if [[ $APP_NAME == awtarchy-opencode-float ]]; then
+    ignored_tiled="$(jq -ce '[.[] | select(.floating == false) | .address | select(type == "string" and test("^0x[0-9a-fA-F]+$"))]' <<<"$clients")"
+    clients="$(jq -ce '[.[] | select(.floating != false)]' <<<"$clients")"
+  fi
+  count="$(jq -r length <<<"$clients")"
+  fresh=0
+  if [[ $count != 0 ]]; then
+    if [[ $count != 1 ]]; then
+      printf '%s\n' 'Multiple matching utility windows; refusing ambiguous toggle.' >&2
+      exit 1
+    fi
+    # Do not close or move an independently tiled instance.
+    jq -e '.[0].floating == true' <<<"$clients" >/dev/null || exit 0
+    addr="$(jq -er '.[0].address | select(type == "string" and test("^0x[0-9a-fA-F]+$"))' <<<"$clients")"
+    if [[ $APP_NAME == smtty-O ]]; then
+      here=0
+      if utility_here; then here=1; fi
+      utility_close "$addr"
+      if (( here )); then exit 0; fi
+      # Preserve smtty's existing close-remote/relaunch-here behavior.
+      clients="$(utility_clients)"
+      count="$(jq -r length <<<"$clients")"
+      [[ $count == 0 ]] || exit 1
+    elif utility_here; then
+      if shared_service_enabled; then
+        # The default shared OpenCode service survives closing its TUI.
+        # Never stop that service or kill an unrelated process.
+        utility_close "$addr"
+      else
+        # Older/standalone or unknown service configuration: keep work alive.
+        printf -v action 'hl.dsp.window.move({ window = "address:%s", workspace = "special:awtarchy-opencode", follow = false })' "$addr"
+        utility_dispatch "$action"
+      fi
+      exit 0
+    fi
+  fi
+  if [[ $count == 0 ]]; then
+    fresh=1
+    # Use the native launcher, then inspect the mapped window. Avoid
+    # version-sensitive per-exec workspace rules and stale launch context.
+    launch_lua="$(jq -Rn --arg command "$LAUNCH_STR" '$command')"
+    printf -v action 'hl.dsp.exec_cmd(%s, { float = true })' "$launch_lua"
+    utility_dispatch "$action"
+    for (( attempt=0; attempt<60; attempt++ )); do
+      clients="$(utility_clients)"
+      count="$(jq -r length <<<"$clients")"
+      [[ $count == 0 ]] || break
+      sleep 0.1
+    done
+    if [[ $count != 1 ]]; then
+      printf '%s\n' 'Expected one mapped utility window after launch.' >&2
+      exit 1
+    fi
+  fi
+  addr="$(jq -er '.[0].address | select(type == "string" and test("^0x[0-9a-fA-F]+$"))' <<<"$clients")"
+  if ! jq -e '.[0].floating == true' <<<"$clients" >/dev/null; then
+    # Only a newly launched exact utility may be made floating.
+    (( fresh )) || exit 0
+    printf -v action 'hl.dsp.window.float({ window = "address:%s", action = "enable" })' "$addr"
+    utility_dispatch "$action"
+    for (( attempt=0; attempt<20; attempt++ )); do
+      clients="$(utility_clients)"
+      if jq -e --arg addr "$addr" 'length == 1 and (.[0] | .address == $addr and .floating == true)' <<<"$clients" >/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+    jq -e --arg addr "$addr" 'length == 1 and (.[0] | .address == $addr and .floating == true)' <<<"$clients" >/dev/null || exit 1
+  fi
+  if ! utility_here; then
+    clients="$(utility_clients)" || exit 1
+    jq -e --arg addr "$addr" 'length == 1 and (.[0] | .address == $addr and .floating == true)' <<<"$clients" >/dev/null || exit 1
+    printf -v action 'hl.dsp.window.move({ window = "address:%s", workspace = %s, follow = false })' "$addr" "$ws_arg"
+    utility_dispatch "$action"
+  fi
+  for (( attempt=0; attempt<20; attempt++ )); do
+    clients="$(utility_clients)"
+    if jq -e --arg addr "$addr" 'length == 1 and (.[0] | .address == $addr and .floating == true)' <<<"$clients" >/dev/null && utility_here; then
+      printf -v action 'hl.dsp.focus({ window = "address:%s" })' "$addr"
+      utility_dispatch "$action"
+      exit 0
+    fi
+    sleep 0.1
+  done
+  printf '%s\n' 'Utility did not reach the requested workspace; focus left unchanged.' >&2
+  exit 1
+fi
+
 # -------- cache hypr state (single pass) --------
 WS_ID="$(hyprctl activeworkspace -j | jq -r '.id // 0')"
 CLIENTS_JSON="$(hyprctl clients -j 2>/dev/null || echo '[]')"

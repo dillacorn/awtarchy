@@ -144,7 +144,8 @@ from pathlib import Path
 import sys
 
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
-case_start = text.index('    "")\n')
+main_start = text.index('\nmain() {\n')
+case_start = text.index('    "")\n', main_start)
 case_end = text.index('      ;;', case_start)
 case = text[case_start:case_end]
 refresh = case.find('refresh_menu_updater_if_available')

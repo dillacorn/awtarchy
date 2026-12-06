@@ -3,6 +3,7 @@ bash tests/test-installer-incomplete-recovery.sh
 bash tests/test-installer-package-safety.sh
 bash tests/test-awtarchy-git-mode.sh
 bash tests/test-awtarchy-command-shim.sh
+python3 tests/test-awtarchy-ai.py
 bash tests/test-awtarchy-legacy-cleanup.sh
 bash tests/test-awtarchy-update-notifications.sh
 bash tests/test-update-diff-viewer.sh

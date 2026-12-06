@@ -449,4 +449,39 @@ grep -Fq "Selected remote branch: ${BRANCH}" "${TMPD}/interactive.out" \
 grep -Fq "Exact revision: ${BRANCH_HEAD}" "${TMPD}/interactive.out" \
   || fail "interactive git menu did not display the pinned revision"
 
+# Explicitly installed development command remains installed on menu entry.
+launcher_library="$TMPD/launcher-library.sh"
+sed '$d' "$LAUNCHER" >"$launcher_library"
+printf 'tag=unreleased\nrevision=%s\nbranch=%s\n' "$BRANCH_HEAD" "$BRANCH" >"$home/.local/state/awtarchy/command-version"
+: >"$curl_log"
+: >"$git_log"
+# shellcheck disable=SC2016
+menu_output="$(env "${common_env[@]}" AWTARCHY_SKIP_UPDATE_CHECK=0 bash -c '
+  source "$1"
+  check_package_mirrors_once() { :; }
+  menu_managed_file_health() { :; }
+  maintenance_menu() { printf "Development maintenance menu reached\n"; }
+  main
+' _ "$launcher_library")"
+grep -Fq 'Development maintenance menu reached' <<<"$menu_output" || fail "Pinned development command did not reach menu"
+[[ ! -s $curl_log && ! -s $git_log ]] || fail "Pinned menu unexpectedly checked remote main"
+cmp -s "$LAUNCHER" "$home/.local/bin/awtarchy" || fail "Pinned menu replaced command"
+version_output="$(env "${common_env[@]}" "$home/.local/bin/awtarchy" version)"
+grep -Fq "Updater branch:     $BRANCH" <<<"$version_output" || fail "Version did not identify installed development command"
+grep -Fq 'Development command pinned' <<<"$version_output" || fail "Version omitted pin status"
+printf 'tag=main\nrevision=%s\n' "$MAIN_COMMIT" >"$home/.local/state/awtarchy/command-version"
+: >"$git_log"
+# shellcheck disable=SC2016
+env "${common_env[@]}" AWTARCHY_SKIP_UPDATE_CHECK=0 bash -c '
+  source "$1"; init_target; refresh_menu_updater_if_available
+' _ "$launcher_library"
+grep -Fq 'refs/heads/main' "$git_log" || fail "Stable menu no longer checks main"
+printf 'tag=unreleased\nrevision=%s\nbranch=%s\n' "$BRANCH_HEAD" "$BRANCH" >"$home/.local/state/awtarchy/command-version"
+# shellcheck disable=SC2016
+output="$(env "${common_env[@]}" AWTARCHY_SKIP_UPDATE_CHECK=0 bash -c '
+  source "$1"; init_target
+  self_update() { printf "Explicit stable refresh invoked\n"; }
+  self_update_safely
+' _ "$launcher_library")"
+grep -Fq 'Explicit stable refresh invoked' <<<"$output" || fail "Branch pin blocked explicit refresh"
 printf 'Awtarchy git mode tests passed.\n'

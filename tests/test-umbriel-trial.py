@@ -461,13 +461,15 @@ noalt_aliases = {
     "Super+Shift+Return": "spawn foot",
     "Super+Shift+B": "toggle-utility.py btop",
     "Super+Shift+M": "toggle-utility.py maccel",
-    "Super+Shift+C": "foot --app-id awtarchy-qalc qalc",
+    "Super+Shift+C": "foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh",
     "Super+V": "toggle-utility.py wiremix",
     "Super+Tab": "window-focus-next",
     "Super+Shift+Tab": "window-focus-previous",
     "Super+Q": "window-close",
     "Super+Space": "ipc.sh notifications hideFirstPopup",
 }
+for chord in ("Alt+Shift+C", "Super+Shift+C", "submap[noalt],Super+Shift+C", "submap[vm],Super+Alt+C"):
+    assert keybinds[chord] == "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh", chord
 for chord, expected in noalt_aliases.items():
     assert keybinds["submap[noalt]," + chord].endswith(expected), chord
 assert not any(chord.startswith("submap[noalt],Alt+") for chord in keybinds)

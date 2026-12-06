@@ -3765,6 +3765,43 @@ migrate_default_apps_hyprland() {
   log "Restored missing Default Applications shortcut and floating rules in preserved Hyprland settings."
 }
 
+# Restore only recognized missing OpenCode settings in preserved Hyprland Lua.
+migrate_opencode_hyprland() {
+  local repo_dir="$1" target_home="$2"
+  local rel=".config/hypr/hyprland.lua"
+  local live="${HOME_DIR}/${rel}" target="${target_home}/${rel}"
+  local migrator="${repo_dir}/local/share/awtarchy/migrate-opencode-hyprland.py"
+  local candidate="${TMPD}/migrate-opencode-hyprland.lua"
+  local item already_changed=0
+
+  [[ "$UPDATE_MODE" == "preserve" ]] || return 0
+  [[ -f "$live" && ! -L "$live" ]] || return 0
+  [[ -f "$target" && ! -L "$target" ]] || return 1
+  [[ -f "$migrator" && ! -L "$migrator" ]] || return 1
+
+  rm -f -- "$candidate"
+  python3 "$migrator" "$live" "$target" "$candidate" || return 1
+  [[ -f "$candidate" ]] || return 0
+
+  if ! validate_candidate "$candidate" "$rel"; then
+    warn "Migrated OpenCode Hyprland candidate failed validation."
+    return 1
+  fi
+  chmod --reference="$live" "$candidate" || return 1
+
+  for item in "${ROLLBACK_PATHS[@]:-}"; do
+    [[ "$item" == "$rel" ]] && already_changed=1
+  done
+  if (( already_changed == 0 )); then
+    snapshot_for_rollback "$rel" "$live"
+    ROLLBACK_PATHS+=("$rel")
+    make_persistent_backup "$live"
+    CHANGED+=("$rel")
+  fi
+  atomic_copy "$candidate" "$live" || return 1
+  log "Restored recognized OpenCode/smtty shortcuts and floating rules in preserved Hyprland settings."
+}
+
 migrate_legacy_foot_hyprland() {
   local repo_dir="$1" target_home="$2"
   local rel=".config/hypr/hyprland.lua"
@@ -4195,8 +4232,12 @@ install_awtarchy_command_stage() {
     [[ -n "$revision" ]] && printf 'revision=%s\n' "$revision"
     printf 'installed_at=%s\n' "$(date -Iseconds)"
   } | run_as_target tee "$version_tmp" >/dev/null
-  retry_command run_as_target install -m 0644 "$version_tmp" "$command_version_file"
   retry_command run_as_target install -m 0644 "$version_tmp" "$config_version_file"
+  if [[ ${AWTARCHY_SKIP_SELF_UPDATE:-0} == 1 && -n $compositor_branch && $compositor_branch != main && $revision =~ ^[0-9a-f]{40}$ ]]; then
+    printf 'tag=unreleased\nrevision=%s\nbranch=%s\ninstalled_at=%s\n' "$revision" "$compositor_branch" "$(date -Iseconds)" |
+      run_as_target tee "$version_tmp" >/dev/null
+  fi
+  retry_command run_as_target install -m 0644 "$version_tmp" "$command_version_file"
   run_as_target rm -f -- "$version_tmp"
 
   # The remote self-updater tracks stable main. It must not silently downgrade
@@ -4216,6 +4257,11 @@ install_awtarchy_command_stage() {
     log "Keeping the unreleased Quickshell conversion runtime installed for testing."
   fi
 
+  if [[ $TARGET_USER != root ]] && grep -Fq 'ai_launchers_sync() {' "${bin_dir}/awtarchy"; then
+    if ! run_as_target env -u XDG_DATA_HOME -u XDG_STATE_HOME HOME="$HOME_DIR" USER="$TARGET_USER" LOGNAME="$TARGET_USER" "${bin_dir}/awtarchy" ai launchers sync; then
+      warn "AI launcher registration incomplete. Run awtarchy ai launchers sync as the desktop user."
+    fi
+  fi
   ok "Installed Awtarchy command: ${bin_dir}/awtarchy"
 }
 
@@ -11135,6 +11181,11 @@ main() {
   if ! migrate_default_apps_hyprland "$repo_dir" "$target_home"; then
     rollback_quickshell_update
     die "Could not migrate preserved Default Applications settings; user files were rolled back."
+  fi
+
+  if ! migrate_opencode_hyprland "$repo_dir" "$target_home"; then
+    rollback_quickshell_update
+    die "Could not migrate preserved OpenCode settings; user files were rolled back."
   fi
 
   log "Refreshing Awtarchy PolicyKit integration..."

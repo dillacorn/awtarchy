@@ -213,6 +213,9 @@ class SourceTests(unittest.TestCase):
                  patch.object(SOURCE.getpass, "getpass", return_value=SETTINGS["token"]), \
                  patch.object(SOURCE.GiteaSource, "branch_head", return_value=SHA):
                 self.assertEqual(call("status"), "GitHub (default)")
+                self.assertEqual(call("selected"), "github")
+                with self.assertRaises(SOURCE.SourceError):
+                    call("select", "gitea")
                 with patch.object(SOURCE.GiteaSource, "api", return_value={
                     "full_name": SOURCE.REPOSITORY, "private": True
                 }):
@@ -220,6 +223,14 @@ class SourceTests(unittest.TestCase):
                                      "Gitea: " + SETTINGS["origin"])
                 self.assertEqual(SOURCE.secure_read(path), SETTINGS)
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(call("selected"), "github")
+                self.assertEqual(call("select", "gitea"), "Selected update source: gitea")
+                selection = SOURCE.selection_path()
+                self.assertEqual(call("selected"), "gitea")
+                self.assertEqual(selection.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(call("select", "github"), "Selected update source: github")
+                self.assertEqual(call("selected"), "github")
+                self.assertEqual(SOURCE.secure_read(path), SETTINGS)
                 with patch.object(SOURCE.GiteaSource, "api", side_effect=SOURCE.SourceError("Denied")):
                     with self.assertRaises(SOURCE.SourceError):
                         call("gitea", "https://other.example.test", SETTINGS["username"])
@@ -228,8 +239,14 @@ class SourceTests(unittest.TestCase):
                 marker.write_text("active fixture\n")
                 with self.assertRaises(SOURCE.SourceError):
                     call("github")
+                with self.assertRaises(SOURCE.SourceError):
+                    call("select", "gitea")
+                self.assertEqual(call("selected"), "github")
                 marker.unlink()
+                self.assertEqual(call("select", "gitea"), "Selected update source: gitea")
                 self.assertEqual(call("github"), "GitHub (default)")
+                self.assertEqual(call("selected"), "github")
+                self.assertFalse(selection.exists())
                 self.assertFalse(path.exists())
 
     def test_source_change_lock_and_recovery_markers(self):
@@ -324,6 +341,85 @@ class SourceTests(unittest.TestCase):
                 trace.unlink()
                 self.assertEqual(SOURCE.secure_read(path), SETTINGS)
             env.pop("AWTARCHY_REQUIRE_GITEA")
+            # Saved selection routes ordinary operations. Missing credentials
+            # must fail closed instead of using GitHub.
+            self.assertEqual(run("source", "select", "gitea").returncode, 0)
+            self.assertIn("Gitea (selected)", run("source", "status").stdout)
+            path.unlink()
+            result = run("git", "review", "--branch", "main")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(trace.exists())
+            path.write_text(json.dumps(SETTINGS))
+            path.chmod(0o600)
+
+            library = Path(temp) / "launcher-library.sh"
+            library.write_text((ROOT / "local/bin/awtarchy").read_text().rsplit('\nmain "$@"', 1)[0] + "\n")
+            (state / "command-version").write_text("tag=main\nrevision=" + SHA + "\n")
+            menu = subprocess.run(
+                ["bash", "-c", '''
+source "$1"
+private_source() {
+  case "$1" in
+    selected|origin) HOME="$TARGET_HOME" python3 "$INSTALL_DIR/awtarchy-source.py" "$@" ;;
+    branch-head) printf '%s\\n' "$2" > "$SOURCE_TEST_TRACE.private"; printf '%s\\n' "$TEST_SHA" ;;
+    *) return 99 ;;
+  esac
+}
+remote_branch_head_via_git() { printf '%s\\n' public > "$SOURCE_TEST_TRACE"; return 99; }
+check_package_mirrors_once() { :; }
+menu_managed_file_health() { :; }
+maintenance_menu() { source_menu_label; }
+main
+''', "_", str(library)],
+                env=dict(env, AWTARCHY_SKIP_UPDATE_CHECK="0", TEST_SHA=SHA),
+                capture_output=True, text=True, timeout=20)
+            self.assertEqual(menu.returncode, 0, menu.stderr)
+            self.assertIn("Update source (Gitea) - switch to GitHub", menu.stdout)
+            self.assertEqual(Path(str(trace) + ".private").read_text().strip(), "main")
+            self.assertFalse(trace.exists())
+            result = run("github", "git", "review", "--branch", "main")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Update source: GitHub", result.stdout)
+            self.assertTrue(trace.exists())
+            trace.unlink()
+            self.assertIn("Gitea (selected)", run("source", "status").stdout)
+            self.assertEqual(run("source", "select", "github").returncode, 0)
+            self.assertIn("GitHub (default)", run("source", "status").stdout)
+            self.assertEqual(SOURCE.secure_read(path), SETTINGS)
+            # The menu toggle must not select or refresh anything without
+            # affirmative input. Use the real helper with isolated credentials.
+            selection = state / "selected-update-source.json"
+
+            def toggle(answer):
+                return subprocess.run(
+                    ["bash", "-c", 'source "$1"; init_target; toggle_update_provider',
+                     "_", str(library)], env=env, input=answer,
+                    capture_output=True, text=True, timeout=20)
+
+            for current, other, label, next_label in (
+                    ("github", "gitea", "GitHub", "Gitea"),
+                    ("gitea", "github", "Gitea", "GitHub")):
+                self.assertEqual(run("source", "select", current).returncode, 0)
+                before = selection.read_bytes()
+                for answer in ("n\n", "N\n", "\n", "maybe\n", ""):
+                    result = toggle(answer)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(f"from {label} to {next_label}? [y/N]", result.stderr)
+                    self.assertEqual(selection.read_bytes(), before)
+                    self.assertEqual(SOURCE.secure_read(path), SETTINGS)
+                    self.assertFalse(trace.exists())
+                marker = state / "git-testing"
+                marker.touch()
+                result = toggle("y\n")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Finish the pending update", result.stderr)
+                self.assertEqual(selection.read_bytes(), before)
+                marker.unlink()
+                result = toggle("y\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(SOURCE.selected_provider(selection), other)
+                self.assertEqual(SOURCE.secure_read(path), SETTINGS)
+                self.assertFalse(trace.exists())
             # Simulate a valid private origin disappearing after explicit
             # preflight, before branch resolution. Never enter public curl/git.
             helper = install_dir / "awtarchy-source.py"

@@ -30,6 +30,15 @@ tiled_here = {"type": "root", "nodes": [ws("1", nodes=[window("maccel", 31, tile
 assert module.classify(tiled_here, focused, ("maccel",), False) == ((), True)
 assert module.classify(tiled_here, focused, ("maccel",), True) == ((), False)
 assert module.UTILITIES["btop"][2] is True
+identity, argv, protect = module.UTILITIES["opencode"]
+assert identity == ("awtarchy-opencode-float",) and not protect
+assert argv[-5:] == ("awtarchy", "ai", "launch", "--return-menu", "--continue")
+mixed = {"type": "root", "nodes": [ws("1", nodes=[window("opencode", 51, tiled=True)],
+    floating_nodes=[window("awtarchy-opencode-float", 52)])]}
+assert module.classify(mixed, focused, identity, protect) == ((52,), False)
+only_tiled = {"type": "root", "nodes": [ws("1", nodes=[window("opencode", 51, tiled=True)])]}
+assert module.classify(only_tiled, focused, identity, protect) == ((), True)
+assert (root / "compositors/sway/config").read_text().count("$super+o exec python3 $trial/toggle-utility.py opencode") == 2
 assert module.UTILITIES["wiremix"][2] is True
 assert module.classify(tiled_here, focused, ("Wiremix",), False) == ((), True)
 assert "hyprmoncfg" not in module.UTILITIES
@@ -40,7 +49,7 @@ for command in ("smtty", "smtty-O"):
     args = module.UTILITIES[command][1]
     assert args[0] == str(module.CONFIG / "awtarchy/scripts/default_terminal.sh")
     assert "hypr/scripts" not in args[0]
-assert module.UTILITIES["smtty-O"][1][-4:] == ("--hold", "--", "smtty", "-O")
+assert module.UTILITIES["smtty-O"][1][-5:] == ("--hold", "--no-profile", "--", "smtty", "-O")
 hidden_scratchpad = {"type": "root", "nodes": [ws("1"), ws("__i3_scratch", floating_nodes=[
     window("maccel", 999)])]}
 assert module.classify(hidden_scratchpad, focused, ("maccel",), False) == ((), True)
@@ -48,7 +57,55 @@ title_only = {"type": "root", "nodes": [ws("1", floating_nodes=[
     {"id": 100, "type": "con", "app_id": "Firefox", "name": "maccel"}])]}
 assert module.classify(title_only, focused, ("maccel",), False) == ((), True)
 
-with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway", "SWAYSOCK": "/test/sway.sock"}):
+with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "sway", "SWAYSOCK": "/test/sway.sock"}), \
+     patch.object(module, "shared_service_enabled", return_value=False) as shared:
+    # Native scratchpad hide/show and remote/fresh placement keep the same
+    # window ID. Simulate actual tree updates, including a wrong-output map.
+    hidden_ai = {"type": "root", "nodes": [ws("1", nodes=[window("opencode", 51, tiled=True)]),
+        ws("__i3_scratch", floating_nodes=[window("awtarchy-opencode-float", 52)])]}
+    remote_ai = {"type": "root", "nodes": [ws("1"), ws("2", floating_nodes=[window("awtarchy-opencode-float", 52)])]}
+    prefix = '[con_id=52 app_id="^awtarchy-opencode-float$" floating] '
+    ok = [{"success": True}]
+    move = prefix + 'move container to workspace "1"'
+    focus = prefix + "focus"
+    for tree, replies, actions in (
+            (mixed, [ok], [prefix + "move scratchpad"]),
+            (hidden_ai, [ok, mixed, ok], [prefix + "scratchpad show", focus]),
+            (remote_ai, [ok, mixed, ok], [move, focus]),
+            (only_tiled, [ok, remote_ai, ok, mixed, ok],
+             ["exec " + module.shlex.join(argv), move, focus]),
+            (hidden_ai, [ok, remote_ai, ok, mixed, ok],
+             [prefix + "scratchpad show", move, focus])):
+        with patch.object(module, "ipc", side_effect=[tree, focused] + replies) as ipc, \
+             patch.object(module.subprocess, "Popen") as launch, \
+             patch.object(module.time, "sleep"):
+            module.toggle("opencode")
+            launch.assert_not_called()
+            assert [call.args[-1] for call in ipc.call_args_list if call.args[:2] == ("-t", "command")] == actions
+    with patch.object(module, "ipc", side_effect=[mixed, focused, ok]) as ipc:
+        shared.return_value = True
+        module.toggle("opencode")
+        assert ipc.call_args.args[-1] == prefix + "kill"
+        shared.return_value = False
+    # Existing same-ID-class tiles do not block a new floating utility.
+    dedicated_tile = window(identity[0], 73, tiled=True)
+    tiled_ai = {"type": "root", "nodes": [ws("1"), ws("2", nodes=[dedicated_tile])]}
+    with_float = {"type": "root", "nodes": [ws("1", floating_nodes=[window(identity[0], 52)]),
+        ws("2", nodes=[dedicated_tile])]}
+    for tree, replies, actions in (
+            (tiled_ai, [ok, with_float, with_float, ok], ["exec " + module.shlex.join(argv), focus]),
+            (with_float, [ok], [prefix + "move scratchpad"])):
+        with patch.object(module, "ipc", side_effect=[tree, focused] + replies) as ipc:
+            module.toggle("opencode")
+            assert [call.args[-1] for call in ipc.call_args_list if call.args[:2] == ("-t", "command")] == actions
+    with patch.object(module, "ipc", side_effect=[remote_ai, focused, [{"success": False}]]) as ipc:
+        try:
+            module.toggle("opencode")
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Rejected Sway relocation reported success")
+        assert ipc.call_args.args[-1] == move
     with patch.object(module, "ipc", side_effect=[floating_here, focused, [{"success": True}]]) as ipc, \
          patch.object(module.subprocess, "Popen") as launch:
         module.toggle("maccel")

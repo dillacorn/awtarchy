@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Opt-in Awtarchy source transport. Public GitHub callers retain their existing path."""
+"""Opt-in Awtarchy source transport and per-user provider selection."""
+# AWTARCHY_PERSISTENT_SOURCE_V1
 import argparse
 import base64
 import contextlib
@@ -38,6 +39,19 @@ def source_path():
     # A fixed per-user path is intentional: sudo privilege dropping and all
     # three compositor sessions must agree on the same source.
     return Path.home() / ".local/state/awtarchy/private-update-source.json"
+
+
+def selection_path():
+    return source_path().with_name("selected-update-source.json")
+
+
+def selected_provider(path):
+    if not (path.exists() or path.is_symlink()):
+        return "github"
+    value = secure_read(path)
+    if not isinstance(value, dict) or set(value) != {"provider"} or value["provider"] not in ("github", "gitea"):
+        raise SourceError("Invalid saved update-source selection")
+    return value["provider"]
 
 
 def validate_origin(value):
@@ -316,8 +330,10 @@ def save_source(path, settings):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("status", "github", "latest", "branches", "origin"):
+    for name in ("status", "github", "latest", "branches", "origin", "selected"):
         commands.add_parser(name)
+    select = commands.add_parser("select")
+    select.add_argument("provider", choices=("github", "gitea"))
     setup = commands.add_parser("gitea")
     setup.add_argument("origin")
     setup.add_argument("username")
@@ -334,14 +350,32 @@ def main():
         raise SourceError("Private source access must run as the desktop user")
     path = source_path()
     configured = path.exists() or path.is_symlink()
+    selection = selection_path()
+    if args.action == "selected":
+        print(selected_provider(selection))
+        return
+    if args.action == "select":
+        with source_change_lock(path):
+            if args.provider == "gitea":
+                if not configured:
+                    raise SourceError("Configure private Gitea credentials before selecting Gitea")
+                GiteaSource(secure_read(path))
+            save_source(selection, {"provider": args.provider})
+            print("Selected update source: " + args.provider)
+        return
     if args.action == "status":
         print("Gitea: " + GiteaSource(secure_read(path)).origin if configured else "GitHub (default)")
         return
     if args.action in ("gitea", "github"):
         with source_change_lock(path):
             if args.action == "github":
+                # Explicit legacy credential removal also clears the preference.
                 if path.exists() or path.is_symlink():
                     secure_read(path)
+                if selection.exists() or selection.is_symlink():
+                    secure_read(selection)
+                    selection.unlink()
+                if path.exists():
                     path.unlink()
                 print("GitHub (default)")
                 return

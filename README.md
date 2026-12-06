@@ -58,6 +58,7 @@ Awtarchy-authored code and configuration is licensed under MIT unless otherwise 
 - **Stable updates, review/reset, version state, and Git-testing:** [UPDATING.md](UPDATING.md)
 - **Published release notes:** [Releases](https://github.com/dillacorn/awtarchy/releases)
 - **Yazi personal customizations:** [YAZI_CUSTOMIZATION.md](YAZI_CUSTOMIZATION.md)
+- **Optional AI development (local inference, coding clients, scoped MCP):** [AI management guide](docs/AI_MANAGEMENT.md)
 
 Run `awtarchy` with no arguments for the interactive maintenance menu after installation.
 

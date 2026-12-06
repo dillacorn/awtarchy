@@ -56,3 +56,21 @@ jobs:
       - name: Parse native configs as unprivileged user
         shell: bash
         run: bash .gitea/ci/validate-native-arch.sh
+      - name: Verify official AI packages and native provider discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          for package in opencode ollama ollama-vulkan ollama-rocm ollama-cuda; do
+            pacman -Si "extra/$package" >/dev/null
+          done
+          pacman -S --needed --noconfirm extra/opencode extra/ollama extra/desktop-file-utils core/curl extra/tesseract extra/tesseract-data-eng extra/poppler extra/imagemagick extra/ttf-dejavu extra/python-pandas extra/python-openpyxl extra/python-matplotlib extra/openai-codex extra/npm extra/python-mcp extra/socat extra/tailscale
+          test -x /usr/bin/opencode
+          test -x /usr/bin/ollama
+          test -f /usr/lib/systemd/system/ollama.service
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir "$work/repo"
+          git archive HEAD | tar -xf - -C "$work/repo"
+          chown -R nobody:nobody "$work"
+          runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/repo/tests/native-ai-smoke.py"
+

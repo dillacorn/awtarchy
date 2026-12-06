@@ -331,6 +331,7 @@ numlock_toggle = false
 "Super+Alt+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-all-different"
 "Alt+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py btop"
 "Super+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py btop"
+"Super+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py opencode"
 "Alt+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
 "Super+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
 "Alt+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
@@ -339,8 +340,8 @@ numlock_toggle = false
 "Super+Alt+L" = "spawn smtty -S -l"
 "Super+Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty-O"
 "Super+Alt+K" = "spawn smtty -k"
-"Alt+Shift+C" = "spawn foot --app-id awtarchy-qalc qalc"
-"Super+Shift+C" = "spawn foot --app-id awtarchy-qalc qalc"
+"Alt+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
+"Super+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
 "Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
 "Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
 "Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display"
@@ -552,9 +553,10 @@ numlock_toggle = false
 "submap[noalt],Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-current"
 "submap[noalt],Super+Ctrl+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-all"
 "submap[noalt],Super+Shift+B" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py btop"
+"submap[noalt],Super+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py opencode"
 "submap[noalt],Super+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
 "submap[noalt],Super+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
-"submap[noalt],Super+Shift+C" = "spawn foot --app-id awtarchy-qalc qalc"
+"submap[noalt],Super+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
 "submap[noalt],Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
 "submap[noalt],Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
 "submap[noalt],Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display"
@@ -658,7 +660,7 @@ numlock_toggle = false
 "submap[vm],Super+Alt+F" = "window-toggle-floating"
 "submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
-"submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc qalc"
+"submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
 "submap[vm],Super+Alt+Return" = "spawn foot"
 "submap[vm],Super+Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
 "submap[vm],Super+Alt+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
@@ -710,6 +712,12 @@ default_position = { x = 0, y = 0, anchor = "center" }
 # title instead of floating every Foot terminal; never affect normal shells.
 [[window_rule]]
 match.title = "^btop$"
+default_floating = true
+default_floating_size = { width = 0.80, height = 0.85 }
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^(awtarchy-opencode-float)$"
 default_floating = true
 default_floating_size = { width = 0.80, height = 0.85 }
 default_position = { x = 0, y = 0, anchor = "center" }

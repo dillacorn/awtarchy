@@ -268,7 +268,7 @@ legacy_config_tag() {
 }
 
 write_version_file() {
-  local destination="$1" tag="$2" revision="${3:-}" timestamp_key="$4"
+  local destination="$1" tag="$2" revision="${3:-}" timestamp_key="$4" branch="${5:-}"
   local destination_dir temporary
   destination_dir="$(dirname -- "$destination")"
   run_as_target install -d -m 0755 -- "$destination_dir"
@@ -276,6 +276,7 @@ write_version_file() {
   {
     printf 'tag=%s\n' "$tag"
     [[ -n $revision ]] && printf 'revision=%s\n' "$revision"
+    [[ -n $branch && $branch != main ]] && printf 'branch=%s\n' "$branch"
     printf '%s=%s\n' "$timestamp_key" "$(date -Iseconds)"
   } | run_as_target tee "$temporary" >/dev/null
   run_as_target chmod 0644 "$temporary"
@@ -526,7 +527,7 @@ refresh_existing_command() {
 
   command_tag="$(source_release_tag)"
   revision="$(source_revision)"
-  write_version_file "$command_version" "$command_tag" "$revision" installed_at
+  write_version_file "$command_version" "$command_tag" "$revision" installed_at "$(source_branch || true)"
   repair_target_ownership
 
   if is_unreleased_git_source; then
@@ -542,6 +543,11 @@ refresh_existing_command() {
       exit 1
     fi
     repair_target_ownership
+  fi
+  if [[ $TARGET_USER != root ]] && grep -Fq 'ai_launchers_sync() {' "${bin_dir}/awtarchy"; then
+    if ! run_as_target env -u XDG_DATA_HOME -u XDG_STATE_HOME HOME="$TARGET_HOME" USER="$TARGET_USER" LOGNAME="$TARGET_USER" "${bin_dir}/awtarchy" ai launchers sync; then
+      printf 'WARN: AI launcher registration incomplete. Run awtarchy ai launchers sync as the desktop user.\n' >&2
+    fi
   fi
 }
 
@@ -566,8 +572,8 @@ No packages or managed configs were changed.
   awtarchy git review --branch ${testing_branch} --commit ${testing_commit}
   awtarchy version         Show updater, release, and Git-testing state
 
-Stable update/reset/review operations still refresh the command from main and
-use published config releases.
+Ordinary menu entry retains this development command. Explicit stable
+refresh/update/reset/review operations still use main and published releases.
 
 Command/runtime repair uses this script WITHOUT --reinstall:
 
@@ -647,7 +653,7 @@ migrate_legacy_install() {
 
   command_tag="$(source_release_tag)"
   revision="$(source_revision)"
-  write_version_file "$command_version" "$command_tag" "$revision" installed_at
+  write_version_file "$command_version" "$command_tag" "$revision" installed_at "$(source_branch || true)"
 
   if [[ ! -f $config_version ]]; then
     config_tag="$(legacy_config_tag)"

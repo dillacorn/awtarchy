@@ -23,6 +23,22 @@ local = historical.replace(b"[layout]\n", b'[output.DP-1]\nmode = "2560x1440@165
 assert hashlib.sha256(local).hexdigest() == "5e3fcaf7762cad8fa3822e6a4df27b0dedb9692949f012cd48fb16ccb65fff82"
 stock = (SOURCE / "config.toml").read_bytes()
 
+# The prior Qalc binding lacked live calculation in every native mode.
+# Reconcile the previous stock using the existing saved snapshot, retaining
+# unrelated user edits while updating the exact four default bindings.
+qalc_new = b"spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
+qalc_old = b"spawn foot --app-id awtarchy-qalc qalc"
+assert stock.count(qalc_new) == 4
+qalc_previous = stock.replace(qalc_new, qalc_old)
+with tempfile.TemporaryDirectory() as temp:
+    state = Path(temp)
+    stock_path(state, qalc_previous).write_bytes(qalc_previous)
+    personal = qalc_previous.replace(b"gap = 6\n", b"gap = 12\n", 1)
+    updated, _ = merge_config(ROOT, state, hashlib.sha256(qalc_previous).hexdigest(),
+                              personal, stock)
+    assert updated.count(qalc_new) == 4 and qalc_old not in updated
+    assert tomllib.loads(updated.decode())["layout"]["gap"] == 12
+
 # Direct modifier edits on the immediate previous stock must migrate without
 # losing unrelated personal settings or subsequent mode-specific edits.
 previous_modifier_stock = (SOURCE / "config-history" / "50ec3e8146218028ab90519b01e04db258c5e0b786be76ef6f25e49e5475deb8.toml").read_bytes()

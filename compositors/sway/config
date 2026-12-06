@@ -269,6 +269,7 @@ bindsym $super+Shift+Return exec foot
 # Match Hyprland's floating-only utility toggles. Never close tiled apps.
 bindsym $alt+Shift+b exec python3 $trial/toggle-utility.py btop
 bindsym $super+Shift+b exec python3 $trial/toggle-utility.py btop
+bindsym $super+o exec python3 $trial/toggle-utility.py opencode
 bindsym $alt+Shift+m exec python3 $trial/toggle-utility.py maccel
 bindsym $super+Shift+m exec python3 $trial/toggle-utility.py maccel
 bindsym $alt+v exec python3 $trial/toggle-utility.py wiremix
@@ -496,6 +497,7 @@ mode "noalt" {
     bindsym $super+Return exec foot
     bindsym $super+Shift+Return exec foot
     bindsym $super+Shift+b exec python3 $trial/toggle-utility.py btop
+    bindsym $super+o exec python3 $trial/toggle-utility.py opencode
     bindsym $super+Shift+m exec python3 $trial/toggle-utility.py maccel
     bindsym $super+v exec python3 $trial/toggle-utility.py wiremix
     bindsym $super+Control+m exec python3 $trial/toggle-utility.py displays
@@ -676,6 +678,7 @@ bindsym $super+Control+$alt+Shift+q exec swaymsg exit
 # Sizes use the same per-output percentages as Hyprland.
 for_window [app_id="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
 for_window [class="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
+for_window [app_id="^awtarchy-opencode-float$"] floating enable, resize set 80 ppt 85 ppt, move position center
 for_window [app_id="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center
 for_window [class="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center
 for_window [app_id="^nwg-displays$"] floating enable, resize set 85 ppt 90 ppt, move position center

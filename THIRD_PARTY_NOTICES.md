@@ -31,6 +31,10 @@ The following launchers retain upstream application names, descriptions, transla
 
 The Awtarchy-specific `Exec` integration and surrounding local configuration remain Awtarchy-authored. Application names and trademarks belong to their respective owners.
 
+## LLM personality instructions
+
+The maintenance command bundles the maintainer's MIT-licensed LLM-personality instruction block, including its copyright and license notice. It is copied to native user-level coding-agent instructions only when the relevant file is absent. No private source URL, credential or unrelated repository material is distributed.
+
 ## First-party Awtarchy media
 
 `awtarchy_geology.png`, `awtarchy_space.png`, and `config/hypr/sounds/awtarchy-login.mp3` are first-party Awtarchy assets, not unresolved third-party material.

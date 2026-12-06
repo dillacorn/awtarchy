@@ -13,6 +13,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Default/noalt/mouse/vm shortcuts | Native modes, adapted | Native submaps, adapted |
 | Alt/Super+Ctrl window resize (arrows/hjkl) | Native 30px width/height shrink-grows in default/noalt modes; runtime verify | Dwindle uses live IPC to move an adjacent divider in the physical arrow direction from either side; floats and other layouts retain ±3% primary/secondary extent; runtime verify |
 | btop, Wiremix and wdisplays floating/toggle | Sway IPC; runtime verify | Umbriel IPC; fixed imported-chord collision; runtime verify |
+| Super+O dedicated OpenCode toggle | Native IPC move to invoking workspace; close local client only with verified shared-service mode, otherwise scratchpad; ignore tiled clients | Close remote dedicated client and relaunch with native continuation when shared-service mode is verified; otherwise native minimize/restore and move; ignore tiled clients; misrouted launches may require focus-based relocation; runtime verify |
 | Per-compositor display editor persistence | `nwg-displays` saves private Sway `outputs` and `workspaces` includes; a one-time Hyprland import transfers only connected display attributes, never workspace mappings or disabled-output policy; runtime verify | `wdisplays` launched by Awtarchy saves changed output fields into a late, user-owned TOML include; guarded first-install cross-WM import ignores disabled-output and workspace policy, gates source VRR on verified Umbriel capability; reload/login runtime verify |
 | Bar rotate/flip/autohide shortcuts | Quickshell control IPC; verify | Quickshell control IPC; verify |
 | Bar Alt+left drag | Layer-shell; no continuous lift | Layer-shell, visual press feedback; verify |
@@ -32,6 +33,7 @@ Entries below distinguish implementation from hardware/session confirmation.
 | Per-monitor bar/flyout state | Shared Quickshell manager | Shared Quickshell manager |
 | Screenshot sounds and login audio | Shared sound/login backend and compositor-specific managed MP3; runtime verify | Shared sound/login backend and compositor-specific managed MP3; runtime verify |
 | Bar volume and audio limit | Shared `~/.config/awtarchy/scripts/quickshell_volume.sh` (also used by Hyprland); runtime verify | Same shared helper; runtime verify |
+| Qalc calculator | Native Qalc with `autocalc on`, retaining terminal scrollback | Shared Qalc launcher enables `autocalc on` in all calculator bindings; runtime verify |
 | Foot terminal utility / smtty | Shared `~/.config/awtarchy/scripts/default_terminal.sh` (avoids Hyprland-only files); runtime verify | Same shared helper; runtime verify |
 | sched-ext Quick Settings | Shared trusted scheduler bridge; runtime verify | Shared trusted scheduler bridge; runtime verify |
 | Window placement preview tint | Native Sway behavior | `colors.insert_hint` follows selected active border, 50% alpha; runtime verify |

@@ -18,7 +18,15 @@ def binding_lines(body):
     return [line for line in body.splitlines() if line.lstrip().startswith(("bindsym ", "bindcode "))]
 config = raw_config.replace("$alt", "Mod1").replace("$super", "Mod4").replace("$mouse", "Mod4")
 old = (TRIAL / "config-history/v4.5.1.conf").read_text()
-assert binding_lines(config) == [line.replace("+Alt+", "+Mod1+") for line in binding_lines(old)]
+# Retain every historical binding and its order, allowing only the two
+# intentional OpenCode additions in their exact default/noalt locations.
+added = "bindsym Mod4+o exec python3 $trial/toggle-utility.py opencode"
+current = binding_lines(config)
+expected = [line.replace("+Alt+", "+Mod1+") for line in binding_lines(old)]
+for indent in ("", "    "):
+    anchor = indent + "bindsym Mod4+Shift+b exec python3 $trial/toggle-utility.py btop"
+    expected.insert(expected.index(anchor) + 1, indent + added)
+assert current == expected
 # Custom Alt and mouse definitions must actually appear in their own native
 # commands; native parser CI separately validates the real config.
 assert "bindsym $alt+Tab " in raw_config

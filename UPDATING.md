@@ -92,13 +92,21 @@ awtarchy git
 `awtarchy git` is the explicit Git-testing path for an unreleased remote branch or exact branch commit. Git-testing remains separate from stable published release state; a repository branch is not treated as a stable release tag.
 
 Use `awtarchy update` to return from Git-testing to the normal stable release path.
+When the maintenance command itself was installed from a named non-main checkout,
+its command-version state retains that branch on ordinary `awtarchy` menu entry.
+This is separate from the managed-config Git-testing state. Explicit stable
+refresh, update, reset and review retain the normal main/release behavior.
 
 ## Optional private development source
 
-Unprefixed maintenance commands always use GitHub, even with saved Gitea
-credentials. No private account or service is required. Configure an independently
-hosted private Gitea repository with the same project identity, then use the
-explicit `awtarchy gitea` prefix for private operations.
+GitHub remains the default for every installation, including installations with
+saved Gitea credentials. No private account or service is required. Configure an
+independently hosted private Gitea repository with the same project identity, then
+choose the **Update source (GitHub/Gitea)** row in the Awtarchy maintenance menu
+or use `awtarchy source select gitea` / `awtarchy source select github`.
+The per-user selection persists across launches and is not part of managed dotfiles.
+The selected provider supplies the maintenance command's main branch and the
+published stable releases used by ordinary maintenance operations.
 
 After installing the source-aware maintenance command from a trusted checkout:
 
@@ -125,7 +133,9 @@ awtarchy gitea git update --branch main
 
 `awtarchy gitea` also supports `reset`, `git reset`, and `self-update`.
 These commands require configured private credentials and refuse public fallback.
-Unprefixed commands always use GitHub and do not modify the saved credentials.
+An explicit `awtarchy github` or `awtarchy gitea` prefix overrides the saved
+selection for one invocation. A provider change retains credentials and is
+blocked while an update, compositor operation, or Git-testing recovery is pending.
 With private credentials configured, updater refresh and branch runtime selection
 reject older code that might silently select Gitea from the credential file.
 Use a compatible revision or the trusted-checkout bootstrap below before main
@@ -147,10 +157,15 @@ refreshing main. Do not use this override for ordinary stable maintenance.
 
 Private Gitea is the development source of truth; public releases may later
 be published from the identical approved commit and tag on GitHub. Publication
-requires explicit release approval. To use GitHub, omit the Gitea prefix;
-the stored private credentials remain available for later use. Only to remove
-the private credentials, finish pending updates and leave active Git testing,
-then run `awtarchy source github`.
+requires explicit release approval. To return to GitHub, select it in the menu or
+run `awtarchy source select github`; credentials remain available for later use.
+Only to remove credentials, finish pending updates and leave active Git testing,
+then run `awtarchy source github`. If GitHub main predates the source selector,
+switching to it may install the older menu. To recover the selector while the
+repositories differ, run `awtarchy gitea self-update`, then
+`awtarchy source select gitea` before opening the menu. The existing named
+development-command pin still takes precedence over automatic main refresh; use
+the explicit Refresh updater action to leave that pin.
 
 ## Other maintenance commands
 

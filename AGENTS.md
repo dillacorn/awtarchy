@@ -670,10 +670,13 @@ distribution and update source. Never hard-code the private server, private
 account credentials, or a personal update preference into distributed
 configuration. A private source must be explicitly selected by its user and
 must survive managed configuration updates without becoming part of the
-managed baseline. Unprefixed maintenance commands and ordinary update
-notifications always use public GitHub, even with private credentials saved.
-Only the explicit `awtarchy gitea` prefix selects the configured private provider;
-invalid credentials or unavailable private repositories must fail closed.
+managed baseline. Unprefixed maintenance commands use GitHub by default,
+including when private credentials are saved, unless the user explicitly saves
+Gitea as their preferred provider through the maintenance menu or source select.
+Ordinary update notifications continue to refer to GitHub. Explicit github/gitea
+prefixes override the preference for one invocation; invalid credentials or
+unavailable private repositories must fail closed. Source switching must preserve
+saved credentials and respect existing update/recovery locks.
 Carry the provider guard through updater refresh and runtime selection; when
 private credentials exist, refuse older code that would implicitly switch to
 Gitea. Preserve the original provider on deferred update continuation. Never
@@ -840,7 +843,11 @@ A normal Awtarchy stable release body must include:
 - a **Validation** section grounded in tests and CI that actually passed for the release target;
 - no **Post-release updates** section or placeholder. Managed configuration is delivered from immutable published release tags, so any merged change to release-managed configuration that users should receive through normal stable update/reset must be published as a new patch/minor/major release first.
 
-Release notes should be proportionate to the release. Routine patch/minor releases should default to a short overview and concise categorized bullets focused on user-visible behavior. Avoid copying debugging chronology, implementation internals, or test-by-test detail when a PR, issue, documentation page, or full-changelog link is a better home for it. Major architectural, migration, or security releases may be substantially longer when the additional explanation is useful. There is no fixed word-count ceiling; concision is a review standard, not a mechanical length failure.
+Write release notes in the maintainer's natural voice: plain, concise, user-facing English that sounds like a developer explaining the release to users, not an engineering audit. Prefer a short overview and brief, categorized bullets describing what was added, fixed, removed, or materially improved and how to use it. Explain technical details only when a user needs them to understand a change, compatibility limitation, or required action. Do not pad the notes with implementation terminology, internal test details, or repeated assurances.
+
+**Compare the final release candidate against the previous publicly published stable release.** Verify the actual release-to-release diff and describe only net user-visible changes that ship in the new release. A feature introduced in this development cycle is new, even if it was repeatedly revised before release. Do not list fixes to bugs introduced and resolved during that same cycle, intermediate designs, private testing-release replacements, failed CI runs, reverted work, or development chronology. Do not describe something as a fix or improvement to an existing feature unless users of the prior public stable release could have experienced the old behavior. Summarize the final feature once. Apply this rule to both private Gitea and public GitHub stable release notes, using the previous public stable release as the baseline rather than a private iteration of the upcoming version.
+
+Keep required installation/update links, a brief factual Validation section, and any consequential user-facing limitations or migration instructions. No arbitrary word-count ceiling; longer notes are justified only by meaningful release scope or information users actually need.
 
 Installation and update procedures belong in `INSTALL.md` and `UPDATING.md`. Repeat procedural detail in release notes only when that release itself changes the procedure and users need migration-specific instructions.
 

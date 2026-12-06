@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$1"
 foot --version
 foot --check-config --config="$PWD/config/foot/foot.ini"
+# Validate the per-window pairing opacity flags against the shipped config,
+# without opening a display or creating a real pairing code.
+foot --check-config --config="$PWD/config/foot/foot.ini" \
+  --override=colors-dark.alpha=1.0 --override=colors-light.alpha=1.0
 foot --check-config --config="$PWD/config/hypr/scripts/awtarchy-polkit-agent/foot.ini"
 generated="$(mktemp -d)"
 python3 compositors/sway/render-quickshell.py \

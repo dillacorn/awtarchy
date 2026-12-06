@@ -628,9 +628,10 @@ local maccel = "~/.config/hypr/scripts/launch_handler.sh maccel \"foot --app-id 
 local hyprmoncfg = "APP_NO_LAUNCH_IF_TILED=1 ~/.config/hypr/scripts/launch_handler.sh hyprmoncfg \"~/.config/hypr/scripts/default_terminal.sh --class hyprmoncfg -- hyprmoncfg\""
 local smtty = "~/.config/hypr/scripts/launch_handler.sh smtty \"~/.config/hypr/scripts/default_terminal.sh --class smtty -- smtty\""
 local btop = "~/.config/hypr/scripts/launch_handler.sh btop \"foot --app-id btop btop\""
+local opencode_float = "~/.config/hypr/scripts/launch_handler.sh awtarchy-opencode-float \"foot --app-id awtarchy-opencode-float --title awtarchy-opencode-float awtarchy ai launch --return-menu --continue\""
 
 -- Complex one-off
-local smtty_O = "~/.config/hypr/scripts/launch_handler.sh smtty-O \"~/.config/hypr/scripts/default_terminal.sh --class smtty-O --hold -- smtty -O\""
+local smtty_O = "~/.config/hypr/scripts/launch_handler.sh smtty-O \"~/.config/hypr/scripts/default_terminal.sh --class smtty-O --hold --no-profile -- smtty -O\""
 
 -- Submap references (Toggle on)  [write name to file on entry]
 local function _submap_on_cmd(name)
@@ -860,6 +861,7 @@ for _, bind in ipairs({
     { "SUPER + RETURN", terminal },
     { "ALT + SHIFT + B", btop },
     { "SUPER + SHIFT + B", btop },
+    { "SUPER + O", opencode_float },
     { "SUPER + B", web_browser },
     { "SUPER + ALT + A", default_apps },
     { "ALT + SHIFT + C", calculator },
@@ -1133,6 +1135,7 @@ hl.define_submap("noalt", function()
         { "SUPER + SHIFT + RETURN", terminal },
         { "SUPER + RETURN", terminal },
         { "SUPER + SHIFT + B", btop },
+        { "SUPER + O", opencode_float },
         { "SUPER + B", web_browser },
         { "SUPER + ALT + A", default_apps },
         { "SUPER + SHIFT + C", calculator },
@@ -1539,6 +1542,9 @@ hl.window_rule({ match = { class = "^(net\\.davidotek\\.pupgui2)$" }, center = t
 hl.window_rule({ match = { class = "^(btop)$" }, float = true })
 hl.window_rule({ match = { class = "^(btop)$" }, size = { "(monitor_w*0.80)", "(monitor_h*0.85)" } })
 hl.window_rule({ match = { class = "^(btop)$" }, center = true })
+hl.window_rule({ match = { class = "^(awtarchy-opencode-float)$" }, float = true })
+hl.window_rule({ match = { class = "^(awtarchy-opencode-float)$" }, size = { "(monitor_w*0.80)", "(monitor_h*0.85)" } })
+hl.window_rule({ match = { class = "^(awtarchy-opencode-float)$" }, center = true })
 
 -- Force Tile
 hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam)$", title = "^(Steam)$" }, tile = true })
