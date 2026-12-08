@@ -90,6 +90,19 @@ Use `aur-scan -h` for the current scanner commands and options. Awtarchy does no
 
 * [Optional Packages](extra_notes/optional_packages.md)
 
+## Optional private update source
+
+GitHub is the default. To use a trusted private Forgejo mirror, configure a dedicated read-only repository token in your regular desktop-user terminal:
+
+```bash
+awtarchy source forgejo https://forgejo.example.net YOUR_USERNAME
+awtarchy source select forgejo
+awtarchy source status
+awtarchy forgejo review
+```
+
+Use your own HTTPS origin and username. The token is entered at a hidden prompt and stored locally, outside managed configuration. `awtarchy source select github` returns to the public source without deleting the saved credential. Private failures never fall back to GitHub. The legacy `gitea` command spelling remains compatible with existing stable runtimes; a new private origin requires a newly configured token. Stable updates still require a published release.
+
 ## License
 
 Awtarchy-authored code and configuration is licensed under the [MIT License](https://github.com/dillacorn/awtarchy/blob/main/LICENSE) unless otherwise noted. Third-party material retains its original copyright and licensing terms.

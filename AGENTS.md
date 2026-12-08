@@ -34,7 +34,7 @@ The maintainer elected to publish v4.4.0 after live validation of the final
 Quick Settings reset fix and to plan remaining **unresolved** issues for v4.4.1.
 This is a *single-release exception*, not a general weakening of the strict
 release gate. Only v4.4.0's publisher may call
-`.github/scripts/check-release-readiness.py --version v4.4.0`, which allows
+`tests/release-tools/check-release-readiness.py --version v4.4.0`, which allows
 the exact issue IDs #347, #348, #349, #352, #354, #355, #383, #384, #386,
 #389, #396 and #397 to remain open as the v4.4.1 backlog. The script must
 still fail for every other open issue and **every** open PR, including drafts.
@@ -63,7 +63,7 @@ unperformed physical Sway/runtime tests expressly disclosed on their issues.
 This is not advance permission to ship. The candidate must be reviewed,
 validated, and explicitly approved for **v4.4.1** by the maintainer before
 merging or creating/enabling a release publisher. The proposed
-`.github/scripts/check-release-readiness.py --version v4.4.1` accepts only
+`tests/release-tools/check-release-readiness.py --version v4.4.1` accepts only
 those three specified issues plus the existing #229/#295 exceptions. Every
 other open issue and **every** open PR (including draft PR #417) still blocks.
 Calls without a version, or for any version without its own named
@@ -210,7 +210,7 @@ Desktop configuration
 Validation
     |
     +--> tests/
-    +--> .gitea/workflows/
+    +--> .forgejo/workflows/
 ```
 
 ## Current architecture
@@ -508,7 +508,7 @@ Important invariants:
 
 `tests/`
 
-`.gitea/workflows/`
+`.forgejo/workflows/`
 
 - Tests and CI are part of the project's behavioral specification.
 - Read the affected tests before changing behavior they cover.
@@ -672,9 +672,10 @@ configuration. A private source must be explicitly selected by its user and
 must survive managed configuration updates without becoming part of the
 managed baseline. Unprefixed maintenance commands use GitHub by default,
 including when private credentials are saved, unless the user explicitly saves
-Gitea as their preferred provider through the maintenance menu or source select.
-Ordinary update notifications continue to refer to GitHub. Explicit github/gitea
-prefixes override the preference for one invocation; invalid credentials or
+Forgejo as their preferred private provider through the maintenance menu or source select.
+Ordinary update notifications continue to refer to GitHub. Explicit github/forgejo
+prefixes override the preference for one invocation; the legacy gitea spelling,
+stored provider value and capability markers remain compatible with prior releases; invalid credentials or
 unavailable private repositories must fail closed. Source switching must preserve
 saved credentials and respect existing update/recovery locks.
 Carry the provider guard through updater refresh and runtime selection; when
@@ -814,7 +815,7 @@ required work with supporting evidence.
 
 Before creating **any** new release/tag, query the live repository using
 `GH_TOKEN=<authenticated-token> GITHUB_REPOSITORY=dillacorn/awtarchy python3
-.github/scripts/check-release-readiness.py`; its nonzero status is a hard
+tests/release-tools/check-release-readiness.py`; its nonzero status is a hard
 publication stop. Automated publishers must run that script **immediately
 before the release write**, in addition to validating exact main-branch CI,
 release notes, target SHA and existing tag state. A failed API request or
@@ -830,7 +831,7 @@ This does not retroactively unpublish v4.3.9 (published before the new gate).
 
 ### Standard stable release notes
 
-Published GitHub and Gitea Release bodies are the authoritative release notes for their respective publications. Do not maintain or recreate a top-level `RELEASE_NOTES/` directory or commit per-version release drafts to the repository. Prepare proposed notes and retrieve the previous published stable body into temporary files for validation and publication. Historical release-note samples used by regression tests belong only under `tests/fixtures/`.
+Published GitHub and Forgejo Release bodies are the authoritative release notes for their respective publications. Do not maintain or recreate a top-level `RELEASE_NOTES/` directory or commit per-version release drafts to the repository. Prepare proposed notes and retrieve the previous published stable body into temporary files for validation and publication. Historical release-note samples used by regression tests belong only under `tests/fixtures/`.
 
 Inspect the latest published stable release for release-specific context, but do not blindly copy its structure, length, or repeated setup text. `INSTALL.md` and `UPDATING.md` are the canonical user instructions for installation and maintenance; release notes should link to them instead of duplicating them.
 
@@ -845,7 +846,7 @@ A normal Awtarchy stable release body must include:
 
 Write release notes in the maintainer's natural voice: plain, concise, user-facing English that sounds like a developer explaining the release to users, not an engineering audit. Prefer a short overview and brief, categorized bullets describing what was added, fixed, removed, or materially improved and how to use it. Explain technical details only when a user needs them to understand a change, compatibility limitation, or required action. Do not pad the notes with implementation terminology, internal test details, or repeated assurances.
 
-**Compare the final release candidate against the previous publicly published stable release.** Verify the actual release-to-release diff and describe only net user-visible changes that ship in the new release. A feature introduced in this development cycle is new, even if it was repeatedly revised before release. Do not list fixes to bugs introduced and resolved during that same cycle, intermediate designs, private testing-release replacements, failed CI runs, reverted work, or development chronology. Do not describe something as a fix or improvement to an existing feature unless users of the prior public stable release could have experienced the old behavior. Summarize the final feature once. Apply this rule to both private Gitea and public GitHub stable release notes, using the previous public stable release as the baseline rather than a private iteration of the upcoming version.
+**Compare the final release candidate against the previous publicly published stable release.** Verify the actual release-to-release diff and describe only net user-visible changes that ship in the new release. A feature introduced in this development cycle is new, even if it was repeatedly revised before release. Do not list fixes to bugs introduced and resolved during that same cycle, intermediate designs, private testing-release replacements, failed CI runs, reverted work, or development chronology. Do not describe something as a fix or improvement to an existing feature unless users of the prior public stable release could have experienced the old behavior. Summarize the final feature once. Apply this rule to both private Forgejo and public GitHub stable release notes, using the previous public stable release as the baseline rather than a private iteration of the upcoming version.
 
 Keep required installation/update links, a brief factual Validation section, and any consequential user-facing limitations or migration instructions. No arbitrary word-count ceiling; longer notes are justified only by meaningful release scope or information users actually need.
 
@@ -862,7 +863,7 @@ Before any `gh release create` or `gh release edit` operation:
 3. Run the permanent validator and require a zero exit status:
 
 ```bash
-python3 .github/scripts/validate-stable-release-notes.py \
+python3 tests/release-tools/validate-stable-release-notes.py \
   --version vX.Y.Z \
   --title "Awtarchy vX.Y.Z <release theme>" \
   --notes /path/to/proposed-release.md \
@@ -891,17 +892,12 @@ When working on a release:
 
 ### Editing an existing published release body
 
-If the exact GitHub release must be edited but the connected GitHub tool does not expose Release read/write actions, do not declare the release inaccessible and do not substitute `README.md`, another ref, or a recreated tag. A proven fallback is a one-use GitHub Actions release bridge on an isolated helper branch.
+Use an authenticated direct Release API or `gh release` CLI operation with explicit approval for the exact existing release. Do not create GitHub Actions release bridges or substitute another ref, README edit, or recreated tag. If the direct interface is unavailable, report the blocker and use an authorized operator-run CLI procedure.
 
-- Start from the current `main` commit on a temporary helper branch. Do not merge the helper branch merely to edit release notes.
-- Add a narrowly guarded one-use job to an existing PR-triggered workflow on that helper branch, then open a specifically named temporary PR to trigger it. Keep the job conditional on the exact PR title/head branch.
-- Give only that job `permissions: contents: write`; keep repository-wide workflow permissions unchanged.
-- Before writing, use `gh release view` and record the exact release name/target plus the exact tag SHA. Generate the new body from the currently published body so unrelated release-note sections are preserved.
-- Update only the existing body with `gh release edit <tag> --notes-file <file>`. Never recreate, delete, or move the tag/release just to change notes.
-- Immediately re-read with `gh release view`, compare the complete published body to the intended body, and verify the tag SHA and release metadata are unchanged.
-- Keep temporary workflow YAML valid. For generated multiline text inside `run: |`, prefer escaped `\n` strings or another indentation-safe form rather than unindented multiline literals.
-- Close the temporary PR and delete helper branches/workflow machinery after verification.
-- If a direct authenticated Release update action is available in the current tool surface, prefer it over the temporary bridge.
+- Before writing, record the exact release name, target, and tag SHA with `gh release view` and authenticated tag lookup. Preserve unrelated release-note sections.
+- Run the mandatory release readiness and release-note validators from the current checkout before editing.
+- Edit only the existing body with `gh release edit <tag> --notes-file <file>` or the corresponding direct API.
+- Re-read the complete published body, rerun the note validator, and verify the tag SHA and release metadata remain unchanged.
 
 Release/update behavior may include post-release runtime changes from `main`; inspect current implementation and release state rather than assuming the tag contains every updater fix.
 
@@ -954,7 +950,7 @@ Relevant test families include, but are not limited to:
 - troubleshooting;
 - Lua validation.
 
-Private validation runs on Gitea only. Do not create or enable GitHub Actions workflows or automated issue/release publishers. The historical complete validation inventory remains in Git at commit `61324849d4b3f3a0cda97beb67a8e8ea07b32510` (the former `.github/workflows/` directory). Port and verify applicable tests locally or in Gitea; focused private CI is not full validation. Require the complete applicable integration suite and native compositor validation before final release approval, and document any unavailable coverage. Do not weaken checks merely to satisfy CI.
+Private validation runs on Forgejo only. Do not create or enable GitHub Actions workflows or automated issue/release publishers. The historical complete validation inventory remains in Git at commit `61324849d4b3f3a0cda97beb67a8e8ea07b32510` (the former `.github/workflows/` directory). Port and verify applicable tests locally or in Forgejo; focused private CI is not full validation. Use scoped development checks according to the verified push diff. Before merging or releasing, manually dispatch the complete integration and native Arch workflows on the exact final candidate and verify their success; main pushes retain full integration. A scoped pass never substitutes for full validation. Document unavailable coverage. Do not weaken checks merely to satisfy CI.
 
 Failure diagnostics remain local; do not reintroduce hosted automated issue reporting, pending submission prompts or network submission hooks. Historical client releases and deployed service retirement are separate from source changes.
 

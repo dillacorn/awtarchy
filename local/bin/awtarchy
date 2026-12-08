@@ -45,9 +45,9 @@ selected_update_provider() {
 
 source_menu_label() {
   if private_source_enabled; then
-    printf '%s\n' 'Update source (Gitea) - switch to GitHub'
+    printf '%s\n' 'Update source (Forgejo/Gitea) - switch to GitHub'
   else
-    printf '%s\n' 'Update source (GitHub) - switch to Gitea'
+    printf '%s\n' 'Update source (GitHub) - switch to Forgejo/Gitea'
   fi
 }
 
@@ -55,12 +55,12 @@ toggle_update_provider() {
   local selected next current_label next_label answer=""
   selected="$(selected_update_provider)" || return 1
   case "$selected" in
-    github) next=gitea; current_label=GitHub; next_label=Gitea ;;
-    gitea) next=github; current_label=Gitea; next_label=GitHub ;;
+    github) next=gitea; current_label=GitHub; next_label=Forgejo/Gitea ;;
+    gitea) next=github; current_label=Forgejo/Gitea; next_label=GitHub ;;
     *) return 1 ;;
   esac
   if [[ $next == gitea ]] && ! private_source_configured; then
-    log "Configure Gitea first: awtarchy source gitea <https-origin> <username>"
+    log "Configure Forgejo/Gitea first: awtarchy source forgejo <https-origin> <username>"
     return 1
   fi
   printf 'Are you sure you want to switch the update source from %s to %s? [y/N] ' "$current_label" "$next_label" >&2
@@ -958,7 +958,7 @@ self_update() {
     rm -rf -- "$tmp"
     die "Explicit provider routing would be lost; installed updater preserved."
   fi
-  # Do not silently lose a persistent Gitea preference on downgrade.
+  # Do not silently lose a persistent Forgejo/Gitea preference on downgrade.
   local preferred
   preferred="$(selected_update_provider)" || {
     rm -rf -- "$tmp"
@@ -1208,7 +1208,7 @@ print_version_status() {
 
 require_runtime() {
   [[ -f $RUNTIME ]] || die "Installed runtime is missing: ${RUNTIME}. Run awtarchy-install.sh once to repair it."
-  require_gitea_capability "$RUNTIME" || die "Refresh the installed runtime from a compatible Gitea revision."
+  require_gitea_capability "$RUNTIME" || die "Refresh the installed runtime from a compatible Forgejo/Gitea revision."
 }
 
 run_runtime() {
@@ -1262,7 +1262,7 @@ run_git_revision_runtime() {
   fi
   if ! require_gitea_capability "$testing_runtime"; then
     rm -rf -- "$tmp"
-    die "Selected testing revision lacks the explicit Gitea source guard."
+    die "Selected testing revision lacks the explicit Forgejo/Gitea source guard."
   fi
   if ! bash -n "$testing_runtime"; then
     rm -rf -- "$tmp"
@@ -7297,21 +7297,22 @@ Usage:
   awtarchy version
   awtarchy check-update
   awtarchy self-update
-  awtarchy source [status|select github|select gitea|github|gitea <https-origin> <username>]
-  awtarchy github|gitea <maintenance-command> [options]
-  awtarchy gitea update|reset|review [--tag <tag>] [update options]
-  awtarchy gitea git review|update|reset --branch <branch> [--commit <40-character-sha>] [update options]
-  awtarchy gitea self-update
-  awtarchy gitea version|check-update|packages|compositor
+  awtarchy source [status|select github|select forgejo|github|forgejo <https-origin> <username>]
+  awtarchy github|forgejo <maintenance-command> [options]
+  awtarchy forgejo update|reset|review [--tag <tag>] [update options]
+  awtarchy forgejo git review|update|reset --branch <branch> [--commit <40-character-sha>] [update options]
+  awtarchy forgejo self-update
+  awtarchy forgejo version|check-update|packages|compositor
   awtarchy help
 
 Stable refreshes use the current `main` branch head. An explicitly installed
 unreleased branch remains installed on normal menu entry until a stable refresh.
 GitHub is the default. The maintenance menu's Update source row (after
-explicit confirmation) or awtarchy source select github|gitea saves the preferred provider for ordinary
-maintenance and subsequent menu launches. Configure Gitea credentials with
-awtarchy source gitea first. Explicit github/gitea prefixes override the
-preference for one command. Gitea never falls back to GitHub.
+explicit confirmation) or awtarchy source select github|forgejo saves the preferred provider for ordinary
+maintenance and subsequent menu launches. Configure private credentials with
+awtarchy source forgejo first. Explicit github/forgejo prefixes override the
+preference for one command. The private source never falls back to GitHub.
+The legacy gitea command spelling and saved preference remain compatible.
 Switching to GitHub retains credentials; awtarchy source github removes them.
 Managed configs update only from the latest published release or an exact
 published release selected with --tag.
@@ -7344,9 +7345,11 @@ main() {
   unset AWTARCHY_REQUIRE_GITEA
   SOURCE_OVERRIDE=""
   local provider=github
-  if [[ ${1:-} == gitea || ${1:-} == github ]]; then
+  if [[ ${1:-} == forgejo || ${1:-} == gitea || ${1:-} == github ]]; then
+    # Retain the legacy internal routing value across older stable runtimes.
     SOURCE_OVERRIDE="$1"
-    provider="$1"
+    [[ $SOURCE_OVERRIDE != forgejo ]] || SOURCE_OVERRIDE=gitea
+    provider="$SOURCE_OVERRIDE"
     shift
     case "${1:-}" in
       update|reset|review|git|self-update|version|check-update|packages|compositor|nvidia-rollback|update-reset-backup) ;;
@@ -7362,11 +7365,11 @@ main() {
     export AWTARCHY_REQUIRE_GITEA=1
     local origin
     if origin="$(private_source origin)"; then
-      printf 'Update source: Gitea (%s)\n' "$origin"
+      printf 'Update source: Forgejo/Gitea (%s)\n' "$origin"
     elif [[ -z ${1:-} ]]; then
-      printf 'WARN: Selected Gitea source unavailable; opening the installed menu without public fallback.\n' >&2
+      printf 'WARN: Selected Forgejo/Gitea source unavailable; opening the installed menu without public fallback.\n' >&2
     else
-      die "Explicit Gitea command requires a valid configured private source; GitHub will not be used."
+      die "Explicit Forgejo/Gitea command requires a valid configured private source; GitHub will not be used."
     fi
   else
     case "${1:-}" in
@@ -7389,28 +7392,31 @@ main() {
           local selected
           selected="$(selected_update_provider)" || die "Cannot read saved update-source selection."
           if [[ $selected == gitea ]]; then
-            printf 'Gitea (selected)\n'
+            printf 'Forgejo/Gitea (selected)\n'
           else
             printf 'GitHub (default)\n'
           fi
           if private_source_configured; then
             local configured_source
-            configured_source="$(private_source status)" || configured_source="Gitea credentials invalid or unavailable"
+            configured_source="$(private_source status)" || configured_source="Forgejo/Gitea credentials invalid or unavailable"
             printf 'Optional private source: %s\n' "$configured_source"
           fi
           ;;
         select)
-          (( $# == 2 )) || die "Usage: awtarchy source select github|gitea"
-          [[ $2 == github || $2 == gitea ]] || die "Choose github or gitea."
-          private_source select "$2"
+          (( $# == 2 )) || die "Usage: awtarchy source select github|forgejo"
+          case "$2" in
+            github) private_source select github ;;
+            forgejo|gitea) private_source select gitea ;;
+            *) die "Choose github or forgejo." ;;
+          esac
           ;;
         github)
           (( $# == 1 )) || die "Usage: awtarchy source github"
           private_source github
           ;;
-        gitea)
-          (( $# == 3 )) || die "Usage: awtarchy source gitea <https-origin> <username>"
-          private_source "$@"
+        forgejo|gitea)
+          (( $# == 3 )) || die "Usage: awtarchy source forgejo <https-origin> <username>"
+          private_source gitea "$2" "$3"
           ;;
         *) die "Usage: awtarchy source [status|select github|select gitea|github|gitea <https-origin> <username>]" ;;
       esac

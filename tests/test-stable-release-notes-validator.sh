@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-VALIDATOR="${ROOT_DIR}/.github/scripts/validate-stable-release-notes.py"
+VALIDATOR="${ROOT_DIR}/tests/release-tools/validate-stable-release-notes.py"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
 

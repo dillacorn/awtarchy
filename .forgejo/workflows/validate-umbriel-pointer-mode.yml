@@ -6,8 +6,8 @@ on:
       - fix/umbriel-mode-mouse-modifier
       - fix/portal-session-recovery
 
-permissions:
-  contents: read
+# Forgejo does not enforce workflow permissions. Use trusted private pushes only;
+# the temporary repository-scoped token may have write access.
 
 jobs:
   pointer-mode:
@@ -21,6 +21,7 @@ jobs:
           test -f /.dockerenv
           test ! -S /var/run/docker.sock
           test ! -e /etc/gitea-runner
+          test ! -e /etc/forgejo-runner
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends git ca-certificates util-linux jq procps python3
           # Cursor fixtures deliberately restrict PATH to system directories.
@@ -29,15 +30,15 @@ jobs:
       - name: Verify exact private checkout
         shell: bash
         env:
-          JOB_TOKEN: ${{ secrets.GITEA_TOKEN }}
-          EXPECTED_SHA: ${{ github.sha }}
-          SERVER_URL: ${{ github.server_url }}
-          REPOSITORY: ${{ github.repository }}
+          JOB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          EXPECTED_SHA: ${{ forgejo.sha }}
+          SERVER_URL: ${{ forgejo.server_url }}
+          REPOSITORY: ${{ forgejo.repository }}
         run: |
           set -euo pipefail
           umask 077
           test -n "$JOB_TOKEN"
-          test "${GITEA_ACTIONS:-}" = "true"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$SERVER_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$ ]]
           [[ "${SERVER_URL,,}" != https://github.com && "${SERVER_URL,,}" != https://api.github.com ]]
           test "$REPOSITORY" = "dillacorn/awtarchy"
@@ -53,6 +54,8 @@ jobs:
           test "$(git remote get-url origin)" = "$SERVER_URL/$REPOSITORY.git"
       - name: Test native mode transitions without root
         shell: bash
+        env:
+          TRUSTED_REF_NAME: ${{ forgejo.ref_name }}
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
@@ -61,12 +64,12 @@ jobs:
           chown -R nobody:nogroup "$work"
           runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-umbriel-mode-persistence.py"
           runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/test-portal-session.py"
-          if [[ "${GITHUB_REF_NAME:-}" == fix/umbriel-mode-mouse-modifier ]]; then
+          if [[ "${TRUSTED_REF_NAME:-}" == fix/umbriel-mode-mouse-modifier ]]; then
             for test in test-sway-modes.py test-sway-sync.py test-sway-cursor-theme.py test-sway-theme-colors.py test-umbriel-config-merge.py test-umbriel-cursor-theme.py test-umbriel-appearance.py test-umbriel-game-cursor-lock.py; do
               runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/tests/$test"
             done
           fi
-          if [[ "${GITHUB_REF_NAME:-}" == fix/portal-session-recovery ]]; then
+          if [[ "${TRUSTED_REF_NAME:-}" == fix/portal-session-recovery ]]; then
             for script in compositors/sway/setup.sh compositors/sway/session.sh compositors/umbriel/session.sh; do
               bash -n "$work/$script"
             done

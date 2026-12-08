@@ -1,0 +1,136 @@
+name: Awtarchy scoped and full validation
+
+# Only explicitly trusted development branches, no release publisher.
+on:
+  push:
+    branches:
+      - feature/private-update-source
+      - test/private-source-super-noalt
+      - ci/complete-private-validation
+      - feature/umbriel-game-cursor-lock
+      - fix/umbriel-mode-mouse-modifier
+      - ci/forgejo-migration
+      - main
+  workflow_dispatch:
+
+# Forgejo does not enforce workflow permissions. Use trusted private pushes only;
+# the temporary repository-scoped token may have write access.
+
+jobs:
+  validation:
+    runs-on: ci-light
+    timeout-minutes: 45
+    steps:
+      - name: Verify runner isolation and install job dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f /.dockerenv
+          test ! -S /var/run/docker.sock
+          test ! -e /etc/gitea-runner
+          test ! -e /etc/forgejo-runner
+          test "$(id -u)" -eq 0
+          test "$(id -u nobody)" -ne 0
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends ca-certificates git curl jq lua5.4 desktop-file-utils shellcheck util-linux procps python3 nodejs sudo libcap2-bin
+          test -x /usr/bin/python3
+      - name: Verify exact private checkout
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          EXPECTED_SHA: ${{ forgejo.sha }}
+          SERVER_URL: ${{ forgejo.server_url }}
+          REPOSITORY: ${{ forgejo.repository }}
+          BASE_SHA: ${{ forgejo.event.before }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$JOB_TOKEN"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SERVER_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$ ]]
+          [[ "${SERVER_URL,,}" != https://github.com && "${SERVER_URL,,}" != https://api.github.com ]]
+          test "$REPOSITORY" = "dillacorn/awtarchy"
+          askpass="$(mktemp)"
+          trap 'rm -f -- "$askpass"' EXIT
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$JOB_TOKEN"' > "$askpass"
+          chmod 700 "$askpass"
+          git init -q .
+          git remote add origin "$SERVER_URL/$REPOSITORY.git"
+          GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.followRedirects=false fetch --depth=1 "https://x-access-token@${SERVER_URL#https://}/$REPOSITORY.git" "$EXPECTED_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git remote get-url origin)" = "$SERVER_URL/$REPOSITORY.git"
+          # Fetch the previous push endpoint, not just HEAD's parent. Missing
+          # history is safe: the selector falls back to full validation.
+          if [[ "${BASE_SHA:-}" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            if ! GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.followRedirects=false fetch --depth=1 "https://x-access-token@${SERVER_URL#https://}/$REPOSITORY.git" "$BASE_SHA"; then
+              printf 'Previous push revision unavailable; using full validation.\n'
+            fi
+          fi
+      - name: Select validation scope
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ forgejo.event.before }}
+          FORCE_FULL: ${{ forgejo.event_name == 'workflow_dispatch' || forgejo.ref == 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          python3 tests/test-ci-validation-scope.py
+          profile="$(python3 .forgejo/ci/select-validation.py --base "${BASE_SHA:-}" --full "$FORCE_FULL")"
+          case "$profile" in source|sway|umbriel|full) ;; *) exit 2 ;; esac
+          printf 'Validation profile: %s\n' "$profile"
+          printf 'profile=%s\n' "$profile" >> "$GITHUB_OUTPUT"
+      - name: Fetch immutable historical fixtures for full validation
+        if: ${{ steps.scope.outputs.profile == 'full' }}
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          SERVER_URL: ${{ forgejo.server_url }}
+          REPOSITORY: ${{ forgejo.repository }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$JOB_TOKEN"
+          test "$REPOSITORY" = "dillacorn/awtarchy"
+          test "$(git remote get-url origin)" = "$SERVER_URL/$REPOSITORY.git"
+          askpass="$(mktemp)"
+          trap 'rm -f -- "$askpass"' EXIT
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$JOB_TOKEN"' > "$askpass"
+          chmod 700 "$askpass"
+          GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.followRedirects=false fetch --depth=1 "https://x-access-token@${SERVER_URL#https://}/$REPOSITORY.git" refs/tags/v3.5.0:refs/tags/v3.5.0 refs/tags/v3.4.7:refs/tags/v3.4.7 refs/tags/v2.0.0-1:refs/tags/v2.0.0-1
+          test "$(git rev-parse 'v3.5.0^{commit}')" = 872ee26bc3b93e52bd01b616194fd80e17d2112e
+          test "$(git rev-parse 'v3.4.7^{commit}')" = b9c2385dec61dab53002c08fcdf81a019b308691
+          test "$(git rev-parse 'v2.0.0-1^{commit}')" = 515fd2e2cf042d9ac0416831061d3039efb7ee75
+      - name: Static Bash and ShellCheck contracts
+        shell: bash
+        run: bash .forgejo/ci/validate-static.sh
+      - name: Isolated root and migration fixtures
+        if: ${{ steps.scope.outputs.profile == 'full' }}
+        shell: bash
+        run: bash .forgejo/ci/validate-root-fixtures.sh
+      - name: Offline updater regressions
+        if: ${{ steps.scope.outputs.profile == 'source' || steps.scope.outputs.profile == 'full' }}
+        shell: bash
+        env:
+          VALIDATION_PROFILE: ${{ steps.scope.outputs.profile }}
+        run: bash .forgejo/ci/validate-private-source.sh "$VALIDATION_PROFILE"
+      - name: Scoped compositor or complete non-root integration suite
+        if: ${{ steps.scope.outputs.profile != 'source' }}
+        shell: bash
+        env:
+          VALIDATION_PROFILE: ${{ steps.scope.outputs.profile }}
+        run: bash .forgejo/ci/validate-integration.sh "$VALIDATION_PROFILE"
+      - name: Read-only authenticated source smoke
+        if: ${{ steps.scope.outputs.profile == 'source' || steps.scope.outputs.profile == 'full' }}
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          EXPECTED_SHA: ${{ forgejo.sha }}
+          SERVER_URL: ${{ forgejo.server_url }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          git archive HEAD | tar -xf - -C "$work"
+          chown -R nobody:nogroup "$work"
+          runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/.forgejo/ci/private-source-smoke.py" "$work"

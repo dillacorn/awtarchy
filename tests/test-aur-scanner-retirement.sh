@@ -7,8 +7,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BASHRC="${ROOT}/bashrc"
 RUNTIME="${ROOT}/local/share/awtarchy/awtarchy-runtime.sh"
 RECONCILER="${ROOT}/local/share/awtarchy/awtarchy-package-reconcile.sh"
-VALIDATE="${ROOT}/.gitea/ci/validate-static.sh"
-INVENTORY="${ROOT}/.gitea/ci/integration-tests.txt"
+VALIDATE="${ROOT}/.forgejo/ci/validate-static.sh"
+INVENTORY="${ROOT}/.forgejo/ci/integration-tests.txt"
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2

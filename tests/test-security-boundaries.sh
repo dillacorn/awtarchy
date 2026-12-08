@@ -13,8 +13,8 @@ WIREGUARD_PRIVILEGED="${ROOT}/local/libexec/awtarchy/wireguard-helper"
 SCXCTL_PRIVILEGED="${ROOT}/local/libexec/awtarchy/scxctl-helper"
 GIF_CAPTURE="${ROOT}/config/hypr/scripts/gif_capture.sh"
 RESIZE_TOGGLE="${ROOT}/config/hypr/scripts/toggle_resize_if_ok.sh"
-VALIDATE_WORKFLOW="${ROOT}/.gitea/workflows/validate-private-source.yml"
-NATIVE_WORKFLOW="${ROOT}/.gitea/workflows/validate-native-arch.yml"
+VALIDATE_WORKFLOW="${ROOT}/.forgejo/workflows/validate-private-source.yml"
+NATIVE_WORKFLOW="${ROOT}/.forgejo/workflows/validate-native-arch.yml"
 TMPD="$(mktemp -d)"
 trap 'rm -rf -- "$TMPD"' EXIT
 
@@ -318,12 +318,25 @@ assert_contains "$WIREGUARD" 'WIREGUARD_HELPER="/usr/local/libexec/awtarchy/wire
 # shellcheck disable=SC2016
 assert_not_contains "$WIREGUARD" 'exec pkexec "$WG_QUICK" "$action" "$conf"'
 
-# Private CI uses exact read-only checkout, with no third-party actions or
-# automated issue/release publishers.
+# Forgejo ignores workflow permissions. Restrict CI to trusted private pushes,
+# temporary credentials, isolated runners, exact checkout and no publishers.
 [[ ! -d "$ROOT/.github/workflows" ]] || fail 'GitHub Actions were restored'
+[[ ! -d "$ROOT/.gitea" ]] || fail 'Retired Gitea CI was restored'
 for workflow in "$VALIDATE_WORKFLOW" "$NATIVE_WORKFLOW"; do
   [[ -f "$workflow" ]] || fail 'Missing private validation workflow'
-  assert_contains "$workflow" 'contents: read'
+  assert_contains "$workflow" '  push:'
+  assert_contains "$workflow" '    branches:'
+  assert_contains "$workflow" '  workflow_dispatch:'
+  assert_not_contains "$workflow" 'pull_request:'
+  assert_not_contains "$workflow" 'pull_request_target:'
+  assert_not_contains "$workflow" 'permissions:'
+  # shellcheck disable=SC2016
+  assert_contains "$workflow" 'JOB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}'
+  # shellcheck disable=SC2016
+  assert_contains "$workflow" 'EXPECTED_SHA: ${{ forgejo.sha }}'
+  assert_contains "$workflow" 'GIT_TERMINAL_PROMPT=0 git -c credential.helper='
+  assert_contains "$workflow" 'test ! -e /etc/forgejo-runner'
+  assert_contains "$workflow" 'test ! -e /etc/gitea-runner'
   assert_contains "$workflow" 'test ! -S /var/run/docker.sock'
   assert_contains "$workflow" 'http.followRedirects=false'
   # shellcheck disable=SC2016

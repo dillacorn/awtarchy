@@ -9,8 +9,8 @@ QUICK_SETTINGS="${ROOT}/config/quickshell/awtarchy/QuickSettings.qml"
 SHELL_QML="${ROOT}/config/quickshell/awtarchy/shell.qml"
 THEME_SELECT="${ROOT}/config/hypr/scripts/theme_select.sh"
 MANAGED_HISTORY="${ROOT}/local/share/awtarchy/quickshell-managed-history.sha256"
-PERMANENT_CI="${ROOT}/.gitea/ci/validate-static.sh"
-INVENTORY="${ROOT}/.gitea/ci/integration-tests.txt"
+PERMANENT_CI="${ROOT}/.forgejo/ci/validate-static.sh"
+INVENTORY="${ROOT}/.forgejo/ci/integration-tests.txt"
 managed_history_missing=0
 
 fail() {

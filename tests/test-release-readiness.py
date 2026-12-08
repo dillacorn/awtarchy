@@ -5,12 +5,11 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
-import re
 import tempfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-PATH = ROOT / ".github/scripts/check-release-readiness.py"
+PATH = ROOT / "tests/release-tools/check-release-readiness.py"
 spec = importlib.util.spec_from_file_location("awtarchy_release_readiness", PATH)
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
@@ -155,19 +154,12 @@ except ValueError:
 else:
     raise AssertionError("Unauthenticated release readiness allowed")
 
-# All existing publisher workflows are historical one-shots. New publishers
-# must use the fail-closed live gate before issuing their release write.
-workflows = sorted((ROOT / ".github/workflows").glob("publish-v*.yml"))
-assert workflows, "No release workflows were inspected"
-for workflow in workflows:
+# Release publishers are retired. Manual publication still requires the
+# fail-closed readiness check above and explicit maintainer authorization.
+assert not (ROOT / ".github/workflows").exists(), "GitHub Actions were restored"
+assert not (ROOT / ".gitea").exists(), "Retired Gitea CI was restored"
+for workflow in (ROOT / ".forgejo/workflows").glob("*.yml"):
     text = workflow.read_text(encoding="utf-8")
-    assert "gh release create " in text, workflow
-    retired = re.search(r"(?m)^    if: \$\{\{ false \}\}$", text)
-    if retired:
-        continue
-    guard = text.find("python3 .github/scripts/check-release-readiness.py")
-    release = text.find("gh release create ")
-    assert 0 <= guard < release, (
-        f"Unprotected publishing workflow: {workflow.name}")
+    assert "gh release create " not in text, workflow
 
-print("PASS: release-readiness API, pagination, exceptions, PRs, and retired workflows")
+print("PASS: release-readiness API, pagination, exceptions, PRs, and retired publishers")

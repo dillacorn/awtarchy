@@ -6,11 +6,24 @@ on:
       - ci/complete-private-validation
       - feature/umbriel-game-cursor-lock
       - fix/umbriel-mode-mouse-modifier
+      - ci/forgejo-migration
       - main
+    paths:
+      - 'config/**'
+      - 'compositors/**'
+      - 'local/libexec/**'
+      - 'local/share/awtarchy/awtarchy-runtime.sh'
+      - 'awtarchy-install.sh'
+      - 'tests/native-ai-smoke.py'
+      - 'tests/test-sway-*.py'
+      - 'tests/test-umbriel-*.py'
+      - '.forgejo/ci/native-parsers.sh'
+      - '.forgejo/ci/validate-native-arch.sh'
+      - '.forgejo/workflows/validate-native-arch.yml'
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Forgejo does not enforce workflow permissions. Use trusted private pushes only;
+# the temporary repository-scoped token may have write access.
 
 jobs:
   native-arch:
@@ -25,21 +38,22 @@ jobs:
           test -f /.dockerenv
           test ! -S /var/run/docker.sock
           test ! -e /etc/gitea-runner
+          test ! -e /etc/forgejo-runner
           test "$(id -u)" -eq 0
           test "$(id -u nobody)" -ne 0
           pacman -Syu --noconfirm --needed git python bash sway swayidle jq qt6-declarative diffutils foot ca-certificates util-linux
       - name: Verify exact private checkout
         shell: bash
         env:
-          JOB_TOKEN: ${{ secrets.GITEA_TOKEN }}
-          EXPECTED_SHA: ${{ github.sha }}
-          SERVER_URL: ${{ github.server_url }}
-          REPOSITORY: ${{ github.repository }}
+          JOB_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          EXPECTED_SHA: ${{ forgejo.sha }}
+          SERVER_URL: ${{ forgejo.server_url }}
+          REPOSITORY: ${{ forgejo.repository }}
         run: |
           set -euo pipefail
           umask 077
           test -n "$JOB_TOKEN"
-          test "${GITEA_ACTIONS:-}" = "true"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$SERVER_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$ ]]
           [[ "${SERVER_URL,,}" != https://github.com && "${SERVER_URL,,}" != https://api.github.com ]]
           test "$REPOSITORY" = "dillacorn/awtarchy"
@@ -55,7 +69,7 @@ jobs:
           test "$(git remote get-url origin)" = "$SERVER_URL/$REPOSITORY.git"
       - name: Parse native configs as unprivileged user
         shell: bash
-        run: bash .gitea/ci/validate-native-arch.sh
+        run: bash .forgejo/ci/validate-native-arch.sh
       - name: Verify official AI packages and native provider discovery
         shell: bash
         run: |
@@ -73,4 +87,3 @@ jobs:
           git archive HEAD | tar -xf - -C "$work/repo"
           chown -R nobody:nobody "$work"
           runuser -u nobody -- env HOME="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$work/repo/tests/native-ai-smoke.py"
-

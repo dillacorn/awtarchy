@@ -100,10 +100,10 @@ refresh, update, reset and review retain the normal main/release behavior.
 ## Optional private development source
 
 GitHub remains the default for every installation, including installations with
-saved Gitea credentials. No private account or service is required. Configure an
-independently hosted private Gitea repository with the same project identity, then
-choose the **Update source (GitHub/Gitea)** row in the Awtarchy maintenance menu
-or use `awtarchy source select gitea` / `awtarchy source select github`.
+saved private credentials. No private account or service is required. Configure an
+independently hosted private Forgejo repository with the same project identity, then
+choose the **Update source (GitHub/Forgejo/Gitea)** row in the Awtarchy maintenance menu
+or use `awtarchy source select forgejo` / `awtarchy source select github`.
 The per-user selection persists across launches and is not part of managed dotfiles.
 The selected provider supplies the maintenance command's main branch and the
 published stable releases used by ordinary maintenance operations.
@@ -111,7 +111,7 @@ published stable releases used by ordinary maintenance operations.
 After installing the source-aware maintenance command from a trusted checkout:
 
 ```bash
-awtarchy source gitea https://gitea.example.net YOUR_GITEA_USERNAME
+awtarchy source forgejo https://forgejo.example.net YOUR_FORGEJO_USERNAME
 awtarchy source status
 awtarchy version
 ```
@@ -123,21 +123,23 @@ configuration. Do not share the file, add it to Git, or use an admin/write
 token. The updater verifies the selected HTTPS origin and repository and does
 not fall back to GitHub on private-source failures.
 
-Use the explicit Gitea prefix to make the intended provider visible:
+Use the explicit Forgejo prefix to make the intended provider visible:
 
 ```bash
-awtarchy gitea update
-awtarchy gitea git review --branch main
-awtarchy gitea git update --branch main
+awtarchy forgejo update
+awtarchy forgejo git review --branch main
+awtarchy forgejo git update --branch main
 ```
 
-`awtarchy gitea` also supports `reset`, `git reset`, and `self-update`.
+`awtarchy forgejo` also supports `reset`, `git reset`, and `self-update`.
 These commands require configured private credentials and refuse public fallback.
-An explicit `awtarchy github` or `awtarchy gitea` prefix overrides the saved
-selection for one invocation. A provider change retains credentials and is
+An explicit `awtarchy github` or `awtarchy forgejo` prefix overrides the saved
+selection for one invocation. Legacy `gitea` command spelling and saved
+provider identifiers remain supported; the configured HTTPS origin determines
+the server. A provider change retains credentials and is
 blocked while an update, compositor operation, or Git-testing recovery is pending.
 With private credentials configured, updater refresh and branch runtime selection
-reject older code that might silently select Gitea from the credential file.
+reject older code that might silently select the private provider from the credential file.
 Use a compatible revision or the trusted-checkout bootstrap below before main
 is updated. Normal update notifications refer to GitHub. Deferred updates resume
 with their original provider; ambiguous old markers require manual continuation.
@@ -155,15 +157,15 @@ launcher. For a source-aware development checkout only, the existing
 AWTARCHY_SKIP_UPDATE_CHECK=1 override allows explicit Git testing without
 refreshing main. Do not use this override for ordinary stable maintenance.
 
-Private Gitea is the development source of truth; public releases may later
+Private Forgejo is the development source of truth; public releases may later
 be published from the identical approved commit and tag on GitHub. Publication
 requires explicit release approval. To return to GitHub, select it in the menu or
 run `awtarchy source select github`; credentials remain available for later use.
 Only to remove credentials, finish pending updates and leave active Git testing,
 then run `awtarchy source github`. If GitHub main predates the source selector,
 switching to it may install the older menu. To recover the selector while the
-repositories differ, run `awtarchy gitea self-update`, then
-`awtarchy source select gitea` before opening the menu. The existing named
+repositories differ, run `awtarchy forgejo self-update`, then
+`awtarchy source select forgejo` before opening the menu. The existing named
 development-command pin still takes precedence over automatic main refresh; use
 the explicit Refresh updater action to leave that pin.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline regression tests for opt-in Gitea transport; no network or real credentials."""
+"""Offline regression tests for opt-in Forgejo/Gitea transport; no network or real credentials."""
 import contextlib
 import importlib.util
 import io
@@ -219,12 +219,12 @@ class SourceTests(unittest.TestCase):
                 with patch.object(SOURCE.GiteaSource, "api", return_value={
                     "full_name": SOURCE.REPOSITORY, "private": True
                 }):
-                    self.assertEqual(call("gitea", SETTINGS["origin"], SETTINGS["username"]),
-                                     "Gitea: " + SETTINGS["origin"])
+                    self.assertEqual(call("forgejo", SETTINGS["origin"], SETTINGS["username"]),
+                                     "Forgejo/Gitea: " + SETTINGS["origin"])
                 self.assertEqual(SOURCE.secure_read(path), SETTINGS)
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(call("selected"), "github")
-                self.assertEqual(call("select", "gitea"), "Selected update source: gitea")
+                self.assertEqual(call("select", "forgejo"), "Selected update source: gitea")
                 selection = SOURCE.selection_path()
                 self.assertEqual(call("selected"), "gitea")
                 self.assertEqual(selection.stat().st_mode & 0o777, 0o600)
@@ -306,13 +306,13 @@ class SourceTests(unittest.TestCase):
                 return subprocess.run(["bash", str(ROOT / "local/bin/awtarchy"), *args],
                                       env=env, capture_output=True, text=True, timeout=20)
             self.assertEqual(run("source", "status").stdout.strip(), "GitHub (default)")
-            for args in (("gitea", "update"), ("gitea", "git", "review", "--branch", "main"),
-                         ("gitea", "self-update")):
+            for args in (("forgejo", "update"), ("forgejo", "git", "review", "--branch", "main"),
+                         ("forgejo", "self-update"), ("gitea", "update")):
                 result = run(*args)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Explicit Gitea command requires", result.stderr)
+                self.assertIn("Explicit Forgejo/Gitea command requires", result.stderr)
                 self.assertFalse(trace.exists())
-            self.assertIn("awtarchy gitea git", run("help").stdout)
+            self.assertIn("awtarchy forgejo git", run("help").stdout)
             path = state / "private-update-source.json"
             path.write_text("invalid json")
             path.chmod(0o600)
@@ -322,9 +322,9 @@ class SourceTests(unittest.TestCase):
             self.assertTrue(trace.exists(), "Unprefixed command did not use public network tools")
             trace.unlink()
             self.assertEqual(path.read_text(), "invalid json")
-            result = run("gitea", "git", "review", "--branch", "main")
+            result = run("forgejo", "git", "review", "--branch", "main")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Explicit Gitea command requires", result.stderr)
+            self.assertIn("Explicit Forgejo/Gitea command requires", result.stderr)
             self.assertFalse(trace.exists())
             self.assertEqual(path.read_text(), "invalid json")
 
@@ -343,8 +343,8 @@ class SourceTests(unittest.TestCase):
             env.pop("AWTARCHY_REQUIRE_GITEA")
             # Saved selection routes ordinary operations. Missing credentials
             # must fail closed instead of using GitHub.
-            self.assertEqual(run("source", "select", "gitea").returncode, 0)
-            self.assertIn("Gitea (selected)", run("source", "status").stdout)
+            self.assertEqual(run("source", "select", "forgejo").returncode, 0)
+            self.assertIn("Forgejo/Gitea (selected)", run("source", "status").stdout)
             path.unlink()
             result = run("git", "review", "--branch", "main")
             self.assertNotEqual(result.returncode, 0)
@@ -374,7 +374,7 @@ main
                 env=dict(env, AWTARCHY_SKIP_UPDATE_CHECK="0", TEST_SHA=SHA),
                 capture_output=True, text=True, timeout=20)
             self.assertEqual(menu.returncode, 0, menu.stderr)
-            self.assertIn("Update source (Gitea) - switch to GitHub", menu.stdout)
+            self.assertIn("Update source (Forgejo/Gitea) - switch to GitHub", menu.stdout)
             self.assertEqual(Path(str(trace) + ".private").read_text().strip(), "main")
             self.assertFalse(trace.exists())
             result = run("github", "git", "review", "--branch", "main")
@@ -382,7 +382,7 @@ main
             self.assertIn("Update source: GitHub", result.stdout)
             self.assertTrue(trace.exists())
             trace.unlink()
-            self.assertIn("Gitea (selected)", run("source", "status").stdout)
+            self.assertIn("Forgejo/Gitea (selected)", run("source", "status").stdout)
             self.assertEqual(run("source", "select", "github").returncode, 0)
             self.assertIn("GitHub (default)", run("source", "status").stdout)
             self.assertEqual(SOURCE.secure_read(path), SETTINGS)
@@ -397,8 +397,8 @@ main
                     capture_output=True, text=True, timeout=20)
 
             for current, other, label, next_label in (
-                    ("github", "gitea", "GitHub", "Gitea"),
-                    ("gitea", "github", "Gitea", "GitHub")):
+                    ("github", "gitea", "GitHub", "Forgejo/Gitea"),
+                    ("gitea", "github", "Forgejo/Gitea", "GitHub")):
                 self.assertEqual(run("source", "select", current).returncode, 0)
                 before = selection.read_bytes()
                 for answer in ("n\n", "N\n", "\n", "maybe\n", ""):
@@ -434,12 +434,12 @@ main
                 "    assert sys.argv[1:] == [\"branch-head\", \"main\"]\n"
                 "    raise SystemExit(1)\n"
             )
-            result = run("gitea", "git", "review", "--branch", "main")
+            result = run("forgejo", "git", "review", "--branch", "main")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Update source: Gitea (https://gitea.example.test)", result.stdout)
+            self.assertIn("Update source: Forgejo/Gitea (https://gitea.example.test)", result.stdout)
             self.assertIn("Could not resolve remote Awtarchy branch", result.stderr)
             self.assertFalse(path.exists())
-            self.assertFalse(trace.exists(), "Explicit Gitea operation fell back to GitHub")
+            self.assertFalse(trace.exists(), "Explicit Forgejo/Gitea operation fell back to GitHub")
 
 
 if __name__ == "__main__":

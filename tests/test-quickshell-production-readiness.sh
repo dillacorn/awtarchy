@@ -38,7 +38,7 @@ do
 done
 
 INSTALLER="${REPO_ROOT}/awtarchy-install.sh"
-WORKFLOW="${REPO_ROOT}/.gitea/workflows/validate-private-source.yml"
+WORKFLOW="${REPO_ROOT}/.forgejo/workflows/validate-private-source.yml"
 [[ -f "$WORKFLOW" ]] || fail "Missing private validation workflow"
 LAUNCHER="${REPO_ROOT}/local/bin/awtarchy"
 WIREGUARD="${REPO_ROOT}/config/hypr/scripts/quickshell_wireguard.sh"

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Disposable CI container only. Never run this wrapper on the OMV host.
 set -euo pipefail
+profile="${1:-full}"
+case "$profile" in full|sway|umbriel) ;; *) printf 'Invalid integration profile\n' >&2; exit 2 ;; esac
 [[ -f /.dockerenv && ! -S /var/run/docker.sock && ! -e /etc/gitea-runner && $EUID -eq 0 ]]
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
@@ -19,7 +21,16 @@ runuser -u nobody -- env HOME="$work/home" USER=nobody LOGNAME=nobody PATH="$wor
   expected=0
   # Load the complete inventory before launching any subprocess. Tests must
   # never share the descriptor that feeds the list of remaining tests.
-  mapfile -t inventory < .gitea/ci/integration-tests.txt
+  mapfile -t inventory < .forgejo/ci/integration-tests.txt
+  selected=()
+  for entry in "${inventory[@]}"; do
+    read -r runner test extra <<< "$entry"
+    [[ -z "$runner" || "$runner" == \#* ]] && continue
+    if [[ "$2" == full || "$test" == tests/test-"$2"-* || "$test" == tests/test-compositor-* || "$test" == tests/test-shared-* || "$test" == tests/test-portal-session.py || "$test" == tests/test-idle-media-parity.py || "$test" == tests/test-keyboard-lock-state.py || "$test" == tests/test-security-boundaries.sh || "$test" == tests/test-quickshell-production-readiness.sh ]]; then
+      selected+=("$entry")
+    fi
+  done
+  inventory=("${selected[@]}")
   for entry in "${inventory[@]}"; do
     read -r runner test extra <<< "$entry"
     [[ -z "$runner" || "$runner" == \#* ]] && continue
@@ -41,4 +52,4 @@ runuser -u nobody -- env HOME="$work/home" USER=nobody LOGNAME=nobody PATH="$wor
   done
   printf "\nIntegration totals: %s passed, %s failed, %s expected\n" "$passed" "$failed" "$expected"
   (( passed + failed == expected && failed == 0 ))
-' _ "$work/repo"
+' _ "$work/repo" "$profile"

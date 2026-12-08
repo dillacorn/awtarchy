@@ -32,7 +32,7 @@ class SourceError(Exception):
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise SourceError("Unexpected redirect from configured Gitea origin")
+        raise SourceError("Unexpected redirect from configured Forgejo/Gitea origin")
 
 
 def source_path():
@@ -58,16 +58,16 @@ def validate_origin(value):
     if not isinstance(value, str) or not re.fullmatch(
         r"https://[a-zA-Z0-9][a-zA-Z0-9.-]*(?::[0-9]{1,5})?", value
     ):
-        raise SourceError("Gitea origin must be HTTPS with a hostname and optional port")
+        raise SourceError("Forgejo/Gitea origin must be HTTPS with a hostname and optional port")
     parsed = urlsplit(value)
     host = (parsed.hostname or "").lower().rstrip(".")
     if not host or host == "github.com" or host.endswith(".github.com"):
-        raise SourceError("Gitea credentials cannot target GitHub")
+        raise SourceError("Forgejo/Gitea credentials cannot target GitHub")
     try:
         if parsed.port is not None and not 1 <= parsed.port <= 65535:
             raise ValueError()
     except ValueError:
-        raise SourceError("Invalid Gitea port") from None
+        raise SourceError("Invalid Forgejo/Gitea port") from None
     return value
 
 
@@ -115,9 +115,9 @@ class GiteaSource:
         self.username = settings["username"]
         self.token = settings["token"]
         if not isinstance(self.username, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", self.username):
-            raise SourceError("Invalid Gitea username")
+            raise SourceError("Invalid Forgejo/Gitea username")
         if not isinstance(self.token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,512}", self.token):
-            raise SourceError("Invalid Gitea access token")
+            raise SourceError("Invalid Forgejo/Gitea access token")
         self.remote = f"{self.origin}/{REPOSITORY}.git"
         self.api_root = f"{self.origin}/api/v1/repos/{REPOSITORY}"
 
@@ -130,7 +130,7 @@ class GiteaSource:
             r"local/share/awtarchy/(?:awtarchy-runtime\.sh|awtarchy-source\.py|"
             r"quickshell-managed-history\.sha256))\?ref=[0-9a-f]{40})?", path
         ):
-            raise SourceError("Unsupported Gitea API endpoint")
+            raise SourceError("Unsupported Forgejo/Gitea API endpoint")
         url = self.api_root + ("" if path == "/" else path)
         request = Request(url, headers={"Authorization": "token " + self.token,
                                        "Accept": "application/json",
@@ -140,12 +140,12 @@ class GiteaSource:
             with opener.open(request, timeout=20) as response:
                 body = response.read(MAX_JSON + 1)
                 if len(body) > MAX_JSON:
-                    raise SourceError("Gitea metadata response exceeded limit")
+                    raise SourceError("Forgejo/Gitea metadata response exceeded limit")
                 return json.loads(body)
         except HTTPError as exc:
             if exc.code == 404:
-                raise FileNotFoundError("Selected Gitea resource is unavailable") from None
-            raise SourceError(f"Gitea request failed (HTTP {exc.code})") from None
+                raise FileNotFoundError("Selected Forgejo/Gitea resource is unavailable") from None
+            raise SourceError(f"Forgejo/Gitea request failed (HTTP {exc.code})") from None
 
     def git(self, cwd, *args, authenticated=False, output=None, timeout=300):
         # A clean Git configuration prevents URL rewrites, credential helper
@@ -333,8 +333,8 @@ def main():
     for name in ("status", "github", "latest", "branches", "origin", "selected"):
         commands.add_parser(name)
     select = commands.add_parser("select")
-    select.add_argument("provider", choices=("github", "gitea"))
-    setup = commands.add_parser("gitea")
+    select.add_argument("provider", choices=("github", "forgejo", "gitea"))
+    setup = commands.add_parser("forgejo", aliases=["gitea"])
     setup.add_argument("origin")
     setup.add_argument("username")
     for name, params in {
@@ -346,6 +346,12 @@ def main():
         for param in params:
             command.add_argument(param)
     args = parser.parse_args()
+    # Keep the v1 on-disk provider value and capability contract readable by
+    # existing stable releases. Forgejo and Forgejo/Gitea use the same private transport.
+    if args.action == "forgejo":
+        args.action = "gitea"
+    if args.action == "select" and args.provider == "forgejo":
+        args.provider = "gitea"
     if os.geteuid() == 0:
         raise SourceError("Private source access must run as the desktop user")
     path = source_path()
@@ -358,13 +364,13 @@ def main():
         with source_change_lock(path):
             if args.provider == "gitea":
                 if not configured:
-                    raise SourceError("Configure private Gitea credentials before selecting Gitea")
+                    raise SourceError("Configure private Forgejo/Gitea credentials before selecting Forgejo/Gitea")
                 GiteaSource(secure_read(path))
             save_source(selection, {"provider": args.provider})
             print("Selected update source: " + args.provider)
         return
     if args.action == "status":
-        print("Gitea: " + GiteaSource(secure_read(path)).origin if configured else "GitHub (default)")
+        print("Forgejo/Gitea: " + GiteaSource(secure_read(path)).origin if configured else "GitHub (default)")
         return
     if args.action in ("gitea", "github"):
         with source_change_lock(path):
@@ -383,17 +389,17 @@ def main():
             if not sys.stdin.isatty():
                 raise SourceError("Configure credentials from an interactive terminal")
             settings = {"origin": origin, "username": args.username,
-                        "token": getpass.getpass("Gitea read-only access token: ")}
+                        "token": getpass.getpass("Forgejo/Gitea read-only access token: ")}
             source = GiteaSource(settings)
             identity = source.api("/")
             if identity.get("full_name") != REPOSITORY or identity.get("private") is not True:
                 raise SourceError("Unexpected private repository identity")
             source.branch_head("main")
             save_source(path, settings)
-            print("Gitea: " + origin)
+            print("Forgejo/Gitea: " + origin)
             return
     if not configured:
-        raise SourceError("Private Gitea source is not configured")
+        raise SourceError("Private Forgejo/Gitea source is not configured")
     source = GiteaSource(secure_read(path))
     if args.action == "origin":
         print(source.origin)
