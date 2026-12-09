@@ -1,115 +1,69 @@
 # `awtarchy-shell`
 
-#### [Installation guide](INSTALL.md) · [Updating guide](UPDATING.md) · [Releases](https://github.com/dillacorn/awtarchy/releases)
-
----
+#### [INSTALL.md](INSTALL.md) · [UPDATING.md](UPDATING.md) · [Releases](https://github.com/dillacorn/awtarchy/releases)
 
 pronounced: **aw-tar-chee**
 
-**awtarchy** is not a Linux distribution. It is an overlay environment for **Arch Linux and CachyOS** with three maintained Wayland compositors: **Umbriel, Sway, and Hyprland**. There is no project-preferred default compositor.
+**awtarchy** is a lightweight desktop overlay for **Arch Linux and CachyOS**, not a distribution. Install a supported base system first, then apply Awtarchy. It maintains **Umbriel, Sway, and Hyprland** with Quickshell and has no project-preferred compositor.
 
-## Install model
-
-1. Install vanilla Arch Linux with `archinstall` (Minimal profile recommended), manually install Arch, or install CachyOS.
-2. Apply the Awtarchy overlay on top of the working base system.
-
-For the current commands and install behavior, use the [Installation guide](INSTALL.md). Existing users should use the [Updating guide](UPDATING.md).
-
-**Officially supported bases:** vanilla Arch Linux (recommended) and CachyOS (supported beginning with v4.1.0). CachyOS support includes preserving its existing drivers, networking, desktop services, and configuration where applicable, plus automatic NVIDIA cursor handling. Community testing covers a working CachyOS desktop; laptop and less-common configurations have not been broadly tested. See [CachyOS compatibility notes](docs/cachyos-compatibility.md).
+Awtarchy is intended for users comfortable with TTY login, shell commands, and Arch Linux maintenance. It uses the base system's repositories and tools, without a separate ISO or custom repositories.
 
 > **Development note:** Awtarchy is a personal passion project maintained in spare time. Large language models have been used as development tools to assist with writing, reviewing, refactoring, documentation, and troubleshooting parts of the project. I use that assistance to spend more of my limited project time testing changes on real systems, diagnosing failures, and validating releases. LLM-assisted changes are not assumed correct simply because they were generated; they are reviewed and tested as part of the normal development process.
 
-## Why this approach
+**Click the image to see more previews.**
 
-* Flexible: works on vanilla Arch or CachyOS.
-* Lightweight: no separate ISO or custom repositories required.
-* Low maintenance: uses the selected base system's repositories and tools.
-* Transparent: the local installer and maintenance scripts can be reviewed before use.
+[![overview](previews/overview.png)](previews.md)
 
-## Workflow expectations
+## System overview
 
-awtarchy targets users who prefer TTY login, direct shell interaction, and manual control over their system. It assumes comfort with the command line and basic Arch Linux maintenance.
+| Component | Details |
+| --- | --- |
+| Base | [Arch Linux](https://archlinux.org/) (recommended) or [CachyOS](https://cachyos.org/) |
+| Installation | [archinstall](https://github.com/archlinux/archinstall) (Minimal), manual Arch installation, or CachyOS installation |
+| Filesystems | [ext4](https://man.archlinux.org/man/ext4.5.en), [Btrfs](https://wiki.archlinux.org/title/Btrfs) |
+| Repositories | core, extra, multilib, [AUR](https://aur.archlinux.org/), [Flathub](https://flathub.org/) |
+| Compositors | [Umbriel](https://github.com/noctalia-dev/umbriel), [Sway](https://github.com/swaywm/sway), [Hyprland](https://github.com/hyprwm/Hyprland) |
+| Shell / terminal | [Quickshell](https://github.com/quickshell-mirror/quickshell) ([config](config/quickshell/awtarchy)), [Foot](https://codeberg.org/dnkl/foot) |
+| Bootloader | [systemd-boot](https://man.archlinux.org/man/systemd-boot.7), [Limine](https://github.com/limine-bootloader/limine) |
+| Kernel | [Linux](https://archlinux.org/packages/core/x86_64/linux/), [Linux LTS](https://archlinux.org/packages/core/x86_64/linux-lts/), [CachyOS kernel](https://github.com/CachyOS/linux-cachyos) |
 
-Awtarchy-authored code and configuration is licensed under MIT unless otherwise noted. Third-party material retains its respective copyright and license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for redistributed or adapted third-party material that warrants attribution.
+## Documentation
 
----
+- [INSTALL.md](INSTALL.md) — fresh installation and supported bases.
+- [UPDATING.md](UPDATING.md) — stable updates, review/reset, Git-testing and optional private update sources.
+- [YAZI_CUSTOMIZATION.md](YAZI_CUSTOMIZATION.md) — personal Yazi configuration.
+- [AI_MANAGEMENT.md](docs/AI_MANAGEMENT.md) — optional local inference, coding clients and scoped MCP.
+- [cachyos-compatibility.md](docs/cachyos-compatibility.md) — compatibility and limitations.
+- [optional_packages.md](extra_notes/optional_packages.md) — optional applications and packages.
 
-**Click the image below to see more previews.**
-
-[![overview](https://github.com/dillacorn/awtarchy/raw/main/previews/overview.png)](https://github.com/dillacorn/awtarchy/tree/main/previews.md)
-
-## System Overview
-
-| Component          | Details                                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Distro**         | [Arch Linux](https://archlinux.org/) or [CachyOS](https://cachyos.org/)                                                                                                                                                                   |
-| **Installation**   | [archinstall](https://github.com/archlinux/archinstall), manual Arch install, or CachyOS installation                                                                                                                                                |
-| **File System**    | [ext4](https://man.archlinux.org/man/ext4.5.en) and/or [Btrfs](https://wiki.archlinux.org/title/Btrfs)                                                                                                 |
-| **Repositories**   | core, extra, multilib, [AUR](https://aur.archlinux.org/), [Flathub](https://flathub.org/)                                                                                                              |
-| **Terminal**       | [Foot](https://codeberg.org/dnkl/foot)                                                                                                                                                    |
-| **Bootloader**     | [systemd-boot](https://man.archlinux.org/man/systemd-boot.7) and/or [Limine](https://github.com/limine-bootloader/limine)                                                                              |
-| **Wayland Compositors** | [Umbriel](https://github.com/noctalia-dev/umbriel) · [Sway](https://github.com/swaywm/sway) · [Hyprland](https://github.com/hyprwm/Hyprland) |
-| **Shell**          | [Quickshell](https://github.com/quickshell-mirror/quickshell) ([Awtarchy config](https://github.com/dillacorn/awtarchy/tree/main/config/quickshell/awtarchy))                                          |
-| **Kernel**         | [Arch Linux](https://archlinux.org/packages/core/x86_64/linux/) · [Arch Linux LTS](https://archlinux.org/packages/core/x86_64/linux-lts/) · [CachyOS kernel](https://github.com/CachyOS/linux-cachyos) |
-
-## Install and maintenance
-
-- **Fresh installation:** [INSTALL.md](INSTALL.md)
-- **Stable updates, review/reset, version state, and Git-testing:** [UPDATING.md](UPDATING.md)
-- **Published release notes:** [Releases](https://github.com/dillacorn/awtarchy/releases)
-- **Yazi personal customizations:** [YAZI_CUSTOMIZATION.md](YAZI_CUSTOMIZATION.md)
-- **Optional AI development (local inference, coding clients, scoped MCP):** [AI management guide](docs/AI_MANAGEMENT.md)
-
-Run `awtarchy` with no arguments for the interactive maintenance menu after installation.
+Run `awtarchy` with no arguments for the maintenance menu.
 
 ## AUR packages
 
-Awtarchy uses upstream [aur-scanner](https://github.com/KiefStudioMA/ks-aur-scanner) for AUR scanning and installation. `yay` remains available for read-only search and query commands such as `yay -Ss package`, `yay -Si package`, and `yay -Qm`; Awtarchy's interactive shell blocks package-changing `yay`/`paru` transactions.
-
-Install an AUR package with:
+Use upstream [aur-scanner](https://github.com/KiefStudioMA/ks-aur-scanner) for AUR installation:
 
 ```bash
 aur-scan install package
 ```
 
-Use `aur-scan -h` for the current scanner commands and options. Awtarchy does not duplicate the complete upstream command reference here so the upstream project remains authoritative.
-
-## Wallpapers
-
-* [Browse wallpapers on Wallhaven](https://wallhaven.cc/)
-* [Awtarchy Geology](awtarchy_geology.png)
-* [Awtarchy Space](awtarchy_space.png)
-
-## Browser Notes
-
-* [Firefox + Betterfox](browser_notes/firefox.md)
-* [Brave](browser_notes/brave.md)
-* [Mullvad](browser_notes/mullvad.md)
-
-## Optional Packages
-
-* [Optional Packages](extra_notes/optional_packages.md)
+Run `aur-scan -h` for command help. `yay` remains available for read-only queries and searches (`yay -Ss package`, `yay -Si package`, `yay -Qm`); the interactive shell blocks package-changing `yay` and `paru` transactions.
 
 ## Optional private update source
 
-GitHub is the default. To use a trusted private Forgejo mirror, configure a dedicated read-only repository token in your regular desktop-user terminal:
+GitHub is the default. A trusted private Forgejo repository is optional. See [UPDATING.md](UPDATING.md) for configuration, read-only tokens, provider selection, compatibility and recovery. Private-source failures never fall back to GitHub; stable updates require published releases.
 
-```bash
-awtarchy source forgejo https://forgejo.example.net YOUR_USERNAME
-awtarchy source select forgejo
-awtarchy source status
-awtarchy forgejo review
-```
+## Wallpapers and browser notes
 
-Use your own HTTPS origin and username. The token is entered at a hidden prompt and stored locally, outside managed configuration. `awtarchy source select github` returns to the public source without deleting the saved credential. Private failures never fall back to GitHub. The legacy `gitea` command spelling remains compatible with existing stable runtimes; a new private origin requires a newly configured token. Stable updates still require a published release.
+- [Wallhaven](https://wallhaven.cc/) · [Awtarchy Geology](awtarchy_geology.png) · [Awtarchy Space](awtarchy_space.png)
+- [firefox.md](browser_notes/firefox.md) — Firefox + Betterfox
+- [brave.md](browser_notes/brave.md) — Brave
+- [mullvad.md](browser_notes/mullvad.md) — Mullvad
 
-## License
+## License and privacy
 
-Awtarchy-authored code and configuration is licensed under the [MIT License](https://github.com/dillacorn/awtarchy/blob/main/LICENSE) unless otherwise noted. Third-party material retains its original copyright and licensing terms.
+Awtarchy-authored code and configuration is [MIT licensed](LICENSE) unless otherwise noted. Third-party material retains its original licensing; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Legal Notice
-
-Awtarchy is a general-purpose open-source utility that runs locally on the user's system. See [PRIVACY.md](PRIVACY.md) for information about local diagnostics and network access. Users are responsible for complying with laws and regulations in their own jurisdiction when using this software.
+Awtarchy is a general-purpose open-source utility that runs locally. See [PRIVACY.md](PRIVACY.md) for local diagnostics and network access. Users are responsible for complying with applicable laws.
 
 ## Donate
 

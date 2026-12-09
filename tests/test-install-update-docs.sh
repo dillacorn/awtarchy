@@ -40,8 +40,8 @@ require_file_text UPDATING.md 'published release'
 require_file_text UPDATING.md 'Git-testing'
 require_file_text UPDATING.md 'backup'
 
-require_file_text README.md '[Installation guide](INSTALL.md)'
-require_file_text README.md '[Updating guide](UPDATING.md)'
+require_file_text README.md '[INSTALL.md](INSTALL.md)'
+require_file_text README.md '[UPDATING.md](UPDATING.md)'
 if grep -Fq 'See the [Release Page](https://github.com/dillacorn/awtarchy/releases) for install directions.' README.md; then
   fail 'README still treats release pages as the installation source of truth'
 fi

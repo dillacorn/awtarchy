@@ -950,7 +950,7 @@ Relevant test families include, but are not limited to:
 - troubleshooting;
 - Lua validation.
 
-Private validation runs on Forgejo only. Do not create or enable GitHub Actions workflows or automated issue/release publishers. The historical complete validation inventory remains in Git at commit `61324849d4b3f3a0cda97beb67a8e8ea07b32510` (the former `.github/workflows/` directory). Port and verify applicable tests locally or in Forgejo; focused private CI is not full validation. Use scoped development checks according to the verified push diff. Before merging or releasing, manually dispatch the complete integration and native Arch workflows on the exact final candidate and verify their success; main pushes retain full integration. A scoped pass never substitutes for full validation. Document unavailable coverage. Do not weaken checks merely to satisfy CI.
+Private validation runs on Forgejo only. Do not create or enable GitHub Actions workflows or automated issue/release publishers. The historical complete validation inventory remains in Git at commit `61324849d4b3f3a0cda97beb67a8e8ea07b32510` (the former `.github/workflows/` directory). Port and verify applicable tests locally or in Forgejo; focused private CI is not full validation. Use scoped development checks according to the verified push diff. Before merging code, configuration, CI, agent policy, mixed or uncertain changes, manually dispatch the complete integration and native Arch workflows on the exact final candidate and verify their success; non-README-only main pushes retain full integration. The only lightweight documentation exception is an exact regular-file README.md-only diff against a known prior push revision: run the existing install/update and AUR documentation contracts plus README link validation. Review the exact diff and confirm a successful full CI baseline before delivery. Unknown history, file-type or mode changes, and manual dispatch use full validation. Every release still requires the complete exact-candidate and main validation, native Arch checks, and the existing release gate. A scoped pass never substitutes for required full validation. Document unavailable coverage. Do not weaken checks merely to satisfy CI.
 
 Failure diagnostics remain local; do not reintroduce hosted automated issue reporting, pending submission prompts or network submission hooks. Historical client releases and deployed service retirement are separate from source changes.
 
@@ -981,6 +981,7 @@ Awtarchy contains privileged installation and helper paths.
 
 Documentation should describe the current project, not remembered historical architecture.
 
+- Keep human-facing docs, menus, help, alerts and commit/release notes concise. Preserve essential safeguards and detailed technical context in reference guides. In README documentation lists, link guides by their exact filenames and add short descriptions.
 - Keep install directions consistent with the supported fresh-Arch installation model.
 - Distinguish stable release instructions from unreleased `main` behavior.
 - Do not claim a feature is released merely because it exists on `main`.
