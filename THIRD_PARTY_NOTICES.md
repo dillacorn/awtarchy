@@ -33,7 +33,7 @@ The Awtarchy-specific `Exec` integration and surrounding local configuration rem
 
 ## LLM personality instructions
 
-The maintenance command bundles the maintainer's MIT-licensed LLM-personality instruction block, including its copyright and license notice. It is copied to native user-level coding-agent instructions only when the relevant file is absent. No private source URL, credential or unrelated repository material is distributed.
+The maintenance command retrieves the maintainer's MIT-licensed [LLM-personality](https://github.com/dillacorn/LLM-personality) instruction block from its public README. The upstream repository includes the copyright and license notice. Managed native user-level instructions are refreshed only when unchanged; customized instructions and opt-outs are preserved. No private source or credentials are required.
 
 ## First-party Awtarchy media
 

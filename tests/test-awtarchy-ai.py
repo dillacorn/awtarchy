@@ -468,6 +468,11 @@ elif command == "curl":
     assert args[0] == "--disable"
     assert "--globoff" in args
     url = args[-1]
+    if url == "https://raw.githubusercontent.com/dillacorn/LLM-personality/main/README.md":
+        if (root / "personality-offline").exists():
+            fail()
+        sys.stdout.write((root / "personality.md").read_text() + "\n200")
+        sys.exit(0)
     assert url.startswith(state["endpoint"] + "/api/") or (state.get("lan") and url == "http://192.168.50.10:11435/api/version"), url
     route = url.split("/api/")[-1]
     payload = json.loads(args[args.index("-d") + 1]) if "-d" in args else {}
@@ -730,6 +735,12 @@ with tempfile.TemporaryDirectory() as temporary:
                    endpoint="http://127.0.0.1:11434", models=[], loaded=[])
     fixture.write_text(json.dumps(initial))
     (base / "pacman.log").touch()
+    upstream = base / "personality.md"
+    upstream_offline = base / "personality-offline"
+    fixture_prompt = "Purpose:\nFixture for evidence-first instructions.\n\nGuardrails:\nPreserve user files and validate all required changes.\n\nCommunication:\nBe concise."
+    def personality_readme(prompt):
+        return f"# LLM Personality\n\nCharacter count: **{len(prompt):,}**\n\n```text\n{prompt}\n```\n"
+    upstream.write_text(personality_readme(fixture_prompt))
 
     def state():
         return json.loads(fixture.read_text())
@@ -831,23 +842,87 @@ with tempfile.TemporaryDirectory() as temporary:
     vendor_new.unlink()
     assert not state()["requests"] and not state()["active"] and not config.exists()
     policy = personality.read_bytes()
-    assert len(policy.decode().removesuffix("\n")) == 4999
-    embedded = CLI.read_text().split("<<'AWTARCHY_PERSONALITY'\n", 1)[1].split("\nAWTARCHY_PERSONALITY\n", 1)[0]
-    assert policy == (embedded + "\n").encode()
+    assert policy == (fixture_prompt + "\n").encode()
+    newer = fixture_prompt + "\nRefreshed guidance."
+    upstream.write_text(personality_readme(newer))
+    run("personality", "update")
+    assert personality.read_bytes() == (newer + "\n").encode()
+    assert (records / "opencode-personality").read_bytes() == personality.read_bytes()
+    upstream_offline.touch()
+    run("personality", "update", ok=False)
+    assert personality.read_bytes() == (newer + "\n").encode()
+    upstream_offline.unlink()
+    upstream.write_text("# broken upstream\n")
+    run("personality", "update", ok=False)
+    assert personality.read_bytes() == (newer + "\n").encode()
+    upstream.write_text(personality_readme(fixture_prompt))
+    run("personality", "update")
+    assert personality.read_bytes() == policy
     assert "Enabled" in run("personality", "status")
     run("personality", "toggle")
     assert not personality.exists() and "Disabled" in run("personality", "status")
     run("install", "opencode")
     assert not personality.exists(), "Explicit opt-out must survive repeated installation"
+    upstream_offline.touch()
     run("personality", "toggle")
     assert personality.read_bytes() == policy
+    upstream_offline.unlink()
     personality.write_text("Existing user guidance\n")
     run("install", "opencode")
     assert "User-managed" in run("personality", "status")
     run("personality", "toggle", ok=False)
+    run("personality", "update", ok=False)
     assert personality.read_text() == "Existing user guidance\n"
     personality.write_bytes(policy)
+    # Drive the ordinary update entrypoint with the config transaction mocked,
+    # but keep the actual personality discovery, fetching and ownership logic.
+    def normal_update(*args, runtime_status=0):
+        body = r'''
+protect_git_state_before_updater_refresh() { :; }
+ensure_latest_updater() { :; }
+check_package_mirrors_once() { :; }
+ensure_update_disk_headroom() { :; }
+config_release_ready_or_noop() { return 0; }
+run_runtime() { return "$FIXTURE_UPDATE_RC"; }
+reconcile_quickshell_ui_after_update() { :; }
+clear_deferred_resume_marker() { :; }
+shift
+main update "$@"
+'''
+        result = subprocess.run(
+            ["bash", "-c", 'source <(sed "\\$d" "$1"); ' + body, "_", str(CLI), *args],
+            env={**env, "FIXTURE_UPDATE_RC": str(runtime_status)},
+            text=True, capture_output=True, timeout=20)
+        assert result.returncode == (0 if runtime_status in (0, 20, 21) else runtime_status), result.stderr
+        return result.stdout + result.stderr
+
+    upstream.write_text(personality_readme(newer))
+    # No actual OpenCode executable: no refresh.
+    normal_update()
+    assert personality.read_bytes() == policy
     (bins / "opencode").symlink_to(mock)
+    normal_update("--review-only")
+    normal_update("--help")
+    normal_update(runtime_status=20)
+    normal_update(runtime_status=21)
+    normal_update(runtime_status=1)
+    assert personality.read_bytes() == policy
+    normal_update()
+    assert personality.read_bytes() == (newer + "\n").encode()
+    upstream_offline.touch()
+    assert "refresh not completed" in normal_update()
+    assert personality.read_bytes() == (newer + "\n").encode()
+    upstream_offline.unlink()
+    personality.write_text("custom instructions\n")
+    normal_update()
+    assert personality.read_text() == "custom instructions\n"
+    personality.write_bytes((newer + "\n").encode())
+    run("personality", "disable")
+    normal_update()
+    assert not personality.exists()
+    upstream.write_text(personality_readme(fixture_prompt))
+    run("personality", "enable")
+    assert personality.read_bytes() == policy
     assert "native OpenCode /tmp" in run("launch", "/tmp")
     assert "native OpenCode --continue /tmp" in run("launch", "--continue", "/tmp")
     assert "native OpenCode /tmp" in run("launch", "--new", "/tmp")
@@ -1471,7 +1546,7 @@ ai_api() {
     menu_trace = base / "extension-menu.log"
     out = sourced(
         'single_select_menu() { printf "%s\\n" "$@" >> "$AI_FIXTURE/extension-menu.log"; '
-        'if [[ $2 == 0 ]]; then printf "2\\n"; else printf "9\\n"; fi; }; '
+        'if [[ $2 == 0 ]]; then printf "2\\n"; else printf "10\\n"; fi; }; '
         'clear_screen() { :; }; pause_menu() { :; }; ai_extensions_menu')
     trace = menu_trace.read_text()
     assert "Document analysis skill [Disabled]" in trace
@@ -1558,7 +1633,7 @@ ai_api() {
     assert personality.read_bytes() == policy
     extension_row(8)
     assert not personality.exists()
-    extension_row(9)
+    extension_row(10)
     assert state() == before and config.read_bytes() == original
 
     # API inventory, live pull progress, failures, explicit deletion/unload.

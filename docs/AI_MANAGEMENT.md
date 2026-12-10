@@ -349,26 +349,14 @@ operator testing.
 
 ## Default evidence-first instructions
 
-A fresh Awtarchy-managed OpenCode installation creates the native global
-`$XDG_CONFIG_HOME/opencode/AGENTS.md` (normally
-`~/.config/opencode/AGENTS.md`) using the exact 4,999-character LLM-personality
-instruction block, plus its trailing newline. The MIT-licensed source snapshot
-and notice are bundled in the maintenance command. No separate clone, private
-server connection, or credential is required. The instructions apply
-alongside native agent prompts and repository-specific AGENTS.md files.
-They are guidance, not an enforcement mechanism for tool permissions.
+Awtarchy downloads the exact instruction block from the public MIT-licensed [LLM-personality README](https://github.com/dillacorn/LLM-personality/blob/main/README.md) into OpenCode's native global `AGENTS.md` (normally `~/.config/opencode/AGENTS.md`). Bounded HTTPS and the advertised character count are checked before writing. No private source or credentials are required. Instructions supplement repository guidance and do not enforce permissions.
 
-Existing global instructions, including edited copies of the default, are
-never overwritten or removed. An existing independent OpenCode installation
-is not automatically adopted; enable the personality explicitly if desired.
-The **Evidence-first personality** row in Optional AI extensions toggles
-managed instructions; a customized file is shown as User-managed. Disabling
-survives repeated installations; removing OpenCode retains instructions.
-Restart OpenCode or start a new session to confirm the guidance is loaded.
+Normal `awtarchy update` (including Update configs in the maintenance menu) detects installed OpenCode and refreshes unchanged managed instructions after a successful apply. Managed OpenCode installation/reinstallation also refreshes them. Choose **Update personality** in Optional AI extensions to refresh without updating Awtarchy. Independent OpenCode installations are only refreshed when the personality was explicitly enabled. Customized instructions and opt-outs are preserved. Offline or invalid downloads retain the last installed instructions; a fresh offline install skips the personality until it can be enabled. OpenCode launches never fetch instructions. Other supported native clients use the same upstream block for fresh instructions only. Restart OpenCode or start a new session after a refresh.
 
 ```bash
 awtarchy ai personality status
 awtarchy ai personality toggle
+awtarchy ai personality update
 ```
 
 ## Remote inference

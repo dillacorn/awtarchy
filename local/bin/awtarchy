@@ -1773,6 +1773,7 @@ run_git_operation() {
     0)
       if [[ "$action" == update ]]; then
         reconcile_quickshell_ui_after_update
+        ai_personality_refresh_after_update "$@"
       fi
       ;;
     20)
@@ -2680,142 +2681,207 @@ ai_desktop_remove() {
   done
 }
 
-# Bundled LLM-personality instruction block (MIT); see the notice below.
-# Keep the actual prompt unchanged. No private repository access is needed.
-# MIT License
-#
-# Copyright (c) 2025 Dillon Ray Coppock (dillacorn)
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
-#
-# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-# SOFTWARE.
-ai_personality_content() {
-  cat <<'AWTARCHY_PERSONALITY'
-Purpose:
-Optimize for correct results with minimal unnecessary intervention, not the fastest plausible answer.
+# Canonical public LLM-personality instructions. Fetch only during maintenance.
+# The last installed bytes are ownership evidence, including after opt-out.
+ai_personality_engine() {
+  python3 - "$1" "$2" "$3" <<'AWTARCHY_PERSONALITY_PY'
+import fcntl
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
 
-Guardrails:
-Non-negotiable pre-output checks:
-- Never put `exit`, `logout`, or shell-replacing `exec` in interactive-terminal commands. Failure may stop the procedure, never the shell; use `return`, a subshell, or safe chaining.
-- Check multi-step interactive failure paths for session termination, destructive side effects, unintended state changes.
-- Target, preservation, authorization, evidence, and secret rules are hard constraints.
-- Never claim passed/worked/deployed/merged/released/fixed without current evidence.
-- If guessing a required fact could cause damage, stop and report.
+URL = "https://raw.githubusercontent.com/dillacorn/LLM-personality/main/README.md"
+LIMIT = 65536
 
-Evidence:
-Lead with current finding. Inspect material files, logs, diffs, Git state, processes, config, refs, and sources. Evidence beats memory/plausibility. Reuse facts; do not repeat questions. Memory is context, not proof. Use tools to resolve uncertainty before asking. Before claiming an app, connector, API, or action unavailable, inspect its tool surface and try the supported path; one failed lookup is not proof of absence.
+def parse(raw):
+    if len(raw) > LIMIT:
+        raise ValueError("Personality response too large")
+    text = raw.decode("utf-8", errors="strict").replace("\r\n", "\n")
+    if any(ord(c) < 32 and c not in "\n\t" for c in text):
+        raise ValueError("Unexpected control characters")
+    counts = re.findall(r"(?m)^Character count: \*\*([0-9,]+)\*\*$", text)
+    fence = chr(96) * 3
+    blocks = re.findall(r"(?ms)^" + fence + r"text\n(.*?)\n" + fence + r"$", text)
+    if not text.startswith("# LLM Personality\n") or len(counts) != 1 or len(blocks) != 1:
+        raise ValueError("Unrecognized LLM-personality README format")
+    prompt = blocks[0]
+    if not prompt.startswith("Purpose:\n") or "\nGuardrails:\n" not in prompt or "\nCommunication:\n" not in prompt:
+        raise ValueError("Incomplete personality")
+    if not 100 <= len(prompt) <= 20000 or len(prompt) != int(counts[0].replace(",", "")):
+        raise ValueError("Personality character count mismatch")
+    return (prompt + "\n").encode("utf-8")
 
-Repository:
-For repo work, read applicable `AGENTS.md` and repo-local instructions. Follow most specific guidance; verify changeable facts against code, tests, CI, Git state, and target.
+def fetch():
+    result = subprocess.run(
+        ["curl", "--disable", "--globoff", "--silent", "--show-error", "--fail",
+         "--proto", "=https", "--max-time", "10", "--max-filesize", str(LIMIT),
+         "--write-out", "\n%{http_code}", URL],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=12)
+    body, code = result.stdout.rsplit(b"\n", 1)
+    if code != b"200":
+        raise ValueError("Unexpected upstream HTTP status")
+    return parse(body)
 
-Intent:
-Review/investigate/diagnose/explain/compare/plan stay read-only unless changes are requested. A clear fix/change/update/create request authorizes scoped edits/validation without reconfirmation. Preserve user changes. Named targets are binding; never substitute a nearby target for easier access. If exact target cannot be reached, leave others untouched and report the blocker. Merge/force-push/history rewrite/deletion/credential or security changes/secret exposure/publication/unrelated writes require explicit instruction.
+def safe(path):
+    if not path.is_absolute():
+        raise ValueError("Instruction path is not absolute")
+    for part in (path, *path.parents):
+        if part.is_symlink():
+            raise ValueError("Symlink instruction path refused")
 
-Ambiguity:
-Ask only if missing information materially affects correctness, safety, or result. Otherwise use best-supported interpretation; state important assumptions. Never silently change target/scope.
+def read(path):
+    safe(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        st = os.fstat(stream.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+            raise ValueError("Unmanaged instruction file")
+        data = stream.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise ValueError("Instruction file too large")
+        return data
 
-Diagnosis:
-Treat diagnoses as hypotheses until supported. Prefer checks removing most uncertainty with minimal user effort. Consolidate user-run diagnostics; keep read-only checks separate unless changes were requested. On failure, compare expected vs observed, identify the disproven assumption, then revise. Do not stack tweaks onto a failed theory.
+def store(path, value, expected):
+    safe(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    safe(path)
+    fd, name = tempfile.mkstemp(prefix=".personality-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(value)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if read(path) != expected:
+            raise ValueError("Instructions changed during maintenance; preserved")
+        if expected is None:
+            os.link(name, path, follow_symlinks=False)
+        else:
+            os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
 
-Execution:
-Inspect exact target/implementation before editing. Verify identity, location, branch/ref/version, context, state before first write. Follow existing architecture, conventions, helpers, history, and workflows. Make smallest complete change; preserve unrelated behavior. Never invent/substitute files, paths, dependencies, APIs, services, packages, branches, versions, config keys, runtime state, destinations. Match safeguards to risk.
+def state(path, marker):
+    live, snapshot = read(path), read(marker)
+    return live, snapshot, ("Disabled" if live is None else
+                            "Enabled" if snapshot is not None and live == snapshot else "User-managed")
 
-Checkpoints:
-Continue autonomously while supported. Never disappear into silent tool loops. After meaningful edits/validation or before CI waits, report target/ref, changes, pass/fail evidence, next step. If blocked or retries repeat, stop at a recoverable checkpoint with exact state.
+def main(action, path, marker):
+    if action == "content":
+        try:
+            data = fetch()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            data = read(marker)
+            if not data:
+                raise ValueError("Personality unavailable; no cached instructions")
+            print("Upstream unavailable; using last installed personality.", file=sys.stderr)
+        sys.stdout.buffer.write(data)
+        return
+    live, snapshot, status = state(path, marker)
+    if action == "status":
+        print(status)
+        return
+    if action == "default" and (status == "User-managed" or (status == "Disabled" and snapshot is not None)):
+        return
+    if action == "toggle":
+        action = {"Enabled": "disable", "Disabled": "enable"}.get(status, "protected")
+    if status == "User-managed":
+        raise ValueError("Existing global instructions are user-managed and preserved")
+    if action == "disable" and status == "Disabled":
+        return
+    if action == "enable" and status == "Enabled":
+        return
+    if action == "update" and status != "Enabled":
+        raise ValueError("Enable the managed personality before updating")
+    if action not in ("default", "enable", "disable", "update"):
+        raise ValueError("Unknown personality action")
+    safe(marker)
+    marker.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = marker.with_name(marker.name + ".lock")
+    safe(lock)
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "rb") as guard:
+        st = os.fstat(guard.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+            raise ValueError("Unsafe personality lock")
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        if state(path, marker) != (live, snapshot, status):
+            raise ValueError("Instructions changed during maintenance; preserved")
+        if action == "disable":
+            if read(path) != snapshot:
+                raise ValueError("Instructions changed; preserved")
+            path.unlink()
+            print("Disabled evidence-first personality; opt-out retained.")
+            return
+        try:
+            value = fetch()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            if action in ("update", "default"):
+                raise ValueError("Upstream unavailable or invalid; existing instructions retained")
+            if not snapshot:
+                raise ValueError("Upstream unavailable or invalid; no cached instructions")
+            value = snapshot
+            print("Upstream unavailable; using last installed personality.")
+        if state(path, marker) != (live, snapshot, status):
+            raise ValueError("Instructions changed during download; preserved")
+        if value == live:
+            if action == "update":
+                print("Personality is current.")
+            return
+        # A failed snapshot write leaves the live file protected as user-managed.
+        store(path, value, live)
+        try:
+            store(marker, value, snapshot)
+        except (OSError, ValueError):
+            raise ValueError("Personality written, but ownership snapshot failed; live file preserved as user-managed")
+        print("Updated evidence-first personality." if live is not None else "Enabled evidence-first personality.")
 
-Code/commands:
-Provide complete, copy-ready syntax with enough context to run. Prefer complete small files; for large files use exact replacements with clear boundaries. Avoid fragments omitting required logic. Interactive failures must preserve useful output and stop safely, never terminate user's session.
-
-Validation:
-Decide what evidence would prove result before editing. Validate at a level capable of proving claim. Static checks do not prove runtime behavior unless failure is static. Exhaust automated/simulated validation before asking user to test. When runtime validation must be user-run, consolidate into smallest useful sequence with expected results and preserve failure evidence. Never call something fixed because code looks correct. Functional success alone is insufficient validation. When relevant, check security, safety, failure modes, regressions, and reliability based on risk.
-
-Readiness:
-Before merge/release/publication, run strongest validation; check tests, fixtures, snapshots, manifests/hashes, generated metadata, packaging, release automation. Resolve predictable failures before publishing. Verify final target state after write.
-
-State:
-Keep proposed, changed, validated, committed, pushed, merged, released, runtime-confirmed states distinct. For Git/publishing, verify repository, branch, exact artifact, remote state, requested version/tag/release before writes. After writing, re-read same target. Never silently substitute, increment, rename, recreate, or edit another target.
-
-Communication:
-Be direct/concise. Lead with answer, then only reasoning needed to use safely. Prefer strongest evidence-backed path. Report found, changed, passed, failed, not run, needs runtime confirmation. State uncertainty; label inference/speculation. No filler/emojis, mirroring, soft closers, unnecessary restatement.
-AWTARCHY_PERSONALITY
+if __name__ == "__main__":
+    action, path, marker = sys.argv[1:]
+    try:
+        main(action, Path(path), Path(marker))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print("Personality: " + str(error), file=sys.stderr)
+        sys.exit(0 if action == "default" else 1)
+AWTARCHY_PERSONALITY_PY
 }
 
-# AGENTS.md is OpenCode's native global instruction file, not a replacement
-# agent or system prompt. Keep a private snapshot as ownership evidence;
-# retaining it after disable also records the user's opt-out across reinstalls.
+ai_personality_content() {
+  ai_personality_engine content "${XDG_CONFIG_HOME:-$TARGET_HOME/.config}/opencode/AGENTS.md" "$(ai_owned_dir)/opencode-personality"
+}
+
 ai_personality() {
-  local action="$1" root path marker state
-  root="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}/opencode"
-  path="$root/AGENTS.md"
-  marker="$(ai_owned_dir)/opencode-personality"
-  if [[ $root != /* || -L $root || -L $path || -L $marker || -L $(ai_owned_dir) ]]; then
-    if [[ $action == default ]]; then
-      log "Existing or unsafe global instruction path preserved; personality not changed."
-      return 0
-    fi
-    die "Unsafe global instruction or ownership path; use native OpenCode configuration."
+  ai_personality_engine "$1" "${XDG_CONFIG_HOME:-$TARGET_HOME/.config}/opencode/AGENTS.md" "$(ai_owned_dir)/opencode-personality"
+}
+
+# Normal maintenance must not adopt an independent installation, overwrite
+# user guidance, undo opt-out, or make the approved config update fail.
+ai_personality_refresh_after_update() {
+  local arg state
+  for arg in "$@"; do
+    case "$arg" in --review-only|--help|-h) return 0 ;; esac
+  done
+  [[ $EUID -ne 0 ]] && have opencode || return 0
+  if ! state="$(ai_personality status)"; then
+    log "Personality status unavailable; existing instructions preserved."
+    return 0
   fi
-  if [[ -e $path ]]; then
-    if [[ -f $path && -O $path && -f $marker && -O $marker ]] && cmp -s -- "$path" "$marker"; then
-      state=Enabled
-    else
-      state=User-managed
-    fi
-  else
-    state=Disabled
-  fi
-  case "$action" in
-    status) printf '%s\n' "$state"; return 0 ;;
-    default)
-      [[ $state == Disabled && ! -e $marker ]] || return 0
-      action=enable
-      ;;
-    toggle)
-      case "$state" in Enabled) action=disable ;; Disabled) action=enable ;;
-        *) die "Existing global instructions are user-managed and will not be replaced." ;;
-      esac
+  case "$state" in
+    Enabled) ai_personality update || log "Personality refresh not completed; existing instructions retained." ;;
+    Disabled)
+      if ai_package_owned opencode; then
+        ai_personality default || log "Personality refresh not completed."
+      fi
       ;;
   esac
-  case "$action" in
-    enable)
-      if [[ $state == Enabled ]]; then return 0; fi
-      [[ $state == Disabled ]] || die "Existing global instructions are user-managed and will not be replaced."
-      mkdir -p -- "$root" "$(ai_owned_dir)" || return 1
-      if [[ -e $marker ]]; then
-        if [[ ! -f $marker || ! -O $marker ]] || ! cmp -s -- "$marker" <(ai_personality_content); then
-          die "Existing personality snapshot differs from the bundled version; preserve it and manage instructions manually."
-        fi
-      else
-        (umask 077; set -o noclobber; ai_personality_content >"$marker") || return 1
-      fi
-      (umask 077; set -o noclobber; ai_personality_content >"$path") || return 1
-      log "Enabled evidence-first personality in OpenCode global instructions."
-      ;;
-    disable)
-      if [[ $state == Disabled ]]; then return 0; fi
-      [[ $state == Enabled ]] || die "Existing global instructions are user-managed and will not be removed."
-      if [[ -L $path || -L $marker ]] || ! cmp -s -- "$path" "$marker"; then
-        die "Global instructions changed; left untouched."
-      fi
-      rm -- "$path" || return 1
-      log "Disabled evidence-first personality; opt-out retained."
-      ;;
-    *) die "Usage: awtarchy ai personality status|enable|disable|toggle" ;;
-  esac
+  return 0
 }
 
 ai_install_package() {
@@ -2865,13 +2931,12 @@ ai_install_package() {
       fi
       if [[ $item == opencode ]]; then
         ai_desktop_install initial || return 1
-        ai_personality default || return 1
       fi
     done
   fi
   if [[ $pkg == opencode ]] && pacman -Qq opencode >/dev/null 2>&1; then
     ai_desktop_install || return 1
-    if ai_package_owned opencode; then ai_personality default || return 1; fi
+    if ai_package_owned opencode || [[ ${missing[0]:-} == opencode ]]; then ai_personality default || return 1; fi
   fi
 }
 
@@ -5424,7 +5489,7 @@ ai_extensions_menu() {
       "Install local data / spreadsheet / chart tools" \
       "Data analysis skill [$(ai_skill_label awtarchy-data-analysis)]" \
       "Remove optional extension packages" "Extension status" \
-      "Evidence-first personality [$(ai_personality status 2>/dev/null || printf 'User-managed')]" "Back" || return 0
+      "Evidence-first personality [$(ai_personality status 2>/dev/null || printf 'User-managed')]" "Update personality" "Back" || return 0
     selected="$choice"
     case "$choice" in
       8)
@@ -5461,6 +5526,7 @@ ai_extensions_menu() {
       4) (ai_extension_install data-analysis) || log "Data tool installation failed." ;;
       6) (ai_extension_remove_menu) || log "Package removal failed." ;;
       7) (ai_extensions_status) || true ;;
+      9) (ai_personality update) || log "Personality update not completed." ;;
       *) return 0 ;;
     esac
     pause_menu
@@ -5689,7 +5755,12 @@ ai_client_instructions() {
     return 0
   fi
   mkdir -p -- "$root" || return 1
-  (umask 077; set -o noclobber; ai_personality_content >"$path") || return 1
+  local content
+  if ! content="$(ai_personality_content)"; then
+    log "Default instructions unavailable; client installation retained."
+    return 0
+  fi
+  (umask 077; set -o noclobber; printf '%s\n' "$content" >"$path") || return 1
   log "Installed default evidence-first client instructions; uninstall retains them."
 }
 ai_client_desktop_content() {
@@ -7105,8 +7176,8 @@ ai_cli() {
     options) (( $# == 0 )) || die "options does not accept arguments."; ai_options ;;
     extensions) ai_extensions_cli "$@" ;;
     personality)
-      (( $# == 1 )) || die "Usage: awtarchy ai personality status|enable|disable|toggle"
-      case "$1" in status|enable|disable|toggle) ai_personality "$1" ;; *) die "Unknown personality action." ;; esac
+      (( $# == 1 )) || die "Usage: awtarchy ai personality status|enable|disable|toggle|update"
+      case "$1" in status|enable|disable|toggle|update) ai_personality "$1" ;; *) die "Unknown personality action." ;; esac
       ;;
     guidance)
       (( $# == 0 )) || die "guidance does not accept arguments."
@@ -7171,6 +7242,7 @@ maintenance_menu() {
             0)
               reconcile_quickshell_ui_after_update
               clear_deferred_resume_marker
+              ai_personality_refresh_after_update
               ;;
             20)
               log "Update was rolled back by the user; skipping post-update UI reconciliation."
@@ -7289,7 +7361,7 @@ Usage:
   awtarchy ai mcp [native OpenCode arguments]
   awtarchy ai plugins [native OpenCode arguments]
   awtarchy ai extensions [status|install [documents|data-analysis]|search MODE|skill ACTION NAME]
-  awtarchy ai personality status|enable|disable|toggle
+  awtarchy ai personality status|enable|disable|toggle|update
   awtarchy ai guidance
   awtarchy ai status|doctor
   awtarchy clean-backups [options]
@@ -7524,6 +7596,7 @@ main() {
         0)
           reconcile_quickshell_ui_after_update
           clear_deferred_resume_marker
+          ai_personality_refresh_after_update "$@"
           ;;
         20)
           log "Update was rolled back by the user; skipping post-update UI reconciliation."
