@@ -246,6 +246,14 @@ class AwtarchyPolkitAgent:
             None,
         )
         self.registered = True
+        # The systemd user service is ready only after successful registration.
+        # This datagram contains no authentication request or response data.
+        notify_socket = os.environ.pop("NOTIFY_SOCKET", "")
+        if notify_socket:
+            address = ("\0" + notify_socket[1:]) if notify_socket.startswith("@") else notify_socket
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+                notify.settimeout(1.0)
+                notify.sendto(b"READY=1", address)
         journal_message("info", "startup: PolicyKit authentication agent registered; terminal idle")
 
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._on_signal)
@@ -290,6 +298,8 @@ class AwtarchyPolkitAgent:
             "DBUS_SESSION_BUS_ADDRESS",
             "WAYLAND_DISPLAY",
             "HYPRLAND_INSTANCE_SIGNATURE",
+            "SWAYSOCK",
+            "UMBRIEL_SOCKET",
             "XDG_SESSION_ID",
             "XDG_CURRENT_DESKTOP",
             "XDG_SESSION_DESKTOP",

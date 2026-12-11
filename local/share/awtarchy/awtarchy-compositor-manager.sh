@@ -91,7 +91,8 @@ elif [[ "$operation" == install-hyprland ]]; then
 else
   if [[ "$operation" == remove-sway ]]; then
     if [[ "$remove_deps" == yes ]]; then
-      packages='swaybg swayidle swaylock nwg-displays xdg-desktop-portal-wlr lxqt-policykit sway'
+      # LXQt PolicyKit is shared with Umbriel, not a Sway-only dependency.
+      packages='swaybg swayidle swaylock nwg-displays xdg-desktop-portal-wlr sway'
     else packages='sway'; fi
   else
     if [[ "$remove_deps" == yes ]]; then
@@ -167,7 +168,7 @@ if [[ "$operation" == install-sway ]]; then
   for pkg in sway swaybg swayidle nwg-displays xdg-desktop-portal-wlr \
       quickshell qt6-multimedia qt6-multimedia-ffmpeg foot \
       grim slurp satty wl-clipboard cliphist xdg-desktop-portal-gtk \
-      libnotify jq python pipewire lxqt-policykit playerctl \
+      libnotify jq python pipewire polkit python-gobject lxqt-policykit playerctl \
       qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia \
       qt5-wayland qt6-wayland papirus-icon-theme materia-gtk-theme \
       pcmanfm-qt; do

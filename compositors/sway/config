@@ -701,6 +701,7 @@ for_window [app_id="^Pulsemixer$"] floating enable, resize set 55 ppt 70 ppt, mo
 for_window [class="^Pulsemixer$"] floating enable, resize set 55 ppt 70 ppt, move position center
 for_window [app_id="^hypr_quicksettings$"] floating enable, resize set 70 ppt 50 ppt, move position center
 for_window [class="^hypr_quicksettings$"] floating enable, resize set 70 ppt 50 ppt, move position center
+for_window [app_id="^awtarchy-polkit-agent$"] floating enable, resize set 900 px 520 px, move position center
 for_window [app_id="^awtarchy-tips-tui$"] floating enable, resize set 50 ppt 50 ppt, move position center
 for_window [class="^awtarchy-tips-tui$"] floating enable, resize set 50 ppt 50 ppt, move position center
 for_window [app_id="^hyprbars$"] floating enable, resize set 30 ppt 10 ppt, move position center

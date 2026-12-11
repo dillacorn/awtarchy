@@ -20,6 +20,8 @@ APP_ID = "awtarchy-polkit-agent"
 WINDOW_WIDTH = 900
 WINDOW_HEIGHT = 520
 HYPRCTL = "/usr/bin/hyprctl"
+SWAYMSG = "/usr/bin/swaymsg"
+UMBRIEL = "/usr/bin/umbriel"
 SYSTEMD_CAT = "/usr/bin/systemd-cat"
 MAX_PACKET_BYTES = 65536
 SPINNER_INTERVAL = 0.09
@@ -208,7 +210,7 @@ class InputParser:
 
 
 class TerminalUI:
-    """Terminal authentication UI plus exact-window Hyprland control."""
+    """Terminal authentication UI plus exact-window compositor control."""
 
     def __init__(
         self,
@@ -368,6 +370,86 @@ class TerminalUI:
             )
         self._hypr("eval", "; ".join(commands))
 
+    @staticmethod
+    def _native_json(binary: str, *args: str):
+        result = subprocess.run(
+            [binary, *args], stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, check=True, timeout=2.0,
+        )
+        return json.loads(result.stdout)
+
+    @staticmethod
+    def _sway_matches(tree: dict) -> list[int]:
+        pending = [tree]
+        matches = []
+        while pending:
+            node = pending.pop()
+            if not isinstance(node, dict):
+                continue
+            if node.get("app_id") == APP_ID:
+                identity = node.get("id")
+                if type(identity) is int and identity > 0:
+                    matches.append(identity)
+            pending.extend(node.get("nodes") or [])
+            pending.extend(node.get("floating_nodes") or [])
+        return matches
+
+    @staticmethod
+    def _umbriel_matches(rows: list) -> list[dict]:
+        if not isinstance(rows, list):
+            raise RuntimeError("invalid Umbriel window list")
+        return [row for row in rows if isinstance(row, dict)
+                and row.get("app_id") == APP_ID
+                and isinstance(row.get("id"), str)
+                and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", row["id"])]
+
+    def _present_native_window(self, desktop: str) -> None:
+        # Never act on an arbitrary focused client or an ambiguous app identity.
+        for _ in range(50):
+            if desktop == "sway":
+                matches = self._sway_matches(self._native_json(SWAYMSG, "-r", "-t", "get_tree"))
+            elif desktop == "umbriel":
+                matches = self._umbriel_matches(self._native_json(UMBRIEL, "windows", "--json"))
+            else:
+                raise RuntimeError("unsupported authentication compositor")
+            if len(matches) > 1:
+                raise RuntimeError("ambiguous authentication window identity")
+            if matches:
+                break
+            time.sleep(0.04)
+        else:
+            raise RuntimeError("Awtarchy PolicyKit terminal window did not appear")
+
+        if desktop == "sway":
+            selector = f"[con_id={matches[0]}]"
+            for command in ("floating enable", f"resize set {WINDOW_WIDTH} px {WINDOW_HEIGHT} px",
+                            "move position center", "focus"):
+                reply = self._native_json(SWAYMSG, "-r", f"{selector} {command}")
+                if not isinstance(reply, list) or not reply or not all(
+                        isinstance(item, dict) and item.get("success") is True for item in reply):
+                    raise RuntimeError("Sway rejected authentication window placement")
+        else:
+            row = matches[0]
+            identity = row["id"]
+            if row.get("floating") is not True:
+                # The managed native rule should already float this window.
+                # If it is absent, refuse to resize or focus an unverified tile.
+                raise RuntimeError("Umbriel authentication window is not floating")
+            for args in (("window-move-to", "center", "0", "0", "--window", identity),
+                         ("window-focus", identity)):
+                subprocess.run([UMBRIEL, "msg", *args], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               check=True, timeout=2.0)
+
+    def _present_window(self) -> None:
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "Hyprland").casefold()
+        if desktop == "hyprland":
+            self._wait_for_window()
+            workspace = self._active_workspace()
+            self._move_window(workspace, focus=True)
+        else:
+            self._present_native_window(desktop)
+
     def show_request(
         self,
         *,
@@ -393,9 +475,7 @@ class TerminalUI:
         self.spinner_index = 0
         self.focus = 0
         self.details_expanded = False
-        self._wait_for_window()
-        workspace = self._active_workspace()
-        self._move_window(workspace, focus=True)
+        self._present_window()
         self._enter_raw()
         self.visible = True
         self.render()

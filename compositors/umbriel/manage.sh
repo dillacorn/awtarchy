@@ -119,7 +119,7 @@ if ! pacman -Qq umbriel-git >/dev/null 2>&1 &&
 fi
 # Keep Awtarchy's existing Qt5/Qt6 dark palette usable even when the user
 # installed Umbriel without selecting the Hyprland package group.
-for app in quickshell foot wdisplays swayidle jq python wtype wl-clipboard cliphist xdg-desktop-portal-gtk grim slurp satty \
+for app in quickshell foot wdisplays swayidle jq python wtype wl-clipboard cliphist xdg-desktop-portal-gtk grim slurp satty polkit python-gobject lxqt-policykit \
     qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia qt5-wayland qt6-wayland \
     papirus-icon-theme materia-gtk-theme pcmanfm-qt; do
     if ! pacman -Qq "$app" >/dev/null 2>&1; then

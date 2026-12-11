@@ -1866,6 +1866,67 @@ pacman_recovery_run_capture() {
   local rc=0
 
   : >"$error_file"
+  # Pacman sends dependency details to stdout and preparation errors to
+  # stderr. On an interactive full upgrade, keep all three child descriptors
+  # attached to a real PTY; a pipe suppresses pacman's download progress.
+  # Capture only terminal output (never input), then normalize terminal
+  # control sequences for the existing recovery parsers.
+  if [[ $root_mode == root && ( ${1:-} == -Syu || ${1:-} == -Syyu ) ]]; then
+    local raw_file="" command=""
+    local -a statuses=() argv=("$PACMAN_RECOVERY_PACMAN" "$@")
+    if [[ -t 0 && -t 1 ]]; then
+      [[ -x /usr/bin/script && -x /bin/bash ]] || {
+        warn "Interactive pacman capture requires util-linux script; no upgrade started."
+        return 1
+      }
+      raw_file="$(mktemp)" || return 1
+      if [[ ${AWTARCHY_PACMAN_RECOVERY_TEST_MODE:-0} != 1 && $EUID -ne 0 ]]; then
+        argv=(/usr/bin/sudo -- "${argv[@]}")
+      fi
+      # script accepts a shell command, not argv. Quote each argument for the
+      # fixed Bash interpreter; never evaluate caller-supplied shell syntax.
+      printf -v command '%q ' "${argv[@]}"
+      if SHELL=/bin/bash BASH_ENV=/dev/null ENV=/dev/null \
+          /usr/bin/script --quiet --return --flush --echo never \
+          --command "$command" "$raw_file"; then
+        rc=0
+      else
+        rc=$?
+      fi
+      if ! LC_ALL=C tr '\r' '\n' <"$raw_file" |
+          LC_ALL=C sed -E $'s/\033\\[[0-?]*[ -/]*[@-~]//g' >"$error_file"; then
+        rm -f -- "$raw_file"
+        : >"$error_file"
+        warn "Could not normalize upgrade output; automatic recovery is disabled for this attempt."
+        return 1
+      fi
+      rm -f -- "$raw_file"
+    else
+      # CI and other noninteractive callers have no terminal to preserve.
+      if pacman_recovery_as_root "$PACMAN_RECOVERY_PACMAN" "$@" 2>&1 | tee "$error_file"; then
+        return 0
+      else
+        statuses=("${PIPESTATUS[@]}")
+      fi
+      rc="${statuses[0]}"
+      if (( statuses[1] != 0 )); then
+        : >"$error_file"
+        if (( rc >= 128 || statuses[1] >= 128 )); then
+          return 130
+        fi
+        warn "Could not capture full upgrade output; automatic recovery is disabled for this attempt."
+        return 1
+      fi
+    fi
+    # Ctrl-C must never trigger another upgrade or a removal, even if pacman
+    # uses an ordinary failure status for an interrupted transaction.
+    if (( rc >= 128 )) ||
+        { (( rc != 0 )) && grep -Eiq 'interrupt signal received|aborted by user|interrupted by user' "$error_file"; }; then
+      : >"$error_file"
+      return 130
+    fi
+    return "$rc"
+  fi
   if [[ $root_mode == root ]]; then
     if pacman_recovery_as_root "$PACMAN_RECOVERY_PACMAN" "$@" 2>"$error_file"; then
       rc=0
@@ -2343,6 +2404,126 @@ pacman_mirror_menu_check() {
   return 0
 }
 
+# Only recover exact-version failures from the retired multilib family.
+# A fresh full sync gets the first chance to resolve a stale repository.
+pacman_multilib_conflict_targets() {
+  local errors="$1" line="" package="" dependency="" blocker=""
+  local pattern="^:: installing ([a-z0-9@._+-]+) \([^()]+\) breaks dependency '([a-z0-9@._+-]+)=[^']+' required by (lib32-[a-z0-9@._+-]+)$"
+  local -a targets=()
+  grep -Fq 'failed to prepare transaction (could not satisfy dependencies)' "$errors" || return 1
+  while IFS= read -r line; do
+    [[ $line == *'breaks dependency'* ]] || continue
+    [[ $line =~ $pattern ]] || return 1
+    package="${BASH_REMATCH[1]}"
+    dependency="${BASH_REMATCH[2]}"
+    blocker="${BASH_REMATCH[3]}"
+    [[ $package == "$dependency" && $blocker == "lib32-$package" ]] || return 1
+    case "$blocker" in
+      lib32-audit|lib32-libcap|lib32-libpcap|lib32-expat) ;;
+      *) return 1 ;;
+    esac
+    targets+=("$blocker")
+  done <"$errors"
+  (( ${#targets[@]} > 0 )) || return 1
+  printf '%s\n' "${targets[@]}" | sort -u
+}
+
+pacman_multilib_removal_plan() {
+  local output="" pkg="" foreign="" deps="" check=""
+  local -a plan=()
+  # Cascade is used for a read-only preview only. Never execute cascade removal.
+  output="$("$PACMAN_RECOVERY_PACMAN" -Rc --print --print-format '%n' -- "$@")" || return 1
+  [[ -n $output ]] || return 1
+  mapfile -t plan <<<"$output"
+  (( ${#plan[@]} <= 12 )) || return 1
+  foreign="$("$PACMAN_RECOVERY_PACMAN" -Qmq)" || return 1
+  deps="$("$PACMAN_RECOVERY_PACMAN" -Qdq)" || return 1
+  for pkg in "${plan[@]}"; do
+    # Limit cleanup to known retired 32-bit libraries; never remove a game,
+    # driver, native library, or a still-repository-managed package.
+    case "$pkg" in
+      lib32-audit|lib32-libcap|lib32-libpcap|lib32-expat|lib32-pam|lib32-libnsl|lib32-libtirpc|lib32-libvdpau|lib32-gstreamer|lib32-gst-plugins-base-libs) ;;
+      *) return 1 ;;
+    esac
+    grep -Fxq -- "$pkg" <<<"$foreign" && grep -Fxq -- "$pkg" <<<"$deps" || return 1
+  done
+  for pkg in "$@"; do
+    grep -Fxq -- "$pkg" <<<"$output" || return 1
+  done
+  # A non-cascading preview must accept the exact same closed removal set.
+  check="$("$PACMAN_RECOVERY_PACMAN" -R --print --print-format '%n' -- "${plan[@]}")" || return 1
+  [[ "$(sort -u <<<"$output")" == "$(sort -u <<<"$check")" ]] || return 1
+  printf '%s\n' "${plan[@]}" | sort -u
+}
+
+pacman_multilib_recover() {
+  local error_file="$1" targets="" plan="" verified="" arg="" rc=0 pkg=""
+  shift
+  local -a args=("$@") refresh=("$@") blockers=() removal=()
+  [[ ${args[0]:-} == -Syu ]] || return 1
+  # Only the normal full-upgrade shape is eligible. No ignore, overwrite,
+  # alternate root/config, dependency bypass, or arbitrary pacman flags.
+  for arg in "${args[@]:1}"; do
+    case "$arg" in
+      --needed|--noconfirm) ;;
+      -*) return 1 ;;
+      *) [[ $arg =~ ^[a-zA-Z0-9@._+-]+$ ]] || return 1 ;;
+    esac
+  done
+  targets="$(pacman_multilib_conflict_targets "$error_file")" || return 1
+  refresh[0]=-Syyu
+  log "Detected a version-locked multilib dependency. Refreshing all repository databases and retrying the full upgrade once..."
+  if pacman_recovery_run_capture root "$error_file" "${refresh[@]}"; then
+    return 0
+  else
+    rc=$?
+  fi
+  (( rc < 128 )) || return "$rc"
+  rc=0
+  targets="$(pacman_multilib_conflict_targets "$error_file")" || return 1
+  mapfile -t blockers <<<"$targets"
+  if ! plan="$(pacman_multilib_removal_plan "${blockers[@]}")"; then
+    warn "Multilib conflict persists; a dependency-safe removal plan for obsolete foreign libraries could not be verified. No packages removed."
+    return 1
+  fi
+  mapfile -t removal <<<"$plan"
+  # Never remove an explicit installation target from the original request.
+  for arg in "${args[@]:1}"; do
+    if grep -Fxq -- "$arg" <<<"$plan"; then
+      warn "An explicitly requested package is part of the removal plan; no packages removed."
+      return 1
+    fi
+  done
+  log "Obsolete foreign multilib dependencies blocking the full upgrade:"
+  printf '  %s\n' "${removal[@]}"
+  warn "These libraries may still be used by software outside pacman's dependency records."
+  if [[ ${AWTARCHY_PACMAN_RECOVERY_TEST_MODE:-0} == 1 ]]; then
+    [[ ${AWTARCHY_ASSUME_MULTILIB_REMOVAL:-no} == yes ]] || return 1
+  else
+    [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] || return 1
+    confirm_yes_no 'Remove only these obsolete libraries and retry the full system upgrade?' 0 || return 1
+  fi
+  verified="$(pacman_multilib_removal_plan "${blockers[@]}")" || return 1
+  [[ $verified == "$plan" ]] || { warn "Removal plan changed; no packages removed."; return 1; }
+  # Normal removal rechecks hard dependencies, and preserves .pacsave files.
+  if ! pacman_recovery_as_root "$PACMAN_RECOVERY_PACMAN" -R --noconfirm -- "${removal[@]}"; then
+    warn "Obsolete library removal failed; stopping before another upgrade."
+    return 1
+  fi
+  for pkg in "${removal[@]}"; do
+    if "$PACMAN_RECOVERY_PACMAN" -Qq -- "$pkg" >/dev/null 2>&1; then
+      warn "Expected removed library $pkg is still installed; stopping."
+      return 1
+    fi
+  done
+  log "Retrying the approved full system upgrade after obsolete library removal..."
+  pacman_recovery_run_capture root "$error_file" "${args[@]}" || rc=$?
+  if (( rc != 0 )); then
+    warn "The retry failed after obsolete libraries were removed; the error is shown above. No further recovery attempted."
+  fi
+  return "$rc"
+}
+
 pacman_recovery_run_command() {
   local error_file rc=0 retry_rc=0
   local -a repos=() args=("$@")
@@ -2360,6 +2541,19 @@ pacman_recovery_run_command() {
     return 0
   else
     rc=$?
+  fi
+
+  if (( rc >= 128 )); then
+    rm -f -- "$error_file"
+    return "$rc"
+  fi
+
+  # This is a distinct preparation failure, not a corrupt DB or mirror 404.
+  if [[ ${args[0]:-} == -Syu ]] && pacman_multilib_conflict_targets "$error_file" >/dev/null; then
+    local multilib_rc=0
+    pacman_multilib_recover "$error_file" "${args[@]}" || multilib_rc=$?
+    rm -f -- "$error_file"
+    return "$multilib_rc"
   fi
 
   mapfile -t repos < <(pacman_recovery_parse_repos "$error_file" || true)

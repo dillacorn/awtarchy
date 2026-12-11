@@ -101,7 +101,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE XDG_SESSION_ID XDG_SESSION_TYPE")
 
     hl.exec_cmd("sh -lc '$HOME/.config/hypr/scripts/portal_fixup.sh'")
-    hl.exec_cmd("/usr/bin/systemctl --user restart awtarchy-polkit-agent.service")
+    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE XDG_SESSION_ID XDG_SESSION_TYPE && /usr/bin/systemctl --user restart awtarchy-polkit-agent.service")
 
     -- hl.exec_cmd("~/.config/hypr/scripts/last_to_load_recorder.sh &")
     hl.exec_cmd("~/.config/hypr/scripts/quickshell.sh start &")

@@ -23,13 +23,41 @@ export MOZ_ENABLE_WAYLAND=1
 # Firefox's portal wake lock can silently fail under wlroots-compatible WMs.
 # Native Wayland idle-inhibit lets the compositor re-arm timers on video pause.
 export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit
-session_env=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+# Use the native socket published by start-umbriel, with the documented
+# per-display path as a fallback.
+export UMBRIEL_SOCKET="${UMBRIEL_SOCKET:-${XDG_RUNTIME_DIR:-/run/user/${UID}}/umbriel-$WAYLAND_DISPLAY.sock}"
+session_env=(WAYLAND_DISPLAY UMBRIEL_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_ID XDG_SESSION_TYPE
              QT_QPA_PLATFORMTHEME QT6CT_PLATFORM_PLUGIN GDK_BACKEND
              MOZ_ENABLE_WAYLAND MOZ_WAKE_LOCK_TYPE)
 if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     dbus-update-activation-environment --systemd "${session_env[@]}" || true
 fi
 # start-umbriel has already imported graphical session values to systemd.
+# Start the shared Awtarchy agent only after the session environment is imported.
+# Type=notify means start returns only after PolicyKit registration succeeds.
+auth_ready=0
+if [[ -n ${XDG_SESSION_ID:-} ]] &&
+   systemctl --user daemon-reload &&
+   [[ "$(systemctl --user show -p Type --value awtarchy-polkit-agent.service)" == notify ]] &&
+   systemctl --user import-environment WAYLAND_DISPLAY UMBRIEL_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_ID XDG_SESSION_TYPE; then
+    systemctl --user reset-failed awtarchy-polkit-agent.service >/dev/null 2>&1 || true
+    if systemctl --user restart awtarchy-polkit-agent.service; then
+        auth_ready=1
+    elif ! systemctl --user stop awtarchy-polkit-agent.service; then
+        # Do not start a competing agent if the failed service cannot be stopped.
+        auth_ready=2
+    fi
+fi
+if (( auth_ready == 0 )); then
+    printf 'Umbriel: Awtarchy authentication unavailable; using LXQt fallback.\n' >&2
+    if command -v lxqt-policykit-agent >/dev/null 2>&1; then
+        lxqt-policykit-agent >/dev/null 2>&1 &
+    else
+        printf 'Umbriel: lxqt-policykit-agent missing; graphical privilege prompts are unavailable.\n' >&2
+    fi
+elif (( auth_ready == 2 )); then
+    printf 'Umbriel: Awtarchy authentication service could not be stopped; inspect its user journal.\n' >&2
+fi
 trial="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/scripts"
 # One-shot portal reconciliation; a failure must never skip desktop startup.
 if [[ -f "$trial/portal_session.py" && ! -L "$trial/portal_session.py" ]]; then

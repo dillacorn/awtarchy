@@ -1875,3 +1875,6 @@ fbda956f9d1ca454a5cfe84e20083b5870445f0ce374291950326f39d5ea48d3	.config/hypr/hy
 
 # Explicit Gitea commands; ordinary update notifications remain public.
 77b71b30ee4915664907d3661437c1fdeace01141e99c61f6840db0186352fe7	.config/hypr/scripts/quickshell_update_notifications.sh
+
+# Ordered shared PolicyKit startup.
+4129098428588f1c6bb3e9b77b48446000856008d030f475319aa7350bc5b210	.config/hypr/hyprland.lua

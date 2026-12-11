@@ -29,7 +29,7 @@ bash -n "$LAUNCHER"
 python3 -m py_compile "$AGENT" "$TUI"
 
 # Session startup and packages.
-require_contains "$HYPR" 'hl.exec_cmd("/usr/bin/systemctl --user restart awtarchy-polkit-agent.service")'
+require_contains "$HYPR" 'hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE XDG_SESSION_ID XDG_SESSION_TYPE && /usr/bin/systemctl --user restart awtarchy-polkit-agent.service")'
 reject_contains "$HYPR" '/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1'
 reject_contains "$HYPR" 'special:awtarchy-polkit-agent'
 require_contains "$RUNTIME" '"Utilities:upower polkit python-gobject gnome-keyring '

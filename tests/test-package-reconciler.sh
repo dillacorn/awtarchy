@@ -209,6 +209,69 @@ for (( i=0; i<${#args[@]}; i++ )); do
   fi
 done
 
+# Exact audit/lib32-audit failures are a separate full-upgrade recovery class.
+if [[ $mode == multilib-* ]]; then
+  case "${1:-}" in
+    -Syu|-Syyu)
+      if [[ $mode == multilib-pty || $mode == multilib-pty-interrupt || $mode == multilib-pty-resume ]]; then
+        [[ -t 0 && -t 1 && -t 2 ]] || { printf '%s\n' 'full upgrade lost its terminal' >&2; exit 93; }
+        printf 'tty\t%s\n' "$1" >>"$RECOVERY_LOG"
+        printf 'download 10%%\rdownload 100%%\n'
+      fi
+      if [[ -f "${RECOVERY_STATE}/removed" ]]; then
+        [[ $mode != multilib-final-fails ]] || { printf '%s\n' 'error: final upgrade failed' >&2; exit 48; }
+        if [[ $mode == multilib-pty-interrupt ]]; then
+          printf '%s\n' 'Interrupt signal received' >&2
+          exit 130
+        fi
+        exit 0
+      fi
+      [[ $mode != multilib-refresh || $1 != -Syyu ]] || exit 0
+      # Real pacman emits the detail via colon_printf on stdout, but the
+      # preparation error via pm_printf on stderr. Exercise both stream layouts.
+      printf '%s\n' 'error: failed to prepare transaction (could not satisfy dependencies)' >&2
+      if [[ $mode == multilib-stderr ]]; then
+        printf "%s\n" ":: installing audit (4.2.2-1.1) breaks dependency 'audit=4.2.1' required by lib32-audit" >&2
+      elif [[ $mode == multilib-pty* ]]; then
+        printf '\033[1m%s\033[0m\n' ":: installing audit (4.2.2-1.1) breaks dependency 'audit=4.2.1' required by lib32-audit"
+      else
+        printf "%s\n" ":: installing audit (4.2.2-1.1) breaks dependency 'audit=4.2.1' required by lib32-audit"
+      fi
+      if [[ $mode == multilib-unrelated ]]; then
+        printf "%s\n" ":: installing openssl (4.0-1) breaks dependency 'openssl=3.0' required by application" >&2
+      fi
+      exit 47
+      ;;
+    -Rc|-R)
+      if [[ " $* " == *' --print '* ]]; then
+        printf '%s\n' lib32-audit lib32-pam lib32-libcap
+        [[ $mode != multilib-required ]] || printf '%s\n' steam
+        [[ $mode != multilib-preview-fails || $1 != -R ]] || exit 1
+        exit 0
+      fi
+      [[ $1 == -R && " $* " == *' --noconfirm -- '* ]] || exit 91
+      [[ $mode != multilib-remove-fails ]] || exit 1
+      : >"${RECOVERY_STATE}/removed"
+      exit 0
+      ;;
+    -Qmq)
+      printf '%s\n' lib32-audit lib32-pam
+      [[ $mode == multilib-repository ]] || printf '%s\n' lib32-libcap
+      exit 0
+      ;;
+    -Qdq)
+      printf '%s\n' lib32-audit lib32-pam
+      [[ $mode == multilib-explicit ]] || printf '%s\n' lib32-libcap
+      exit 0
+      ;;
+    -Qq)
+      [[ ! -f "${RECOVERY_STATE}/removed" ]]
+      exit $?
+      ;;
+    *) exit 92 ;;
+  esac
+fi
+
 if [[ ${1:-} == -Sp ]]; then
   # A direct sync query works when the target is absent from pending upgrades.
   case "${*: -1}" in
@@ -361,6 +424,12 @@ run_recovery_check() {
 }
 
 run_recovery_pacman() {
+  local quoted=""
+  local -a command=("$RECONCILER" --pacman-recovery-run -- "$@")
+  if [[ ${RECOVERY_USE_PTY:-0} == 1 ]]; then
+    printf -v quoted '%q ' "${command[@]}"
+    command=(/usr/bin/script --quiet --return --command "$quoted" /dev/null)
+  fi
   RECOVERY_STATE="$recovery_state" \
   RECOVERY_LOG="$recovery_log" \
   RECOVERY_CACHY_RATE_PATH="$recovery_bin/cachyos-rate-mirrors" \
@@ -372,7 +441,7 @@ run_recovery_pacman() {
   AWTARCHY_CACHY_RATE_BIN="$recovery_bin/cachyos-rate-mirrors" \
   AWTARCHY_REFLECTOR_BIN="$recovery_bin/reflector" \
   AWTARCHY_CURL_BIN="$recovery_bin/curl" \
-  "$RECONCILER" --pacman-recovery-run -- "$@"
+  "${command[@]}"
 }
 
 reset_recovery_case() {
@@ -648,3 +717,77 @@ grep -Fq -- '-Syyu' "$recovery_log" \
   || fail "startup mirror preflight did not perform approved system upgrade"
 
 printf 'PASS: package reconciler, sync DB and opt-in HTTP 404 mirror recovery\n'
+
+# A fresh full refresh is non-destructive; retired foreign library removal
+# requires an exact dependency-checked plan and its own approval.
+for scenario in refresh remove stderr required repository explicit preview-fails unrelated decline remove-fails final-fails; do
+  reset_recovery_case extra "multilib-$scenario"
+  rm -f -- "$recovery_state/removed"
+  expected=1
+  approval=yes
+  case "$scenario" in
+    refresh|remove|stderr) expected=0 ;;
+    decline) approval=no ;;
+  esac
+  rc=0
+  AWTARCHY_ASSUME_MULTILIB_REMOVAL="$approval" run_recovery_pacman -Syu --noconfirm >"$TMP/multilib-output" 2>&1 || rc=$?
+  if [[ $expected == 0 ]]; then
+    [[ $rc == 0 ]] || { cat "$TMP/multilib-output"; fail "multilib-$scenario failed"; }
+  else
+    [[ $rc != 0 ]] || fail "multilib-$scenario unexpectedly succeeded"
+  fi
+  if [[ $scenario == unrelated ]]; then
+    [[ $(grep -c $'pacman\t-Syyu' "$recovery_log" || true) == 0 ]] || fail "unrelated conflict triggered refresh"
+  else
+    [[ $(grep -c $'pacman\t-Syyu' "$recovery_log" || true) == 1 ]] || fail "multilib-$scenario did not refresh exactly once"
+  fi
+  case "$scenario" in
+    remove|stderr|final-fails)
+      [[ -f $recovery_state/removed ]] || fail "approved exact library removal missing"
+      [[ $(grep -c $'pacman\t-Syu\t' "$recovery_log" || true) == 2 ]] || fail "full upgrade was not retried once after removal"
+      ;;
+    remove-fails)
+      [[ ! -e $recovery_state/removed ]] || fail "failed removal incorrectly recorded success"
+      [[ $(grep -c $'pacman\t-Syu\t' "$recovery_log" || true) == 1 ]] || fail "upgrade retried after failed removal"
+      ;;
+    *)
+      [[ ! -e $recovery_state/removed ]] || fail "multilib-$scenario removed packages"
+      if grep -Fq $'pacman\t-R\t--noconfirm' "$recovery_log"; then
+        fail "multilib-$scenario attempted an unapproved removal"
+      fi
+      ;;
+  esac
+  if grep -Eq 'pacman[[:space:]]+(-Rdd|-Rd|-Rns|-Rc[[:space:]]+--noconfirm|-Sy[[:space:]])' "$recovery_log"; then
+    fail "multilib recovery bypassed dependency safety or performed a partial sync"
+  fi
+done
+printf '%s\n' 'PASS: bounded full-upgrade recovery for obsolete foreign multilib dependencies'
+
+# Exercise the real util-linux PTY transport, not a mock of isatty. Verify
+# live progress bytes, ANSI/CR normalization, bounded interruption, and a
+# subsequent upgrade when a previous attempt already removed the blockers.
+for scenario in pty pty-interrupt pty-resume; do
+  reset_recovery_case extra "multilib-$scenario"
+  rm -f -- "$recovery_state/removed"
+  if [[ $scenario == pty-resume ]]; then
+    : >"$recovery_state/removed"
+  fi
+  rc=0
+  SHELL=/bin/bash RECOVERY_USE_PTY=1 AWTARCHY_ASSUME_MULTILIB_REMOVAL=yes \
+    run_recovery_pacman -Syu --noconfirm </dev/null >"$TMP/multilib-pty-output" 2>&1 || rc=$?
+  if [[ $scenario == pty-interrupt ]]; then
+    [[ $rc == 130 ]] || { cat "$TMP/multilib-pty-output"; fail "PTY cancellation status not preserved: $rc"; }
+  else
+    [[ $rc == 0 ]] || { cat "$TMP/multilib-pty-output"; fail "multilib-$scenario failed: $rc"; }
+  fi
+  grep -Fq 'download 10%' "$TMP/multilib-pty-output" || fail "PTY download progress was not displayed"
+  grep -Fq 'download 100%' "$TMP/multilib-pty-output" || fail "PTY download completion was not displayed"
+  if [[ $scenario == pty-resume ]]; then
+    [[ $(grep -c $'tty\t' "$recovery_log" || true) == 1 ]] || fail "resume performed extra upgrades"
+    ! grep -Fq $'pacman\t-R\t--noconfirm' "$recovery_log" || fail "resume repeated removal"
+  else
+    [[ $(grep -c $'tty\t' "$recovery_log" || true) == 3 ]] || fail "upgrade/refresh/retry did not preserve all terminal descriptors"
+    [[ $(grep -c $'pacman\t-R\t--noconfirm' "$recovery_log" || true) == 1 ]] || fail "PTY recovery repeated removal"
+  fi
+done
+printf '%s\n' 'PASS: interactive pacman PTY progress, conflict recovery, cancellation and resume'

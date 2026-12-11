@@ -14,7 +14,7 @@ export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit
 # Missing variables are ignored by these environment import helpers.
 session_environment=(
     WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP
-    XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME
+    XDG_SESSION_ID XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME
     QT6CT_PLATFORM_PLUGIN QT_AUTO_SCREEN_SCALE_FACTOR
     QT_WAYLAND_DISABLE_WINDOWDECORATION GTK_THEME XCURSOR_THEME
     XCURSOR_SIZE GDK_BACKEND CLUTTER_BACKEND MOZ_ENABLE_WAYLAND
@@ -24,8 +24,30 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     dbus-update-activation-environment --systemd "${session_environment[@]}" || true
 fi
 systemctl --user import-environment "${session_environment[@]}" || true
-if command -v lxqt-policykit-agent >/dev/null 2>&1; then
-    lxqt-policykit-agent >/dev/null 2>&1 &
+# Start the shared Awtarchy agent only after the session environment is imported.
+# Type=notify means start returns only after PolicyKit registration succeeds.
+auth_ready=0
+if [[ -n ${XDG_SESSION_ID:-} ]] &&
+   systemctl --user daemon-reload &&
+   [[ "$(systemctl --user show -p Type --value awtarchy-polkit-agent.service)" == notify ]] &&
+   systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_ID XDG_SESSION_TYPE; then
+    systemctl --user reset-failed awtarchy-polkit-agent.service >/dev/null 2>&1 || true
+    if systemctl --user restart awtarchy-polkit-agent.service; then
+        auth_ready=1
+    elif ! systemctl --user stop awtarchy-polkit-agent.service; then
+        # Do not start a competing agent if the failed service cannot be stopped.
+        auth_ready=2
+    fi
+fi
+if (( auth_ready == 0 )); then
+    printf 'Sway: Awtarchy authentication unavailable; using LXQt fallback.\n' >&2
+    if command -v lxqt-policykit-agent >/dev/null 2>&1; then
+        lxqt-policykit-agent >/dev/null 2>&1 &
+    else
+        printf 'Sway: lxqt-policykit-agent missing; graphical privilege prompts are unavailable.\n' >&2
+    fi
+elif (( auth_ready == 2 )); then
+    printf 'Sway: Awtarchy authentication service could not be stopped; inspect its user journal.\n' >&2
 fi
 trial="${XDG_CONFIG_HOME:-$HOME/.config}/sway/awtarchy/scripts"
 # One-shot portal reconciliation; a failure must never skip desktop startup.

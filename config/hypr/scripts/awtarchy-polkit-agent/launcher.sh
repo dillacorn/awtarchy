@@ -128,13 +128,15 @@ main() {
     local account_info account home_dir expected_runtime appearance_text option
     local wayland_display="${WAYLAND_DISPLAY:-}"
     local hypr_signature="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+    local desktop="${XDG_CURRENT_DESKTOP:-Hyprland}"
+    local sway_socket="" umbriel_socket="" session_uid=""
+    desktop="${desktop,,}"
     local session_id="${XDG_SESSION_ID:-}"
     local runtime_from_env="${XDG_RUNTIME_DIR:-}"
     local lang_value="${LANG:-C.UTF-8}"
 
     verify_system_binary "$FOOT" || return 1
     verify_system_binary "$PYTHON" || return 1
-    verify_system_binary "$HYPRCTL" || return 1
     verify_system_binary "$SYSTEMD_CAT" || return 1
 
     verify_root_owned_directory "$RUNTIME_DIR" || return 1
@@ -153,10 +155,32 @@ main() {
         || fail 'the current user D-Bus session is unavailable' || return 1
     [[ -n $wayland_display && $wayland_display != */* && $wayland_display != *$'\n'* ]] \
         || fail 'WAYLAND_DISPLAY is unavailable or invalid' || return 1
-    [[ -n $hypr_signature && $hypr_signature != */* && $hypr_signature != *$'\n'* ]] \
-        || fail 'HYPRLAND_INSTANCE_SIGNATURE is unavailable or invalid' || return 1
+    case "$desktop" in
+        hyprland)
+            verify_system_binary "$HYPRCTL" || return 1
+            [[ -n $hypr_signature && $hypr_signature != */* && $hypr_signature != *$'\n'* ]] \
+                || fail 'HYPRLAND_INSTANCE_SIGNATURE is unavailable or invalid' || return 1
+            ;;
+        sway)
+            verify_system_binary /usr/bin/swaymsg || return 1
+            hypr_signature=""
+            sway_socket="${SWAYSOCK:-}"
+            [[ $sway_socket == "$expected_runtime/"* && -S $sway_socket && ! -L $sway_socket && -O $sway_socket ]] \
+                || fail 'SWAYSOCK is unavailable or invalid' || return 1
+            ;;
+        umbriel)
+            verify_system_binary /usr/bin/umbriel || return 1
+            hypr_signature=""
+            umbriel_socket="${UMBRIEL_SOCKET:-$expected_runtime/umbriel-$wayland_display.sock}"
+            [[ $umbriel_socket == "$expected_runtime/"* && -S $umbriel_socket && ! -L $umbriel_socket && -O $umbriel_socket ]] \
+                || fail 'UMBRIEL_SOCKET is unavailable or invalid' || return 1
+            ;;
+        *) fail "Unsupported PolicyKit desktop: $desktop"; return 1 ;;
+    esac
     [[ $session_id =~ ^[A-Za-z0-9_.:-]{1,128}$ ]] \
         || fail 'XDG_SESSION_ID is unavailable or invalid' || return 1
+    session_uid="$(/usr/bin/loginctl show-session "$session_id" -p User --value)" || return 1
+    [[ $session_uid == "$EUID" ]] || fail 'PolicyKit session belongs to another user' || return 1
 
     # User-manager environment values must not alter Python imports, dynamic
     # libraries, terminal plugins, or PolicyKit debugging behavior.
@@ -193,8 +217,11 @@ main() {
         WAYLAND_DISPLAY="$wayland_display" \
         HYPRLAND_INSTANCE_SIGNATURE="$hypr_signature" \
         XDG_SESSION_ID="$session_id" \
-        XDG_CURRENT_DESKTOP=Hyprland \
-        XDG_SESSION_DESKTOP=Hyprland \
+        XDG_CURRENT_DESKTOP="$desktop" \
+        XDG_SESSION_DESKTOP="$desktop" \
+        SWAYSOCK="$sway_socket" \
+        UMBRIEL_SOCKET="$umbriel_socket" \
+        NOTIFY_SOCKET="${NOTIFY_SOCKET:-}" \
         XDG_SESSION_TYPE=wayland \
         AWTARCHY_POLKIT_FOOT_OPTIONS="$appearance_text" \
         "$PYTHON" -I "$AGENT"

@@ -2656,6 +2656,9 @@ install_desktop_core_dependencies_stage() {
     # PolicyKit even when the optional Arch package group is deselected.
     required+=(hyprland hypridle hyprsunset xdg-desktop-portal-hyprland polkit python-gobject)
   fi
+  if compositor_has_sway; then
+    required+=(polkit python-gobject)
+  fi
 
   local package
   for package in "${required[@]}"; do
@@ -3653,10 +3656,20 @@ migrate_awtarchy_polkit_autostart() {
   local rel=".config/hypr/hyprland.lua"
   local file="${HOME_DIR}/${rel}" tmp="" count_old count_new item already_changed=0
   local old='    hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")'
-  local new='    hl.exec_cmd("/usr/bin/systemctl --user restart awtarchy-polkit-agent.service")'
+  local previous='    hl.exec_cmd("/usr/bin/systemctl --user restart awtarchy-polkit-agent.service")'
+  local new='    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE XDG_SESSION_ID XDG_SESSION_TYPE && /usr/bin/systemctl --user restart awtarchy-polkit-agent.service")'
 
   [[ -f "$file" && ! -L "$file" ]] || { warn "Hyprland config is unavailable for PolicyKit migration: $file"; return 2; }
   count_old="$(grep -Fxc -- "$old" "$file" || true)"
+  local count_previous
+  count_previous="$(grep -Fxc -- "$previous" "$file" || true)"
+  if (( count_old == 0 && count_previous == 1 )); then
+    old="$previous"
+    count_old=1
+  elif (( count_previous != 0 )); then
+    warn "Hyprland has multiple PolicyKit startup entries; leaving them untouched."
+    return 2
+  fi
   count_new="$(grep -Fxc -- "$new" "$file" || true)"
 
   if (( count_new == 1 && count_old == 0 )); then
@@ -3684,7 +3697,7 @@ migrate_awtarchy_polkit_autostart() {
     return 1
   fi
   rm -f -- "$tmp"
-  log "Migrated Hyprland from polkit-gnome to the Awtarchy PolicyKit service."
+  log "Migrated Hyprland to ordered Awtarchy PolicyKit service startup."
 }
 
 
@@ -3973,6 +3986,15 @@ awtarchy_polkit_recover_session_environment() {
     export DBUS_SESSION_BUS_ADDRESS="unix:path=${runtime_dir}/bus"
   fi
 
+  # An optional compositor has no Hyprland signature. Do not recover one
+  # left over in the user manager from a previous graphical session.
+  local desktop="${XDG_CURRENT_DESKTOP:-}"
+  case "${desktop,,}" in
+    sway|umbriel)
+      [[ -n "${WAYLAND_DISPLAY:-}" && -n "${XDG_SESSION_ID:-}" ]]
+      return $?
+      ;;
+  esac
   if [[ -n "${WAYLAND_DISPLAY:-}" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -n "${XDG_SESSION_ID:-}" ]]; then
     return 0
   fi
@@ -4109,7 +4131,13 @@ activate_awtarchy_polkit_agent() {
   target_uid="$(awtarchy_polkit_target_uid)" || return 1
   runtime_dir="/run/user/${target_uid}"
 
+  # The optional compositor starts its own session-bound service at login.
+  # Do not replace a running optional agent using stale Hyprland variables.
+  local desktop="${XDG_CURRENT_DESKTOP:-}"
+  case "${desktop,,}" in sway|umbriel) return 2 ;; esac
   awtarchy_polkit_recover_session_environment || return 2
+  desktop="${XDG_CURRENT_DESKTOP:-}"
+  case "${desktop,,}" in sway|umbriel) return 2 ;; esac
   [[ -S "${runtime_dir}/bus" && -n "${WAYLAND_DISPLAY:-}" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -n "${XDG_SESSION_ID:-}" ]] || return 2
   awtarchy_polkit_verify_runtime || return 1
 
@@ -4792,7 +4820,7 @@ run_install() {
     configure_sunshine_awtarchy_hook_stage
   fi
   configure_installer_mic_suppression_stage
-  if compositor_has_hyprland; then
+  if compositor_has_hyprland || compositor_has_sway; then
     install_awtarchy_polkit_agent_runtime "$REPO_DIR" || die "Could not install the Awtarchy PolicyKit authentication runtime."
   fi
   remove_legacy_shell_files_stage
@@ -11132,6 +11160,25 @@ main() {
     record_managed_packages wtype
   fi
 
+  # Repair existing managed Umbriel installations only when the selected
+  # profile actually starts the graphical agent. Older tags remain unchanged.
+  if [[ -f "$repo_dir/compositors/umbriel/session.sh" &&
+        ! -L "$repo_dir/compositors/umbriel/session.sh" ]] &&
+     grep -Fq 'command -v lxqt-policykit-agent' "$repo_dir/compositors/umbriel/session.sh" &&
+     { pacman -Qq umbriel-git >/dev/null 2>&1 || pacman -Qq umbriel >/dev/null 2>&1; } &&
+     { [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+          ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
+       [[ -f "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" &&
+          ! -L "${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; } &&
+     ! pacman -Qq lxqt-policykit >/dev/null 2>&1; then
+    log "Installing Umbriel graphical authentication dependency: lxqt-policykit"
+    update_pacman_install_with_404_recovery root /usr/bin/pacman lxqt-policykit ||
+      die "Could not install lxqt-policykit; no managed configurations changed."
+    pacman -Qq lxqt-policykit >/dev/null 2>&1 ||
+      die "Umbriel graphical authentication dependency installation could not be verified."
+    record_managed_packages lxqt-policykit
+  fi
+
   log "Checking Awtarchy system integration..."
   if target_uses_direct_aur_scanner "$target_home"; then
     ensure_update_aur_scanner       || die "aur-scanner is required before replacing the AurGuard-era managed shell. No managed files were changed."
@@ -11204,7 +11251,7 @@ main() {
           polkit_remove_legacy_ready=1
           ;;
         2)
-          warn "No live Hyprland user session is available; the Awtarchy PolicyKit agent will start on the next Hyprland session."
+          warn "No live Hyprland user session is available; the appropriate PolicyKit agent starts on the next graphical login."
           warn "Leaving polkit-gnome installed as a fallback until live activation is confirmed."
           ;;
         *)

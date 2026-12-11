@@ -463,12 +463,12 @@ Before adding new persistent or shared UI state, inspect the existing singleton/
 
 ### PolicyKit authentication
 
-Awtarchy owns its desktop PolicyKit authentication agent instead of delegating that role to `polkit-gnome`.
+Awtarchy owns its desktop PolicyKit authentication agent for Hyprland, Sway and Umbriel instead of delegating normal authentication to `polkit-gnome` or LXQt.
 
 Repository sources:
 
 - `config/hypr/scripts/awtarchy-polkit-agent/agent.py`: persistent headless system-bus registration and the PolicyKit/PAM authentication conversation.
-- `config/hypr/scripts/awtarchy-polkit-agent/tui.py`: short-lived real terminal authentication UI, keyboard/mouse handling, and exact-window Hyprland lifecycle.
+- `config/hypr/scripts/awtarchy-polkit-agent/tui.py`: short-lived real terminal authentication UI, keyboard/mouse handling, and exact-window Hyprland, Sway and Umbriel lifecycle.
 - `config/hypr/scripts/awtarchy-polkit-agent/launcher.sh`: validates the trusted runtime, sanitizes current-user Foot appearance values, and starts the isolated headless Python backend.
 - `config/hypr/scripts/awtarchy-polkit-agent/foot.ini`: root-owned fallback terminal configuration for transient authentication windows.
 - `config/hypr/scripts/awtarchy-polkit-agent/awtarchy-polkit-agent.service`: supervised headless user service.
@@ -486,7 +486,7 @@ Important invariants:
 - The Python backend exports `org.freedesktop.PolicyKit1.AuthenticationAgent` on the system bus and uses `PolkitAgent.Session` for the PAM conversation.
 - Each active request creates one anonymous inherited `AF_UNIX` `SOCK_SEQPACKET` socketpair between the root-owned backend and root-owned TUI. It has no filesystem path, listener, or reusable endpoint. The submitted response travels TUI -> anonymous socketpair -> `PolkitAgent.Session.response()` and nowhere else.
 - Never log, persist, shell-expand, write to temporary files, pass in argv/environment, send through `sudo -S`, expose through a named/filesystem socket, or otherwise duplicate authentication responses.
-- Hyprland starts/restarts `awtarchy-polkit-agent.service` after the Wayland/Hyprland session environment exists. Do not globally enable the unit at `default.target` where it can race `WAYLAND_DISPLAY`, `HYPRLAND_INSTANCE_SIGNATURE`, or `XDG_SESSION_ID` setup.
+- Each supported compositor starts/restarts `awtarchy-polkit-agent.service` only after importing its own graphical session environment. The service reports ready only after PolicyKit registration. Do not globally enable the unit at `default.target` or reuse a different compositor's IPC identity. Sway and Umbriel retain LXQt only as a startup fallback if the shared agent cannot register; do not launch both agents intentionally.
 - Authentication Python, launcher code, TUI code, and fallback Foot configuration must run from the root-owned, non-user-writable runtime under `/usr/local`. Do not execute the live agent from `~/.config`, and do not add user-controlled Python/library/plugin search paths to the agent process.
 - User Foot configuration may influence only explicitly sanitized visual appearance values. Shell commands, bindings, environment entries, plugins, and other executable configuration must never enter the authentication runtime.
 - During authentication, target/focus/resize only the exact `awtarchy-polkit-agent` window. On success, cancellation, final denial, frontend crash, or backend cancellation, the transient TUI/Foot process must terminate completely. Do not park it on a special workspace or expose it as a scratchpad/task window.

@@ -268,8 +268,17 @@ umbriel_install = (TRIAL / "manage.sh").read_text()
 qt_deps = umbriel_install.split("for app in ", 1)[1].split("; do", 1)[0].split()
 for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
             "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
-            "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt"):
+            "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt", "lxqt-policykit"):
     assert pkg in qt_deps, (pkg, qt_deps)
+assert "lxqt-policykit-agent >/dev/null 2>&1 &" in umbriel_session
+assert umbriel_session.index("lxqt-policykit-agent >/dev/null") < umbriel_session.index('manager="$trial/quickshell.sh"')
+assert "systemctl --user restart awtarchy-polkit-agent.service" in umbriel_session
+assert umbriel_session.index("systemctl --user restart awtarchy-polkit-agent.service") < umbriel_session.index("lxqt-policykit-agent >/dev/null")
+runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
+assert 'update_pacman_install_with_404_recovery root /usr/bin/pacman lxqt-policykit' in runtime
+assert 'record_managed_packages lxqt-policykit' in runtime
+manager_source = (ROOT / "local/share/awtarchy/awtarchy-compositor-manager.sh").read_text()
+assert "lxqt-policykit" not in manager_source.split("packages='swaybg", 1)[1].split("'", 1)[0]
 # The Awtarchy WireGuard editor is a separate Foot XDG toplevel, not a
 # Quickshell layer surface. Keep its actual app-id protected by Umbriel.
 wireguard = (ROOT / "config/hypr/scripts/quickshell_wireguard.sh").read_text()
@@ -1217,6 +1226,14 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
          "if [ \"${UMB_IPC_HANG:-0}\" = 1 ]; then sleep 10; fi\n"
          "exit 1\n"),
         ("dbus-update-activation-environment", "#!/bin/sh\nexit 0\n"),
+        ("systemctl", "#!/bin/sh\n"
+         "case \"$*\" in\n"
+         "  *'show -p Type --value'*) printf 'notify\\n';;\n"
+         "  *'restart awtarchy-polkit-agent.service'*) "
+         "printf 'restart\\n' > \"$UMB_SERVICE_MARKER\"; "
+         "exit \"${UMB_AUTH_EXIT:-1}\";;\n"
+         "esac\nexit 0\n"),
+        ("lxqt-policykit-agent", "#!/bin/sh\nprintf 'started\\n' > \"$UMB_AUTH_MARKER\"\n"),
         ("foot", "#!/bin/sh\nprintf 'recovery\\n' > \"$UMB_RECOVERY_MARKER\"\n"),
     ):
         binary = fakebin / name
@@ -1230,14 +1247,32 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
     recovery = root / "recovery-terminal"
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-99",
+               XDG_SESSION_ID="c-test", UMB_SERVICE_MARKER=str(root / "service-started"),
                PATH=str(fakebin), UMB_START_MARKER=str(marker),
-               UMB_RECOVERY_MARKER=str(recovery))
+               UMB_RECOVERY_MARKER=str(recovery), UMB_AUTH_MARKER=str(root / "auth-started"))
     first = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
                            capture_output=True, text=True, timeout=12)
     assert first.returncode == 0, first.stderr
     assert marker.read_text().strip() == "attempted"
     assert not recovery.exists()
     assert "IPC unavailable at autostart" in first.stderr
+    for _ in range(20):
+        if (root / "auth-started").exists():
+            break
+        time.sleep(0.05)
+    assert (root / "auth-started").read_text().strip() == "started"
+    assert (root / "service-started").read_text().strip() == "restart"
+    (root / "auth-started").unlink()
+    marker.unlink()
+    env["UMB_AUTH_EXIT"] = "0"
+    primary = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+                             capture_output=True, text=True, timeout=12)
+    assert primary.returncode == 0, primary.stderr
+    assert marker.exists()
+    assert not (root / "auth-started").exists(), "fallback started despite ready service"
+    assert "using LXQt fallback" not in primary.stderr
+    env["UMB_AUTH_EXIT"] = "1"
+    (fakebin / "lxqt-policykit-agent").unlink()
     marker.unlink()
     env["UMB_START_EXIT"] = "1"
     second = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
@@ -1250,6 +1285,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
         time.sleep(0.05)
     assert recovery.read_text().strip() == "recovery"
     assert "Quickshell failed" in second.stderr
+    assert "lxqt-policykit-agent missing" in second.stderr
     marker.unlink()
     env["UMB_START_EXIT"] = "0"
     env["UMB_IPC_HANG"] = "1"

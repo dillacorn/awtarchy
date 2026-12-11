@@ -3,7 +3,9 @@ Description=Awtarchy PolicyKit Authentication Agent
 After=graphical-session-pre.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=15s
 ExecStart=/usr/local/libexec/awtarchy/polkit-agent/launcher
 StandardOutput=journal
 StandardError=journal
