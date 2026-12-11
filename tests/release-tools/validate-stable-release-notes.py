@@ -11,7 +11,6 @@ from pathlib import Path
 
 REQUIRED_HEADINGS = (
     "## Install and update",
-    "## Validation",
 )
 
 FORBIDDEN_HEADINGS = (
@@ -92,9 +91,11 @@ def validate(
     require_text(install_update, INSTALL_GUIDE_URL, "Install and update")
     require_text(install_update, UPDATING_GUIDE_URL, "Install and update")
 
-    validation = section(body, "## Validation")
-    if not validation:
-        fail("Validation section is empty")
+    # Validation evidence belongs in review/CI records, not user-facing notes.
+    # Accept historical nonempty Validation sections without requiring them.
+    if re.search(r"(?m)^## Validation$", body):
+        if not section(body, "## Validation"):
+            fail("Validation section is empty")
 
     for heading in FORBIDDEN_HEADINGS:
         if heading in body:

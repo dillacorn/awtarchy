@@ -55,10 +55,6 @@ New stable release with release-specific changes and canonical documentation lin
 
 - New release-specific behavior.
 
-## Validation
-
-- New validation evidence.
-
 EOF
 
 [[ -f "$VALIDATOR" ]] || fail "stable release notes validator is missing"
@@ -105,13 +101,22 @@ if run_validator "${TMP_DIR}/post-release-section.md" "${TMP_DIR}/previous.md" >
   fail "release with retired Post-release updates section was accepted"
 fi
 
-sed '/^## Validation$/d' \
-  "${TMP_DIR}/valid.md" >"${TMP_DIR}/missing-validation.md"
-if run_validator "${TMP_DIR}/missing-validation.md" "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
-  fail "release without Validation was accepted"
+# New notes intentionally omit Validation even when the previous release had it.
+run_validator "${TMP_DIR}/valid.md" "${TMP_DIR}/previous.md" >/dev/null \
+  || fail "user-facing notes without Validation were rejected"
+
+cp "${TMP_DIR}/valid.md" "${TMP_DIR}/legacy-validation.md"
+printf '\n## Validation\n\n- Historical validation evidence.\n' >>"${TMP_DIR}/legacy-validation.md"
+run_validator "${TMP_DIR}/legacy-validation.md" "${TMP_DIR}/previous.md" >/dev/null \
+  || fail "historical notes with Validation were rejected"
+
+cp "${TMP_DIR}/valid.md" "${TMP_DIR}/empty-validation.md"
+printf '\n## Validation\n\n' >>"${TMP_DIR}/empty-validation.md"
+if run_validator "${TMP_DIR}/empty-validation.md" "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
+  fail "empty historical Validation section was accepted"
 fi
 
-# Preserve the historical v4.4.0 stable-release contract as a regression fixture..
+# Preserve the historical v4.4.0 stable-release contract as a regression fixture.
 python3 "$VALIDATOR" \
   --version v4.4.0 \
   --title "Awtarchy v4.4.0: Umbriel Flyouts and Compositor Integration" \
@@ -119,4 +124,4 @@ python3 "$VALIDATOR" \
   --previous "$ROOT_DIR/tests/fixtures/release-notes/v4.3.9.md" >/dev/null \
   || fail "v4.4.0 release notes do not satisfy the stable-release contract"
 
-printf '%s\n' 'PASS: stable release notes validator enforces canonical guide links and rejects retired post-release sections'
+printf '%s\n' 'PASS: stable release notes validator accepts user-facing notes without Validation, preserves historical compatibility, and enforces canonical guide links'

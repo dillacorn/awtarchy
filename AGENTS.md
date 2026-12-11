@@ -686,13 +686,35 @@ delete stored private credentials as a side effect of a GitHub operation.
 Keep branch testing, published stable releases, and release candidates
 distinct. Use private branches for ordinary testing; a private prerelease
 can mark an independently reviewable candidate, not a stable update.
-If a stable tag is later published on the public repository, it must
-identify the same immutable commit as the approved private stable tag.
-Verify both refs, publication state, release notes, and authorization;
-never overwrite or recreate a conflicting tag to achieve parity.
-The final approval gate applies to private and public publication separately.
-Do not enable inherited GitHub publication workflows on another Git host
-as an incidental part of adapting validation.
+Forgejo is the private development and release source; GitHub is public distribution.
+After explicit approval for both destinations, complete the private stable release,
+then use the private Forgejo `dillacorn/github-publisher` repository for GitHub
+delivery. Read its `AGENTS.md`, `README.md`, and current `publish.yml` before
+publication. Dispatch the existing reusable publisher on its validated main;
+provide the pinned private/public main SHAs, exact successful publisher regression
+and source validation run IDs (full integration/native Arch baseline plus exact scoped maintenance evidence where permitted), reviewed public paths, and descriptive
+commit subject. Preserve its protected public CI files and never push private
+history or bypass a publisher denial. Do not ask the maintainer to SSH for public
+commit delivery, transfer credentials, or manually repeat CI already proven for the
+exact approved candidate.
+
+The public snapshot has its own single-parent commit, not the private commit SHA.
+Match release-managed source contents and approved notes, excluding only reviewed
+publisher-policy differences. Pin and verify each immutable tag against its own
+approved destination commit. Snapshot publication alone does not create a release.
+Maintainer decision (2026-12-10): keep GitHub release creation and release-note edits
+manual via the authenticated `gh` CLI on OMV; do not implement a release-writing
+workflow unless explicitly requested later. After the publisher succeeds, verify
+the public commit and approved release-managed contents. Supply one guarded subshell
+command that checks host/account/repository, pinned target and absent or existing
+tag as appropriate, validates the approved notes against the prior stable body,
+runs authenticated release readiness immediately before the write, and re-reads
+the release, tag and notes after writing. Never print credentials or terminate the
+operator's interactive shell. Verify the returned evidence independently. Never
+create GitHub Actions publishers, auto-mirror, move existing tags, or copy private
+infrastructure details into public history.
+Approval for both destinations may be collected together for the exact version
+and candidate; it is not standing permission for future versions.
 
 Private transport is unprivileged, HTTPS-only, and read-only. Keep the
 repository selection and its credential local, owner-only, and separate
@@ -841,14 +863,13 @@ A normal Awtarchy stable release body must include:
 - a short overview of the release;
 - an **Install and update** section linking to the canonical `main` versions of `INSTALL.md` and `UPDATING.md`; it may also include `awtarchy update` inline for convenience;
 - feature/change sections appropriate to the release;
-- a **Validation** section grounded in tests and CI that actually passed for the release target;
 - no **Post-release updates** section or placeholder. Managed configuration is delivered from immutable published release tags, so any merged change to release-managed configuration that users should receive through normal stable update/reset must be published as a new patch/minor/major release first.
 
 Write release notes in the maintainer's natural voice: plain, concise, user-facing English that sounds like a developer explaining the release to users, not an engineering audit. Prefer a short overview and brief, categorized bullets describing what was added, fixed, removed, or materially improved and how to use it. Explain technical details only when a user needs them to understand a change, compatibility limitation, or required action. Do not pad the notes with implementation terminology, internal test details, or repeated assurances.
 
 **Compare the final release candidate against the previous publicly published stable release.** Verify the actual release-to-release diff and describe only net user-visible changes that ship in the new release. A feature introduced in this development cycle is new, even if it was repeatedly revised before release. Do not list fixes to bugs introduced and resolved during that same cycle, intermediate designs, private testing-release replacements, failed CI runs, reverted work, or development chronology. Do not describe something as a fix or improvement to an existing feature unless users of the prior public stable release could have experienced the old behavior. Summarize the final feature once. Apply this rule to both private Forgejo and public GitHub stable release notes, using the previous public stable release as the baseline rather than a private iteration of the upcoming version.
 
-Keep required installation/update links, a brief factual Validation section, and any consequential user-facing limitations or migration instructions. No arbitrary word-count ceiling; longer notes are justified only by meaningful release scope or information users actually need.
+Maintainer decision (2026-12-10): stable release notes are a user-facing changelog, not a validation report. Omit the Validation section, test counts, internal CI status, maintainer testing anecdotes, private development infrastructure and maintainer-only migrations. Keep required installation/update links and only consequential limitations or migration instructions that affect users of this release. Record mandatory CI, runtime coverage and readiness evidence separately in private review/CI records; all pre-publication checks remain mandatory. Historical release notes may retain their original Validation sections. No arbitrary word-count ceiling; longer notes are justified only by meaningful release scope or information users actually need.
 
 Installation and update procedures belong in `INSTALL.md` and `UPDATING.md`. Repeat procedural detail in release notes only when that release itself changes the procedure and users need migration-specific instructions.
 
@@ -870,7 +891,7 @@ python3 tests/release-tools/validate-stable-release-notes.py \
   --previous /path/to/previous-stable-release.md
 ```
 
-A release bridge or other automated release writer must run this validator as a hard pre-write dependency and pass the actual GitHub Release title with `--title`. If validation fails, the release write must not execute. The validator enforces the versioned H1/title match plus objective structure such as canonical guide links and Validation, and rejects the retired Post-release updates section; it must not impose an arbitrary word-count limit.
+A release bridge or other automated release writer must run this validator as a hard pre-write dependency and pass the actual GitHub Release title with `--title`. If validation fails, the release write must not execute. The validator enforces the versioned H1/title match plus objective structure such as canonical guide links; Validation is not required (historical notes remain valid), and the retired Post-release updates section remains forbidden; it must not impose an arbitrary word-count limit.
 
 After publishing or editing a release, re-read the complete published body into a file and run the same validator against that published body before declaring the release complete. Continue to verify the release name, draft/prerelease state, target commit, and tag SHA separately; release-note validation does not replace tag/target verification.
 
@@ -892,7 +913,7 @@ When working on a release:
 
 ### Editing an existing published release body
 
-Use an authenticated direct Release API or `gh release` CLI operation with explicit approval for the exact existing release. Do not create GitHub Actions release bridges or substitute another ref, README edit, or recreated tag. If the direct interface is unavailable, report the blocker and use an authorized operator-run CLI procedure.
+Use an authenticated direct Release API or `gh release` CLI operation with explicit approval for the exact existing release. Do not create GitHub Actions release bridges or substitute another ref, README edit, or recreated tag. Use the maintainer-approved OMV `gh` CLI procedure for GitHub release writes; the private publisher delivers source commits only.
 
 - Before writing, record the exact release name, target, and tag SHA with `gh release view` and authenticated tag lookup. Preserve unrelated release-note sections.
 - Run the mandatory release readiness and release-note validators from the current checkout before editing.
@@ -950,7 +971,7 @@ Relevant test families include, but are not limited to:
 - troubleshooting;
 - Lua validation.
 
-Private validation runs on Forgejo only. Do not create or enable GitHub Actions workflows or automated issue/release publishers. The historical complete validation inventory remains in Git at commit `61324849d4b3f3a0cda97beb67a8e8ea07b32510` (the former `.github/workflows/` directory). Port and verify applicable tests locally or in Forgejo; focused private CI is not full validation. Use scoped development checks according to the verified push diff. Before merging code, configuration, CI, agent policy, mixed or uncertain changes, run the complete integration and native Arch workflows once on the exact final candidate and verify success. Prefer manual dispatch on a review branch without automatic push validation. Fast-forward only for evidence reuse: verify main equals the tested SHA; do not repeat CI just because the ref changed. Main has no automatic push validation; an explicitly authorized direct-main change, or any main SHA not covered by exact approved candidate evidence, requires manual validation before publication. The only lightweight documentation exception is an exact regular-file README.md-only diff against a known prior push revision: run the existing install/update and AUR documentation contracts plus README link validation. Review the exact diff and confirm a successful full CI baseline before delivery. Unknown history, file-type or mode changes, and manual dispatch use full validation. Every release still requires complete integration and native Arch validation of the exact release revision, verified main/tag identity, and the existing release gate. Identical approved candidate/main SHA evidence is reusable; rerun required checks if the revision changes or the evidence is insufficient. A scoped pass never substitutes for required full validation. Document unavailable coverage. Do not weaken checks merely to satisfy CI.
+Private validation runs on Forgejo only. Do not create or enable GitHub Actions workflows, automated issue publishers, or unattended release publishers. Use the explicitly dispatched private publisher for approved GitHub delivery as specified above. The historical complete validation inventory remains in Git at commit `61324849d4b3f3a0cda97beb67a8e8ea07b32510` (the former `.github/workflows/` directory). Port and verify applicable tests locally or in Forgejo; focused private CI is not full validation. Use scoped development checks according to the verified push diff. Choose the smallest validation scope that establishes the requested claim. Do not dispatch full CI for release metadata edits, prose-only instructions, or isolated release-note tooling changes. Review the exact diff and reuse a verified full baseline when runtime and security boundaries are unchanged. Published release-body edits require the note validator, authenticated readiness and tag/metadata readback, not application CI. Documentation/AGENTS.md changes require diff and relevant document/link checks; release-note validator/test changes require their dedicated regression tests. The maintenance profile covers these paths and the scope-selection contracts (review changes to CI routing explicitly; never use the exemption for changes to runtime test coverage, runner isolation or credential handling). Prefer the trusted scoped review branch `agent/awtarchy-docs-ci` for maintenance pushes with a known previous SHA. Isolated implementation development uses focused tests first; require full integration/native Arch for shared runtime, installer/updater, security, mixed runtime or uncertain changes and runtime delivery that lacks an explicitly supported scoped publication policy. Unknown ancestry, file-type or mode changes fall back to full validation. Manual dispatch of the existing integration workflow deliberately means full validation; do not dispatch it for a scoped maintenance task. Every new stable release still requires full integration and native Arch evidence at the exact approved release revision plus the release gate. Fast-forward only and reuse exact successful candidate evidence: no repeat CI merely because a ref changes. For non-runtime maintenance publication, reuse the full baseline and exact scoped candidate run through the publisher's reviewed path policy. Never substitute a scoped pass for required full validation; document unavailable coverage.
 
 Failure diagnostics remain local; do not reintroduce hosted automated issue reporting, pending submission prompts or network submission hooks. Historical client releases and deployed service retirement are separate from source changes.
 
