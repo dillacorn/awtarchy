@@ -86,13 +86,9 @@ if [[ "$operation" == remove-umbriel ]]; then
     printf 'Removed %s. Personal Umbriel files and shared dependencies retained.\n' "$target"
     exit 0
 fi
-printf 'No compositor packages or login sessions will be uninstalled.\n'
-if pacman -Qq umbriel-git >/dev/null 2>&1; then
-    printf 'Umbriel: umbriel-git installed\n'
-elif pacman -Qq umbriel >/dev/null 2>&1; then
-    printf 'Umbriel: existing umbriel package will be preserved\n'
-else
-    printf 'Umbriel: requires AUR package umbriel-git (yay)\n'
+printf 'Umbriel: official Arch packages umbriel and xdg-desktop-portal-umbriel.\n'
+if pacman -Qq umbriel-git >/dev/null 2>&1 || pacman -Qq xdg-desktop-portal-umbriel-git >/dev/null 2>&1; then
+    printf 'Legacy AUR packages will be replaced together in a reviewed pacman transaction.\n'
 fi
 python3 "$repo/compositors/umbriel/sync.py" preview --repo "$repo"
 if [[ "$mode" == preview ]]; then
@@ -101,22 +97,15 @@ if [[ "$mode" == preview ]]; then
 fi
 # "Install" in the compositor menu confirms the operation. A direct
 # "install-umbriel apply" command explicitly requests installation.
-# Keep yay/pacman review and sudo authentication where they are required.
-# This build is evolving. Use the exact existing AUR package without
-# automatically patching its PKGBUILD, switching GPU drivers, or reinstalling
-# any package that already provides Umbriel.
-if ! pacman -Qq umbriel-git >/dev/null 2>&1 &&
-   ! pacman -Qq umbriel >/dev/null 2>&1; then
-    command -v yay >/dev/null 2>&1 || {
-        printf 'yay required for umbriel-git AUR install; no config changes made.\n' >&2
-        false
-    }
-    yay -S --needed umbriel-git
-    pacman -Qq umbriel-git >/dev/null 2>&1 || {
-        printf 'umbriel-git installation not verified.\n' >&2
-        false
-    }
-fi
+# Reuse the reviewed full-upgrade path and its NVIDIA recovery safeguards.
+reconciler="$repo/local/share/awtarchy/awtarchy-package-reconcile.sh"
+runtime="$repo/local/share/awtarchy/awtarchy-runtime.sh"
+[[ -f "$reconciler" && ! -L "$reconciler" && -f "$runtime" && ! -L "$runtime" ]] || {
+    printf 'Umbriel package reconciler unavailable; no config changes made.\n' >&2
+    false
+}
+bash -n "$reconciler"
+AWTARCHY_RUNTIME="$runtime" bash "$reconciler" --umbriel-stable
 # Keep Awtarchy's existing Qt5/Qt6 dark palette usable even when the user
 # installed Umbriel without selecting the Hyprland package group.
 for app in quickshell foot wdisplays swayidle jq python wtype wl-clipboard cliphist xdg-desktop-portal-gtk grim slurp satty polkit python-gobject lxqt-policykit \
@@ -133,8 +122,7 @@ for bin in umbriel start-umbriel qs; do
     }
 done
 entry=/usr/share/wayland-sessions/umbriel.desktop
-[[ -f "$entry" && ! -L "$entry" ]] &&
-    pacman -Qo -- "$entry" >/dev/null 2>&1 || {
+[[ -f "$entry" && ! -L "$entry" && "$(pacman -Qqo -- "$entry" 2>/dev/null)" == umbriel ]] || {
         printf 'Umbriel package-owned Ly entry missing. No duplicate will be installed.\n' >&2
         false
     }
@@ -147,7 +135,7 @@ cp -- "$repo/compositors/umbriel/native-config.toml" "$check/umbriel/config.toml
 cp -- "$repo/compositors/umbriel/config.toml" "$check/umbriel/awtarchy/config/config.toml"
 # Validate all included TOML paths, not just the main config. Other source
 # profiles are tested by sync.py; these stubs only let native parsing proceed.
-for include in theme.toml display.toml capture-rules.toml floating-rules.toml; do
+for include in theme.toml display.toml capture-rules.toml floating-rules.toml game-cursor-rules.toml; do
     : >"$check/umbriel/awtarchy/config/$include"
 done
 if ! XDG_CONFIG_HOME="$check" umbriel config validate; then

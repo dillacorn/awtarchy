@@ -194,9 +194,16 @@ import sys
 runtime = Path(sys.argv[1]).read_text(encoding="utf-8")
 reconciler = Path(sys.argv[2]).read_text(encoding="utf-8")
 launcher = Path(sys.argv[3]).read_text(encoding="utf-8")
-assert launcher.count('Hyprland config apply deferred until fresh login') == 2
-assert launcher.count('\n        21)\n') == 1
-assert launcher.count('\n            21)\n') == 1
+advisory = 'Update continuation requires a fresh compositor login; no UI reconciliation performed.'
+assert launcher.count(advisory) == 3
+# Stable CLI, maintenance menu and pinned Git updates must all avoid
+# post-update UI reconciliation when the compositor needs a new login.
+for indent in (4, 8, 12):
+    prefix = ' ' * indent
+    branch = f'\n{prefix}21)\n{prefix}  log "{advisory}"\n'
+    assert launcher.count(branch) == 1, (indent, branch)
+    end = launcher.index(';;', launcher.index(branch))
+    assert 'reconcile_quickshell_ui_after_update' not in launcher[launcher.index(branch):end]
 
 approve = runtime.index('if ! review_plan "$plan_file" update; then')
 check = runtime.index('  maybe_upgrade_hyprland_before_config "$repo_dir"', approve)

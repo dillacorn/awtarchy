@@ -1780,6 +1780,10 @@ run_git_operation() {
       log "Git-testing update was rolled back by the user; skipping post-update UI reconciliation."
       return 0
       ;;
+    21)
+      log "Update continuation requires a fresh compositor login; no UI reconciliation performed."
+      return 0
+      ;;
     *)
       return "$rc"
       ;;
@@ -1990,31 +1994,6 @@ compositor_trial_installed() {
      -f "$TARGET_HOME/.local/state/awtarchy/compositor-trial-source" ]]
 }
 run_compositor_manager() {
-  # An explicitly selected Umbriel trial checkout runs its own compositor
-  # backend, not the user's installed stable backend. This makes its
-  # Install/Remove confirmations consistent for Hyprland, Sway and Umbriel
-  # while leaving normal 'awtarchy' and Mango git-testing state untouched.
-  if [[ -n "${AWTARCHY_UMBRIEL_TRIAL_SOURCE:-}" ]]; then
-    local umbriel_repo="$AWTARCHY_UMBRIEL_TRIAL_SOURCE"
-    [[ "$umbriel_repo" == /* && -d "$umbriel_repo/.git" &&
-       ! -L "$umbriel_repo" &&
-       "$(git -C "$umbriel_repo" branch --show-current)" == feature/umbriel-quickshell-trial &&
-       "$(git -C "$umbriel_repo" remote get-url origin)" == https://github.com/dillacorn/awtarchy.git &&
-       -z "$(git -C "$umbriel_repo" status --porcelain --untracked-files=no)" &&
-       -f "$umbriel_repo/compositors/umbriel/manage.sh" &&
-       -f "$umbriel_repo/local/share/awtarchy/awtarchy-compositor-manager.sh" ]] ||
-      die "Invalid Umbriel trial checkout; installed compositor manager untouched."
-    case "${1:-}" in
-      install-umbriel|remove-umbriel)
-        bash "$umbriel_repo/compositors/umbriel/manage.sh" "$1" \
-          "$([[ "${2:-}" == plan ]] && printf preview || printf apply)" ;;
-      status|install-sway|install-hyprland|remove-sway|remove-hyprland)
-        AWTARCHY_COMPOSITOR_RELEASE_SOURCE="$umbriel_repo" \
-          bash "$umbriel_repo/local/share/awtarchy/awtarchy-compositor-manager.sh" "$@" ;;
-      *) die "Unsupported experimental compositor operation." ;;
-    esac
-    return $?
-  fi
   # Keep the earlier single-purpose branch test support unchanged.
   if [[ -n "${AWTARCHY_COMPOSITOR_TEST_SOURCE:-}" ]]; then
     local source_repo="$AWTARCHY_COMPOSITOR_TEST_SOURCE"
@@ -2110,7 +2089,7 @@ Keep Hyprland installed."
       install-umbriel)
         title="Install Umbriel
 
-Install existing AUR package umbriel-git when absent.
+Install official Arch packages umbriel and xdg-desktop-portal-umbriel.
 Use the native package-owned Umbriel Ly session.
 Render Awtarchy Quickshell in a separate Umbriel profile.
 Preserve Hyprland, Sway, Mango, and personal configurations.
@@ -7248,7 +7227,7 @@ maintenance_menu() {
               log "Update was rolled back by the user; skipping post-update UI reconciliation."
               ;;
             21)
-              log "Hyprland config apply deferred until fresh login; no UI reconciliation performed."
+              log "Update continuation requires a fresh compositor login; no UI reconciliation performed."
               ;;
             *)
               rc="$update_rc"
@@ -7603,7 +7582,7 @@ main() {
           return 0
           ;;
         21)
-          log "Hyprland config apply deferred until fresh login; no UI reconciliation performed."
+          log "Update continuation requires a fresh compositor login; no UI reconciliation performed."
           return 0
           ;;
         *)

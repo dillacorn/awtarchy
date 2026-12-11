@@ -237,7 +237,7 @@ def toggle_opencode(windows, workspaces, argv):
             or active[0].get("app_id") != "awtarchy-opencode-float"
             or active[0].get("floating") is not True or active[0].get("minimized") is not False):
         raise RuntimeError("OpenCode no longer owns focus; refusing workspace move")
-    action("window-move-to-workspace", str(index), "--output", destination[1])
+    action("window-move-to-workspace", "--index", str(index), "--output", destination[1])
     for _ in range(20):
         current = matching(query("windows"))
         if len(current) != 1 or current[0].get("id") != window_id:

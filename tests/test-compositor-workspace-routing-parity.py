@@ -153,11 +153,38 @@ keys = umbriel["keybinds"]
 for n in range(1, 11):
     key = str(n % 10)
     for prefix in ("Super", "Alt", "submap[noalt],Super", "submap[vm],Super+Alt"):
-        assert keys[f"{prefix}+Shift+{key}"] == f"window-move-to-workspace-silent --name {n}"
-        assert keys[f"{prefix}+{key}"] == f"workspace-switch --name {n}"
+        assert keys[f"{prefix}+Shift+{key}"] == f"window-move-to-workspace-silent {n} --create"
+        assert keys[f"{prefix}+{key}"] == f"workspace-switch {n} --create"
     for prefix in ("$super", "$alt", "$super+$alt"):
         assert f"bindsym {prefix}+Shift+{key} move container to workspace number {n}" in sway
 actions = [binding["action"] if isinstance(binding, dict) else binding
            for binding in keys.values()]
-assert not any(action.startswith("window-move-to-workspace --") for action in actions)
+assert not any(action.startswith("window-move-to-workspace ") for action in actions)
 print("PASS: all 40 Umbriel numbered window moves are silent; switch bindings retained")
+
+# Native zoom matches Hyprland's basic keys in both desktop modes. Do not
+# intercept the existing monitor-brightness chords or VM guest input.
+for prefix in ("", "submap[noalt],"):
+    assert keys[prefix + "Super+Equal"] == "zoom-in"
+    assert keys[prefix + "Super+Minus"] == "zoom-out"
+    assert keys[prefix + "Super+BackSpace"] == {"action": "zoom-reset", "repeat": False}
+    assert "hypr-ddc-brightness.sh" in keys[prefix + "Super+Alt+Equal"]
+    assert "hypr-ddc-brightness.sh" in keys[prefix + "Super+Alt+Minus"]
+
+# Browser picture-in-picture is a specific native floating rule, not a
+# blanket browser-window override. Sway uses proportional position; Umbriel
+# supports a bottom-right anchor with logical-pixel insets.
+pip_title = "Picture-in-Picture"
+pip_rules = [rule for rule in umbriel_rules if rule.get("default_pinned") is True
+             and re.fullmatch(rule.get("match", {}).get("title", ""), pip_title)]
+assert len(pip_rules) == 1
+pip_rule = pip_rules[0]
+assert pip_rule["default_floating"] is True
+assert pip_rule["default_floating_size"] == {"width": 0.25, "height": 0.25}
+assert pip_rule["default_position"] == {"x": 38, "y": 54, "anchor": "bottom_right"}
+for title in ("Picture in Picture", "picture-in-picture", "Picture-in-Picture - Firefox"):
+    assert re.fullmatch(pip_rule["match"]["title"], title)
+for title in ("YouTube - Mozilla Firefox", "How to use Picture-in-Picture"):
+    assert not re.fullmatch(pip_rule["match"]["title"], title)
+assert 'for_window [title="(?i)^Picture[- ]?in[- ]?Picture.*$"] floating enable, sticky enable, resize set 25 ppt 25 ppt, move position 73 ppt 70 ppt' in sway
+print("PASS: native Umbriel zoom and Sway/Umbriel picture-in-picture placement")

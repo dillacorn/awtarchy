@@ -828,3 +828,15 @@ with patch.object(sway_sync.subprocess, "run", side_effect=portal_unknown) as ru
 print("PASS: live Sway session reload, shell-only restart and foreign-session protection")
 
 print("PASS: missing generated Sway QML install, exact-file adoption, customized QML preservation")
+
+# The previous native profile remains a trusted merge ancestor.
+with tempfile.TemporaryDirectory(prefix="sway-pip-merge-") as tmp:
+    state = Path(tmp)
+    previous = (ROOT / "compositors/sway/config-history/81271e3b.conf").read_bytes().replace(
+        b"include ../workspaces", b"include ../../workspaces")
+    personal = previous.replace(b"gaps inner 6", b"gaps inner 12", 1)
+    current = (ROOT / "compositors/sway/config").read_bytes().replace(
+        b"include ../workspaces", b"include ../../workspaces")
+    merged, _ = sway_sync.merge_config_update(ROOT, state, digest(previous), personal, current)
+    assert b"gaps inner 12" in merged
+    assert b"sticky enable, resize set 25 ppt 25 ppt, move position 73 ppt 70 ppt" in merged

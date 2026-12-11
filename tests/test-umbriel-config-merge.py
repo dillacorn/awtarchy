@@ -23,6 +23,31 @@ local = historical.replace(b"[layout]\n", b'[output.DP-1]\nmode = "2560x1440@165
 assert hashlib.sha256(local).hexdigest() == "5e3fcaf7762cad8fa3822e6a4df27b0dedb9692949f012cd48fb16ccb65fff82"
 stock = (SOURCE / "config.toml").read_bytes()
 
+# The immediately preceding stable-package profile can still be merged when
+# the user changed an unrelated preference and the saved stock is absent.
+previous_pip_stock = (SOURCE / "config-history/e199df380c3a88ad701e85ee6d0665d37b06d926c0dd6c20555f7c561eab3be7.toml").read_bytes()
+assert hashlib.sha256(previous_pip_stock).hexdigest() == "e199df380c3a88ad701e85ee6d0665d37b06d926c0dd6c20555f7c561eab3be7"
+with tempfile.TemporaryDirectory() as temp:
+    personal = previous_pip_stock.replace(b"gap = 6\n", b"gap = 12\n", 1)
+    merged, _ = merge_config(ROOT, Path(temp), hashlib.sha256(previous_pip_stock).hexdigest(), personal, stock)
+    cfg = tomllib.loads(merged.decode())
+    assert cfg["layout"]["gap"] == 12
+    assert cfg["keybinds"]["Super+Equal"] == "zoom-in"
+    assert any(rule.get("default_pinned") is True for rule in cfg["window_rule"])
+
+# The exact immediately preceding Git-package profile remains a trusted
+# merge ancestor, including for independent direct edits during cutover.
+legacy_stock = (SOURCE / "config-history" / "d1ce0b2296734512c87cc831783ad8446bc3898711c51d7b4158cfb379086a28.toml").read_bytes()
+assert hashlib.sha256(legacy_stock).hexdigest() == "d1ce0b2296734512c87cc831783ad8446bc3898711c51d7b4158cfb379086a28"
+with tempfile.TemporaryDirectory() as temp:
+    personal = legacy_stock.replace(b"gap = 6\n", b"gap = 12\n", 1) + b"\n# personal migration comment\n"
+    merged, _ = merge_config(ROOT, Path(temp), hashlib.sha256(legacy_stock).hexdigest(), personal, stock)
+    assert tomllib.loads(merged.decode())["layout"]["gap"] == 12
+    assert b"# personal migration comment" in merged
+    assert b"workspace-switch --name " not in merged
+    assert tomllib.loads(merged.decode())["keybinds"]["Super+1"] == "workspace-switch 1 --create"
+
+
 # The prior Qalc binding lacked live calculation in every native mode.
 # Reconcile the previous stock using the existing saved snapshot, retaining
 # unrelated user edits while updating the exact four default bindings.
@@ -92,7 +117,7 @@ with tempfile.TemporaryDirectory() as temp:
                               personal, stock)
     parsed = tomllib.loads(updated.decode())
     assert parsed["layout"]["gap"] == 12
-    assert parsed["keybinds"]["Super+Shift+1"] == "window-move-to-workspace-silent --name 1"
+    assert parsed["keybinds"]["Super+Shift+1"] == "window-move-to-workspace-silent 1 --create"
 
 with tempfile.TemporaryDirectory() as tmp:
     state = Path(tmp)
@@ -163,8 +188,8 @@ with tempfile.TemporaryDirectory() as tmp:
         primary.write_bytes(edited)
         original_desired = sync.desired_files
 
-        def newer_release(repo, target_home, stage):
-            files = original_desired(repo, target_home, stage)
+        def newer_release(repo, target_home, stage, *, native_validation=True):
+            files = original_desired(repo, target_home, stage, native_validation=native_validation)
             files[primary] = files[primary].replace(
                 b"drag_opacity = 1.0\n", b"drag_opacity = 0.9\n", 1)
             return files

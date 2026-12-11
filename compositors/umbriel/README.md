@@ -4,7 +4,9 @@
 
 ## Install and start
 
-Open `awtarchy compositor` and select **Install Umbriel**. Awtarchy installs the supported upstream `umbriel-git` package when needed, uses its native Ly session, and stages a dedicated Quickshell profile. It does not replace another compositor or its configuration.
+Open `awtarchy compositor` and select **Install Umbriel**. Awtarchy installs the official Arch Extra packages `umbriel` and `xdg-desktop-portal-umbriel` when needed, uses its native Ly session, and stages a dedicated Quickshell profile. It does not replace another compositor or its configuration.
+
+Existing Awtarchy-managed Umbriel installations using the AUR Git packages migrate both packages during an approved interactive update. When updating from Umbriel, save your work, approve the migration, then log out and back in and repeat the update to finish. Other running Umbriel sessions must be closed first. Awtarchy automatically approves the two Git package replacements; review the normal full system upgrade and any unrelated recovery prompts. Do not uninstall the old packages first. Personal configuration is retained.
 
 For an incomplete installation, if Hyprland or Sway is also installed, use
 **Remove Umbriel** and then **Install Umbriel**. Removal keeps personal Umbriel
@@ -47,7 +49,13 @@ Hyprland output declarations or ambiguous saved layouts fall back to native
 safe defaults. An existing `display.toml`, older imported profile or user-owned
 `display-settings.toml` is retained through managed updates, not reimported.
 
-`awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades retain old `~/.config/umbriel/awtarchy-trial/` files as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
+`awtarchy review` and `awtarchy update` include an installed managed Umbriel profile. Upgrades preserve older Umbriel profiles as a fallback and adopt their checksum baseline. Personalized legacy files are copied only when safe; unknown Umbriel configurations are never silently overwritten.
+
+## Zoom and picture-in-picture
+
+Super+= and Super+- magnify the output under the pointer using native zoom actions; Super+Backspace resets it. These bindings also work in noalt mode. Umbriel uses its native zoom step rather than Hyprland's configurable increments.
+
+Browser Picture-in-Picture windows float at 25% of the usable output size and open pinned near the bottom-right.
 
 ## Native mouse modifier
 
@@ -134,7 +142,8 @@ Umbriel runs one supervised `swayidle` instance per Wayland session. Its default
 
 - [Umbriel source](https://github.com/noctalia-dev/umbriel)
 - [Umbriel documentation](https://docs.noctalia.dev/umbriel/)
-- [AUR umbriel-git](https://aur.archlinux.org/packages/umbriel-git)
+- [Arch Extra: Umbriel](https://archlinux.org/packages/extra/x86_64/umbriel/)
+- [Arch Extra: Umbriel portal](https://archlinux.org/packages/extra/x86_64/xdg-desktop-portal-umbriel/)
 
 ## Game Cursor Lock
 

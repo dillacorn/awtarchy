@@ -189,7 +189,25 @@ def display_profile(repo: Path, home: Path, target: Path) -> tuple[bytes, str]:
     return data, "first installation"
 
 
-def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
+def native_validation_deferred(mode: str) -> bool:
+    """Only read-only previews may defer validation against a legacy Git binary."""
+    if mode != "preview" or shutil.which("pacman") is None:
+        return False
+    try:
+        # Targeted queries may resolve a virtual provide to another package.
+        # Only the complete installed-name inventory proves exact identity.
+        query = subprocess.run(["pacman", "-Qq"],
+                               capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if query.returncode != 0:
+        return False
+    names = set(query.stdout.splitlines())
+    return "umbriel-git" in names and "umbriel" not in names
+
+
+def desired_files(repo: Path, home: Path, stage: Path, *,
+                  native_validation: bool = True) -> dict[Path, bytes]:
     src = repo / "compositors/umbriel"
     config = home / ".config"
     target = config / "umbriel/awtarchy"
@@ -338,7 +356,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
     tomllib.loads(result[config / "umbriel/config.toml"].decode())
     # Validate the full include stack before staging any live user config.
     # An invalid native config must not be installed or activated.
-    if shutil.which("umbriel") is not None:
+    if native_validation and shutil.which("umbriel") is not None:
         testroot = stage / "validate/umbriel"
         testroot.mkdir(parents=True, exist_ok=True)
         for name, data in (
@@ -362,7 +380,7 @@ def desired_files(repo: Path, home: Path, stage: Path) -> dict[Path, bytes]:
                                capture_output=True, text=True, timeout=12)
         if check.returncode:
             raise ValueError("Umbriel rejected display-only config: " +
-                             (check.stderr or check.stdout).strip()[:2500])
+                             (check.stderr or check.stdout).strip()[:16000])
 
     rendered = stage / "awtarchy-umbriel"
     manager = stage / "quickshell.sh"
@@ -474,8 +492,11 @@ def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False, liv
         if any(not isinstance(k, str) or not isinstance(v, str)
                or not re.fullmatch(r"[0-9a-f]{64}", v) for k, v in baseline.items()):
             raise ValueError("Invalid Umbriel baseline entries")
+    native_validation = not native_validation_deferred(mode)
+    if not native_validation:
+        print("Native validation deferred for legacy Umbriel package; stable validation is required before applying.")
     with tempfile.TemporaryDirectory(prefix="umbriel-render-") as temp:
-        desired = desired_files(repo, home, Path(temp))
+        desired = desired_files(repo, home, Path(temp), native_validation=native_validation)
     native = home / ".config/umbriel/config.toml"
     native_source = desired[native]
     live = LivePreview(home, "umbriel", baseline, desired, live_preview) if live_preview else None
@@ -654,13 +675,13 @@ def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False, liv
         if optional_data is not None:
             tomllib.loads(optional_data.decode("utf-8"))
             (root / optional.relative_to(native.parent)).write_bytes(optional_data)
-        if shutil.which("umbriel") is not None:
+        if native_validation and shutil.which("umbriel") is not None:
             check = subprocess.run(["umbriel", "config", "validate"],
                 env={**os.environ, "XDG_CONFIG_HOME": temp},
                 capture_output=True, text=True, timeout=12)
             if check.returncode:
                 raise ValueError("Umbriel rejected merged native configuration: " +
-                                 (check.stderr or check.stdout).strip()[:2500])
+                                 (check.stderr or check.stdout).strip()[:16000])
     print("Umbriel main config: " + merge_reason)
     updated = dict(baseline)
     if merged_main == stock:

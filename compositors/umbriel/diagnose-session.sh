@@ -80,11 +80,11 @@ fi
 printf '\n=== UMBRIEL MANAGED BASELINE ===\n'
 baseline_dir="$HOME/.local/state/awtarchy"
 managed_baseline="$baseline_dir/umbriel-managed-baseline.json"
-trial_baseline="$baseline_dir/umbriel-trial-baseline.json"
+legacy_baseline="$baseline_dir/umbriel-trial-baseline.json"
 if [[ -f "$managed_baseline" && ! -L "$managed_baseline" ]]; then
     printf 'Present: %s\n' "$managed_baseline"
-elif [[ -f "$trial_baseline" && ! -L "$trial_baseline" ]]; then
-    printf 'Present (legacy): %s\n' "$trial_baseline"
+elif [[ -f "$legacy_baseline" && ! -L "$legacy_baseline" ]]; then
+    printf 'Present (legacy): %s\n' "$legacy_baseline"
 else
     printf 'Missing managed baseline. With Hyprland or Sway installed, remove and reinstall Umbriel from awtarchy compositor management; personalized files remain preserved.\n'
 fi

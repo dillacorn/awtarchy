@@ -9896,6 +9896,58 @@ ensure_yazi_7zip_dependency_for_target() {
     || die "7zip installation completed without a detectable 7zip package."
 }
 
+# Upgrade existing packaged Awtwall only for targets with the new icon default.
+# Keep Awtwall optional and leave custom, non-package installations alone.
+ensure_awtwall_version_for_target() {
+  local repo_dir="$1" launcher inventory installed comparison
+  local minimum="3.0.1"
+  launcher="$repo_dir/config/awtarchy/scripts/awtwall.sh"
+  [[ -f "$launcher" && ! -L "$launcher" ]] || return 0
+  grep -Fxq 'export WALLPICKER_ICONS="${WALLPICKER_ICONS:-nerd}"' "$launcher" || return 0
+
+  inventory="$(pacman -Qq)" ||
+    die "Cannot read installed package names before Awtwall upgrade; no managed configs changed."
+  grep -Fxq awtwall <<<"$inventory" || return 0
+  installed="$(pacman -Q awtwall)" ||
+    die "Cannot read installed Awtwall version; no managed configs changed."
+  [[ "$installed" =~ ^awtwall[[:space:]]+([^[:space:]]+)$ ]] ||
+    die "Unexpected Awtwall package identity or version; no managed configs changed."
+  installed="${BASH_REMATCH[1]}"
+  comparison="$(vercmp "$installed" "$minimum")" ||
+    die "Cannot compare Awtwall versions; no managed configs changed."
+  case "$comparison" in
+    0|1) return 0 ;;
+    -1) ;;
+    *) die "Unexpected Awtwall version comparison; no managed configs changed." ;;
+  esac
+
+  log "Updating installed Awtwall from $installed to at least $minimum before managed configuration..."
+  run_target /usr/bin/sudo -v ||
+    die "sudo authentication failed before Awtwall upgrade; no managed configs changed."
+  start_update_aur_sudo_keepalive
+  if ! ensure_update_aur_scanner ||
+     ! run_target /usr/bin/aur-scan install awtwall --noconfirm; then
+    stop_update_aur_sudo_keepalive
+    die "Awtwall upgrade failed; no managed configs changed."
+  fi
+  stop_update_aur_sudo_keepalive
+
+  inventory="$(pacman -Qq)" ||
+    die "Cannot verify installed package names after Awtwall upgrade."
+  grep -Fxq awtwall <<<"$inventory" ||
+    die "Awtwall package missing after upgrade; no managed configs changed."
+  installed="$(pacman -Q awtwall)" ||
+    die "Cannot verify Awtwall version after upgrade; no managed configs changed."
+  [[ "$installed" =~ ^awtwall[[:space:]]+([^[:space:]]+)$ ]] ||
+    die "Unexpected Awtwall package identity after upgrade; no managed configs changed."
+  installed="${BASH_REMATCH[1]}"
+  comparison="$(vercmp "$installed" "$minimum")" ||
+    die "Cannot compare upgraded Awtwall version; no managed configs changed."
+  [[ "$comparison" == 0 || "$comparison" == 1 ]] ||
+    die "Awtwall remains below $minimum; no managed configs changed."
+  log "Verified installed Awtwall: $installed"
+}
+
 target_requires_yazi_ripdrag() {
   local target_home="$1"
   local plugin="${target_home}/.config/yazi/plugins/drag.yazi/main.lua"
@@ -10187,6 +10239,112 @@ hyprland_installed_version() {
   IFS=" " read -r name version rest <<<"$result"
   [[ $name == hyprland && -n $version ]] || return 1
   printf '%s\n' "$version"
+}
+
+# Only migrate existing Awtarchy-managed Umbriel profiles when the selected
+# source revision supports the stable package pair. Older tags remain immutable.
+umbriel_owned_update_pid() {
+  local pids owner executable desktop="${XDG_CURRENT_DESKTOP:-}"
+  [[ "${desktop,,}" == umbriel && -n ${WAYLAND_DISPLAY:-} ]] || return 1
+  (( EUID != 0 )) || return 1
+  pids="$(pgrep -x umbriel)" || return 1
+  [[ "$pids" =~ ^[1-9][0-9]*$ ]] || return 1
+  owner="$(stat -c %u -- "/proc/$pids")" || return 1
+  [[ "$owner" == "$EUID" ]] || return 1
+  executable="$(readlink -- "/proc/$pids/exe")" || return 1
+  [[ "$executable" == /usr/bin/umbriel || "$executable" == '/usr/bin/umbriel (deleted)' ]] || return 1
+  printf '%s\n' "$pids"
+}
+
+# 0: same binary; 1: older/replaced binary; 2: identity could not be read.
+umbriel_update_binary_matches() {
+  local pid="$1" running installed
+  running="$(stat -Lc '%d:%i' -- "/proc/$pid/exe")" || return 2
+  installed="$(stat -Lc '%d:%i' -- /usr/bin/umbriel)" || return 2
+  [[ "$running" =~ ^[0-9]+:[0-9]+$ && "$installed" =~ ^[0-9]+:[0-9]+$ ]] || return 2
+  [[ "$running" == "$installed" ]]
+}
+
+maybe_migrate_umbriel_stable_before_config() {
+  local repo_dir="$1" label="${2:-}" revision="${3:-}" reconciler runtime
+  local desktop="${XDG_CURRENT_DESKTOP:-}" active_pid="" binary_rc=0 stable_pair=0 inventory
+  reconciler="$repo_dir/local/share/awtarchy/awtarchy-package-reconcile.sh"
+  runtime="$repo_dir/local/share/awtarchy/awtarchy-runtime.sh"
+  [[ -f "$reconciler" && ! -L "$reconciler" ]] || return 0
+  grep -Fxq -- '    --umbriel-stable)' "$reconciler" || return 0
+  local baseline="${HOME_DIR}/.local/state/awtarchy/umbriel-managed-baseline.json"
+  local trial="${HOME_DIR}/.local/state/awtarchy/umbriel-trial-baseline.json"
+  { [[ -f "$baseline" && ! -L "$baseline" && -O "$baseline" ]] ||
+    [[ -f "$trial" && ! -L "$trial" && -O "$trial" ]]; } || return 0
+  # A targeted pacman query can resolve provides (e.g. umbriel-git).
+  inventory="$(pacman -Qq)" || die "Cannot read installed package names; no managed configs changed."
+  { grep -Fxq umbriel <<<"$inventory" || grep -Fxq umbriel-git <<<"$inventory"; } || return 0
+  if grep -Fxq umbriel <<<"$inventory" && grep -Fxq xdg-desktop-portal-umbriel <<<"$inventory" &&
+     ! grep -Fxq umbriel-git <<<"$inventory" && ! grep -Fxq xdg-desktop-portal-umbriel-git <<<"$inventory"; then
+    stable_pair=1
+  fi
+  if [[ ":${desktop,,}:" == *:umbriel:* ]]; then
+    active_pid="$(umbriel_owned_update_pid)" ||
+      die "Cannot identify one current, user-owned Umbriel session. Close all Umbriel sessions and retry from a local TTY."
+    umbriel_update_binary_matches "$active_pid" || binary_rc=$?
+    (( binary_rc != 2 )) || die "Cannot verify Umbriel executable identity; no managed configs changed."
+    if (( stable_pair && binary_rc == 0 )); then
+      return 0
+    fi
+    if (( ! stable_pair && binary_rc != 0 )); then
+      die "The running Umbriel executable was already replaced. Log out and retry from a local TTY before starting a new session."
+    fi
+  elif (( stable_pair )); then
+    return 0
+  fi
+  if (( ASSUME_YES == 1 )) || ! is_interactive; then
+    die "Umbriel stable migration or restart staging needs interactive update review; no managed configs changed."
+  fi
+  [[ -f "$runtime" && ! -L "$runtime" ]] ||
+    die "Release package runtime unavailable; no managed configs changed."
+  bash -n "$reconciler" ||
+    die "Release package reconciler failed syntax validation; no managed configs changed."
+  local -a reset_args=()
+  [[ "$UPDATE_MODE" != clean ]] || reset_args+=(--reset-managed)
+  # Verify the merge and TOML before changing packages. Only an exact legacy
+  # Git-package preview may defer the native parser until after replacement.
+  run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+    python3 "$repo_dir/compositors/umbriel/sync.py" preview --repo "$repo_dir" "${reset_args[@]}" ||
+    die "Umbriel profile preflight failed; no managed configs changed."
+  if [[ -n "$active_pid" ]]; then
+    warn "Umbriel is running. Save open work before continuing: the migration requires a fresh login."
+    warn "The next-login profile will be staged with backups; the old compositor will not be explicitly reloaded or restarted."
+    ask_yes_no "Continue with Umbriel migration and restart staging?" ||
+      die "Umbriel migration canceled; no managed configs changed."
+    # The Umbriel profile owns the shared launcher too. Its new version must
+    # not become visible until the existing Awtwall package is compatible.
+    ensure_awtwall_version_for_target "$repo_dir"
+  fi
+  if (( ! stable_pair )); then
+    log "Migrating the installed Awtarchy Umbriel and portal to Arch Extra."
+    warn "The full system upgrade may update the kernel and drivers. Config rollback does not reverse package changes."
+    AWTARCHY_RUNTIME="$runtime" AWTARCHY_UMBRIEL_MIGRATION_PID="$active_pid" \
+      bash "$reconciler" --umbriel-stable ||
+      die "Umbriel stable migration did not complete; no managed configs changed."
+    run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+      python3 "$repo_dir/compositors/umbriel/sync.py" preview --repo "$repo_dir" "${reset_args[@]}" ||
+      die "Stable Umbriel rejected the planned profile; package migration completed. Retry from a local TTY before logging back into Umbriel."
+  fi
+  if [[ -n "$active_pid" ]]; then
+    # The new parser must accept the real merged profile before next login.
+    # Use ordinary transactional profile staging, never old-session live IPC.
+    record_component_update umbriel pending "$label" "$revision" ||
+      die "Cannot record the pending Umbriel profile; retry from a local TTY."
+    if ! run_target env -u WAYLAND_DISPLAY -u UMBRIEL_SOCKET -u DISPLAY -u XDG_CURRENT_DESKTOP \
+        "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+        python3 "$repo_dir/compositors/umbriel/sync.py" apply --repo "$repo_dir" "${reset_args[@]}" 9>&-; then
+      record_component_update umbriel review-required "$label" "$revision" || true
+      die "Umbriel profile staging failed; inspect backups and retry from a local TTY before starting a new session."
+    fi
+    log "Stable Umbriel profile staged for next login; primary configuration update is not finalized."
+    warn "Log out of Umbriel and log back in. Run the same Awtarchy update again to finish live validation."
+    return 21
+  fi
 }
 
 # Package upgrades are delegated to the reconciler, which owns the full
@@ -11121,6 +11279,9 @@ main() {
     die "Update canceled. No managed files were changed."
   fi
 
+  local umbriel_migration_rc=0
+  maybe_migrate_umbriel_stable_before_config "$repo_dir" "$source_label" "$archive_revision" || umbriel_migration_rc=$?
+  (( umbriel_migration_rc == 0 )) || return "$umbriel_migration_rc"
   maybe_upgrade_hyprland_before_config "$repo_dir"
 
   # Hyprland auto-reloads its Lua configuration when the file changes.
@@ -11136,6 +11297,7 @@ main() {
   fi
 
   log "Update approved. Preparing required dependencies..."
+  ensure_awtwall_version_for_target "$repo_dir"
   ensure_yazi_application_for_target "$target_home"
   ensure_yazi_fd_dependency_for_target "$target_home"
   ensure_yazi_7zip_dependency_for_target "$target_home"

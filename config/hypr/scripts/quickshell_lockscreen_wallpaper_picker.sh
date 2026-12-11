@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-AWTWALL_CMD="${AWTWALL_CMD:-awtwall}"
+AWTWALL_CMD="${AWTWALL_CMD:-${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/awtwall.sh}"
 TERMINAL_CMD="${LOCKSCREEN_WALLPAPER_TERMINAL:-foot}"
 CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 RESULT_DIR="${CACHE_HOME}/awtarchy"

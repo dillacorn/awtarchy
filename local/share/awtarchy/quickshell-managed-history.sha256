@@ -1878,3 +1878,10 @@ fbda956f9d1ca454a5cfe84e20083b5870445f0ce374291950326f39d5ea48d3	.config/hypr/hy
 
 # Ordered shared PolicyKit startup.
 4129098428588f1c6bb3e9b77b48446000856008d030f475319aa7350bc5b210	.config/hypr/hyprland.lua
+
+# Awtwall v3.0.0 shared Nerd Font default and managed launch paths.
+6a80d4a6d89fb0b2e7b260ba9c0099aa5b5ee4a4034c730b90fc1e9f4687ddb0	.config/awtarchy/scripts/awtwall.sh
+5f8e03bd3a0f3e3289091cd15730008653996a94be4ff2f66dc3b2f248650435	.config/awtarchy/scripts/awtwall.sh
+f204cfa67d2d20edaf0be5821ed2215cba96047e3d40d6eeb99f6fd097e66644	.config/hypr/scripts/hypr_quicksettings_core.sh
+e4c68b23e025970885c4ecd1120d410f35737c1e349ce362a114763ea0b598d7	.config/hypr/scripts/quickshell_lockscreen_wallpaper_picker.sh
+6b9cc76c3e21f7ccd60e2c855ae864ce908e79b9e4d73f640e4d4e20771bd2f1	.local/share/applications/awtwall.desktop

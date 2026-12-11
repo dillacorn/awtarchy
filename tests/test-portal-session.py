@@ -123,9 +123,11 @@ class PortalTest(unittest.TestCase):
         for compositor in ("sway", "umbriel"):
             source = ROOT / "compositors" / compositor
             session = (source / "session.sh").read_text()
-            self.assertIn('python3 "$trial/portal_session.py" || true', session)
+            script_var = "trial" if compositor == "sway" else "scripts"
+            invocation = f'python3 "${script_var}/portal_session.py"'
+            self.assertIn(invocation + " || true", session)
             self.assertLess(session.index("dbus-update-activation-environment"),
-                            session.index('python3 "$trial/portal_session.py"'))
+                            session.index(invocation))
             self.assertIn("portal_session.py", (source / "sync.py").read_text())
         self.assertIn("portal_session.py", (ROOT / "compositors/sway/setup.sh").read_text())
 

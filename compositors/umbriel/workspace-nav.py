@@ -57,9 +57,9 @@ def command(row: dict) -> list[str]:
     if row["local"]:
         # A local position can have the same displayed number as a different
         # named workspace. Always scope the native positional selector.
-        return ["umbriel", "msg", "workspace-switch", str(row["index"]),
+        return ["umbriel", "msg", "workspace-switch", "--index", str(row["index"]),
                 "--output", row["monitor"]]
-    return ["umbriel", "msg", "workspace-switch", "--name", str(row["id"])]
+    return ["umbriel", "msg", "workspace-switch", str(row["id"])]
 
 
 def activate(selector: str, output: str | None = None):

@@ -9,7 +9,7 @@ QUICKSHELL_SCRIPT="${HYPR_QUICKSHELL_SCRIPT:-${XDG_CONFIG_HOME:-$HOME/.config}/h
 HYPR_LUA="${HYPRLAND_LUA:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua}"
 HYPR_CONF="${HYPRLAND_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.conf}"
 VIBRANCE_SHADER="${VIBRANCE_SHADER_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/shaders/vibrance}"
-AWTWALL_CMD="${HYPR_AWTWALL_CMD:-awtwall}"
+AWTWALL_CMD="${HYPR_AWTWALL_CMD:-${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/awtwall.sh}"
 LAUNCH_HANDLER="${HYPR_LAUNCH_HANDLER:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/launch_handler.sh}"
 SCXCTL_HELPER="/usr/local/libexec/awtarchy/scxctl-helper"
 SUBMAP_STATE_DIR="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}"
@@ -1517,7 +1517,7 @@ launch_awtwall() {
   local awtwall_path launch_cmd
 
   awtwall_path="$(command -v "$AWTWALL_CMD" 2>/dev/null || true)"
-  if [[ -z "$awtwall_path" ]]; then
+  if [[ -z "$awtwall_path" ]] || { [[ -z "${HYPR_AWTWALL_CMD:-}" && ! -x /usr/bin/awtwall ]] && ! have_cmd awtwall; }; then
     MSG='awtwall is not installed'
     return 1
   fi

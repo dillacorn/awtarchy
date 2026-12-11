@@ -21,6 +21,8 @@ There is no preferred compositor. The initial installer currently preselects Hyp
 Umbriel's managed configuration lives at `~/.config/umbriel/awtarchy`; legacy
 `awtarchy-trial` files are preserved during the upgrade.
 
+When updating to a release that adopts stable Umbriel, existing Awtarchy-managed installations migrate `umbriel-git` and `xdg-desktop-portal-umbriel-git` to the official Arch Extra packages `umbriel` and `xdg-desktop-portal-umbriel`. Run the interactive update normally. If Umbriel is running, save your work; Awtarchy stages the stable profile and asks you to log out and back in, then repeat the update to finish. Other running Umbriel sessions must be closed first. The two Git package replacements are approved automatically; normal full system upgrade and recovery confirmations remain. Do not uninstall the Git packages separately. Systems without an installed managed Umbriel profile are not migrated.
+
 From **v4.4.5**, normal Umbriel updates three-way merge direct edits to
 `~/.config/umbriel/awtarchy/config/config.toml` against a trusted stock baseline.
 You can continue editing that file; no separate custom configuration is required.

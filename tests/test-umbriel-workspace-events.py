@@ -175,9 +175,9 @@ nav_spec = importlib.util.spec_from_file_location(
 nav = importlib.util.module_from_spec(nav_spec)
 nav_spec.loader.exec_module(nav)
 assert nav.command(nav.target(moved, local["id"], "DP-3")) == [
-    "umbriel", "msg", "workspace-switch", "1", "--output", "DP-3"]
+    "umbriel", "msg", "workspace-switch", "--index", "1", "--output", "DP-3"]
 assert nav.command(nav.target(moved, "2", "DP-3")) == [
-    "umbriel", "msg", "workspace-switch", "--name", "2"]
+    "umbriel", "msg", "workspace-switch", "2"]
 assert nav.target(moved, "next", "DP-3")["id"] == 3
 assert nav.target(moved, "previous", "DP-3")["id"] == 1
 assert nav.ordered(moved)[-1]["id"] == local["id"]
@@ -189,7 +189,7 @@ with patch.object(nav, "inventory", side_effect=[moved, reordered]), \
     call.return_value.stdout = '{"ok":true}'
     nav.activate(local["id"], "DP-3")
     assert call.call_args.args[0] == [
-        "umbriel", "msg", "workspace-switch", "3", "--output", "DP-3"]
+        "umbriel", "msg", "workspace-switch", "--index", "3", "--output", "DP-3"]
 for invalid in ([row for row in moved if not row["local"]],
                 [dict(row, monitor="DP-1") if row["local"] else row for row in moved]):
     with patch.object(nav, "inventory", side_effect=[moved, invalid]), \

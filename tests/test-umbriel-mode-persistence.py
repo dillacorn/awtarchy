@@ -14,7 +14,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL = ROOT / "compositors/umbriel/mode-control.py"
 SESSION = (ROOT / "compositors/umbriel/session.sh").read_text()
-assert 'python3 "$trial/mode-control.py" restore' in SESSION
+assert 'python3 "$scripts/mode-control.py" restore' in SESSION
 assert "mode-control.py toggle noalt" in (ROOT / "compositors/umbriel/config.toml").read_text()
 
 with tempfile.TemporaryDirectory(prefix="umbriel-noalt-") as d:

@@ -95,7 +95,7 @@ with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel",
             mod.toggle("opencode")
             assert [call.args[0] for call in ipc.call_args_list] == prefix + [
                 ["umbriel", "msg", "window-focus", "ai"],
-                ["umbriel", "msg", "window-move-to-workspace", "4", "--output", "DP-1"],
+                ["umbriel", "msg", "window-move-to-workspace", "--index", "4", "--output", "DP-1"],
                 ["umbriel", "msg", "window-focus", "ai"]]
             process.assert_not_called()
     # Manually tiled dedicated clients must not suppress a fresh float.
@@ -177,7 +177,7 @@ with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Umbriel",
             ["umbriel", "msg", "window-close", "ai"],
             ["umbriel", "msg", "spawn", mod.shlex.join(argv)],
             ["umbriel", "msg", "window-focus", "new-ai"],
-            ["umbriel", "msg", "window-move-to-workspace", "4", "--output", "DP-1"],
+            ["umbriel", "msg", "window-move-to-workspace", "--index", "4", "--output", "DP-1"],
             ["umbriel", "msg", "window-focus", "new-ai"]]
     shared.return_value = False
     # Focus stolen by an unrelated window must never trigger a focused move.

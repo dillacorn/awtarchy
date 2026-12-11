@@ -58,15 +58,15 @@ if (( auth_ready == 0 )); then
 elif (( auth_ready == 2 )); then
     printf 'Umbriel: Awtarchy authentication service could not be stopped; inspect its user journal.\n' >&2
 fi
-trial="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/scripts"
+scripts="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/awtarchy/scripts"
 # One-shot portal reconciliation; a failure must never skip desktop startup.
-if [[ -f "$trial/portal_session.py" && ! -L "$trial/portal_session.py" ]]; then
-    python3 "$trial/portal_session.py" || true
+if [[ -f "$scripts/portal_session.py" && ! -L "$scripts/portal_session.py" ]]; then
+    python3 "$scripts/portal_session.py" || true
 fi
 # Restore the independent noalt preference once after IPC is ready, then publish
 # the actual native mode before Quickshell reads bar state.
-if [[ -f "$trial/mode-control.py" && ! -L "$trial/mode-control.py" ]]; then
-    python3 "$trial/mode-control.py" restore || \
+if [[ -f "$scripts/mode-control.py" && ! -L "$scripts/mode-control.py" ]]; then
+    python3 "$scripts/mode-control.py" restore || \
         printf 'Umbriel saved input mode could not be restored; native mode retained.\n' >&2
 fi
 theme_restore="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/quickshell_theme_restore.sh"
@@ -76,18 +76,18 @@ if [[ -f "$theme_restore" && ! -L "$theme_restore" ]]; then
 fi
 # Replay the saved Bibata choice through Umbriel IPC, before Quickshell
 # paints its first frame. Never alter the user's native configuration files.
-if [[ -f "$trial/cursor-theme.py" && ! -L "$trial/cursor-theme.py" ]]; then
-    python3 "$trial/cursor-theme.py" reapply ||
+if [[ -f "$scripts/cursor-theme.py" && ! -L "$scripts/cursor-theme.py" ]]; then
+    python3 "$scripts/cursor-theme.py" reapply ||
         printf 'Umbriel: saved cursor could not be restored; check native cursor settings.\n' >&2
 fi
-manager="$trial/quickshell.sh"
+manager="$scripts/quickshell.sh"
 quickshell_ready=0
 if [[ ! -L "$manager" && -f "$manager" ]]; then
     if bash "$manager" start; then
         quickshell_ready=1
         # Play once on initial session startup, never on a Quickshell reload.
-        if [[ -f "$trial/login-sound.sh" && ! -L "$trial/login-sound.sh" ]]; then
-            bash "$trial/login-sound.sh" >/dev/null 2>&1 &
+        if [[ -f "$scripts/login-sound.sh" && ! -L "$scripts/login-sound.sh" ]]; then
+            bash "$scripts/login-sound.sh" >/dev/null 2>&1 &
         fi
     fi
 else
@@ -102,7 +102,7 @@ if (( quickshell_ready == 0 )); then
              --title 'Awtarchy Umbriel recovery' >/dev/null 2>&1 &
     fi
 fi
-idle_manager="$trial/idle-manager.py"
+idle_manager="$scripts/idle-manager.py"
 if [[ -f "$idle_manager" && ! -L "$idle_manager" ]]; then
     python3 "$idle_manager" start ||
         printf 'Umbriel idle policy failed to start; see ~/.cache/awtarchy/swayidle-umbriel.log\n' >&2
@@ -113,7 +113,7 @@ if command -v wl-paste >/dev/null && command -v cliphist >/dev/null; then
 fi
 if command -v awww-daemon >/dev/null; then
     awww-daemon >/dev/null 2>&1 &
-    awtwall_launcher="$trial/awtwall.sh"
+    awtwall_launcher="$scripts/awtwall.sh"
     if [[ -f "$awtwall_launcher" && ! -L "$awtwall_launcher" &&
           -s "$HOME/.config/awtwall/backend_state.tsv" ]]; then
         bash "$awtwall_launcher" --restore >/dev/null 2>&1 &

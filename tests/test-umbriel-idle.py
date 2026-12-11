@@ -25,7 +25,7 @@ for name in ("idle-action.sh", "session.sh", "lock.sh", "lock-manager.sh"):
     subprocess.run(["bash", "-n", str(UMB / name)], check=True)
 assert all(x in POLICY for x in ("timeout 180", "timeout 240", "timeout 540", "before-sleep", "umbriel/awtarchy/scripts/idle-action.sh"))
 assert '"-w", "-C", str(CONFIG)' in MANAGER and 'WAYLAND_DISPLAY=' in MANAGER
-assert 'idle_manager="$trial/idle-manager.py"' in SESSION and 'python3 "$idle_manager" start' in SESSION and "swayidle" in INSTALL
+assert 'idle_manager="$scripts/idle-manager.py"' in SESSION and 'python3 "$idle_manager" start' in SESSION and "swayidle" in INSTALL
 for name in ("idle-action.sh", "idle-manager.py", "swayidle.conf"):
     assert '"' + name + '"' in SYNC
 

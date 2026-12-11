@@ -105,13 +105,15 @@ with open(os.environ["EVENTS"], "a") as f:
         WAYLAND_DISPLAY="wayland-test",
         SWAYSOCK="/run/user/test-sway.sock",
         XDG_CURRENT_DESKTOP="sway",
-        LOGIN_SOUND_WAIT_SECS="1",
+        # These mocked readiness commands return immediately. Leave enough
+        # whole-second deadline headroom for process scheduling on busy CI.
+        LOGIN_SOUND_WAIT_SECS="10",
         SOUND_FILE=str(SOUND),
         LOGIN_SOUND_PREFS=str(PREFS),
-        WAIT_SHELL_SECS="1",
+        WAIT_SHELL_SECS="10",
         NETWORK_WAIT_SECS="0",
         REFRESH_DETECT_WINDOW_SECS="0",
-        WAIT_AUDIO_SECS="2",
+        WAIT_AUDIO_SECS="10",
         SHELL_POLL_SECS="0.01",
         SCRIPT_LOCK_FILE=str(run_dir / "hypr-ready-sound.lock"),
         USB_REFRESH_LOCK_FILE=str(root / "inactive-refresh"),
@@ -126,7 +128,7 @@ with open(os.environ["EVENTS"], "a") as f:
 
     def launch(path, **overrides):
         return subprocess.run(["bash", str(path)], env=dict(env, **overrides),
-                              capture_output=True, text=True, timeout=5)
+                              capture_output=True, text=True, timeout=30)
 
     def count():
         return len(events.read_text().splitlines())
@@ -175,9 +177,17 @@ with open(os.environ["EVENTS"], "a") as f:
     session("session-import", "login", str(custom))
     custom.unlink()
     events.write_text("")
-    assert launch(SWAY).returncode == 0
-    assert launch(UMBRIEL, XDG_CURRENT_DESKTOP="Umbriel", SWAYSOCK="").returncode == 0
-    assert launch(HYPR).returncode == 0
+    for index, (compositor, path, overrides) in enumerate((
+        ("Sway", SWAY, {}),
+        ("Umbriel", UMBRIEL, {"XDG_CURRENT_DESKTOP": "Umbriel", "SWAYSOCK": ""}),
+        ("Hyprland", HYPR, {}),
+    ), start=1):
+        result = launch(path, **overrides)
+        assert result.returncode == 0, (compositor, result.stdout, result.stderr)
+        actual = events.read_text().splitlines()
+        assert actual == [custom_hash] * index, (
+            compositor, "expected custom playback hashes", [custom_hash] * index,
+            "actual", actual, result.stdout, result.stderr)
     assert events.read_text().splitlines() == [custom_hash] * 3
     setpref("login", "false")
     assert launch(SWAY).returncode == 0

@@ -735,7 +735,7 @@ for_window [title="^Awtarchy Network$"] floating enable, border pixel 1, resize 
 for_window [title="^Awtarchy Bluetooth$"] floating enable, border pixel 1, resize set 500 px 600 px, move position center
 for_window [title="^Awtarchy Battery$"] floating enable, border pixel 1, resize set 560 px 560 px, move position center
 # Picture-in-picture and dialogs match Awtarchy's existing window rules.
-for_window [title="(?i)Picture[- ]?in[- ]?Picture.*"] floating enable, sticky enable, resize set 25 ppt 25 ppt, move position center
+for_window [title="(?i)^Picture[- ]?in[- ]?Picture.*$"] floating enable, sticky enable, resize set 25 ppt 25 ppt, move position 73 ppt 70 ppt
 for_window [title="^(Open File|Select a File|Choose wallpaper|Open Folder|Save As|Library|File Upload).*"] floating enable, move position center
 # Float only the three dedicated Awtarchy session sound pickers.
 for_window [title="^Choose (login|lock|unlock) sound$"] floating enable, move position center

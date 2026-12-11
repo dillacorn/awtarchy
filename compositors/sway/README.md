@@ -93,6 +93,8 @@ Automated checks cover source and configuration; hardware-specific behavior stil
 | Global floating preference | Quick Settings saves a Sway-only preference. A single event-driven listener runs while enabled and Quickshell is active, floats new ordinary windows only, and preserves native fullscreen, automatic floating and focused-window toggles. |
 | Quick Settings brightness per output | The Sway renderer sends the selected DP-1/DP-3 brightness target separately from the flyout's own output, preserving the readback after selection and updates |
 | Cursor image/theme/size | Native Sway seat settings |
+| Browser picture-in-picture | Native floating/sticky rule, 25% size, bottom-right placement |
+| Interactive desktop zoom | Upstream limitation; no native equivalent to Hyprland's pointer-following magnification. Output scaling is not zoom. |
 | Mouse acceleration | Explicit `accel_profile flat`, `pointer_accel 0`, matching Hyprland; maccel remains independent |
 | Fullscreen game tearing | `output * allow_tearing yes`, `max_render_time off`, app-level allow for Steam/Proton/gamescope and matched game classes; hardware/runtime verification required |
 | Quickshell workspace/monitor | Sway IPC tree counts hidden occupied workspaces; live test required |

@@ -23,6 +23,7 @@ PACMAN_MIRROR_REPAIR_ONLY=0
 PACMAN_MIRROR_REPAIR_REPO=""
 NVIDIA_ROLLBACK_ONLY=0
 HYPRLAND_UPGRADE_ONLY=0
+UMBRIEL_STABLE_ONLY=0
 NVIDIA_ROLLBACK_PICK=0
 NVIDIA_ROLLBACK_LIST=0
 NVIDIA_ROLLBACK_VERSION=""
@@ -110,6 +111,7 @@ Usage:
   awtarchy packages
   awtarchy packages --review
   awtarchy packages --hyprland-upgrade  # internal, approved update path
+  awtarchy packages --umbriel-stable    # internal, approved install/migration path
   awtarchy nvidia-rollback [--pick | --list | --version <driver-version>]
 
 Without options, opens an installer-style package reconciliation UI.
@@ -155,6 +157,9 @@ while (( $# )); do
       ;;
     --hyprland-upgrade)
       HYPRLAND_UPGRADE_ONLY=1
+      ;;
+    --umbriel-stable)
+      UMBRIEL_STABLE_ONLY=1
       ;;
     --pick)
       NVIDIA_ROLLBACK_PICK=1
@@ -1860,6 +1865,73 @@ pacman_recovery_as_root() {
   fi
 }
 
+# Only the two explicitly requested Umbriel replacements are preapproved.
+# Keep other pacman questions, sudo authentication, progress and Ctrl-C live.
+umbriel_pacman_capture() {
+  local raw_file="$1"
+  shift
+  LC_ALL=C python3 -c '
+import fcntl
+import os
+import pty
+import re
+import struct
+import sys
+import termios
+
+pairs = (b"umbriel", b"xdg-desktop-portal-umbriel")
+version = rb"(?:-[0-9][A-Za-z0-9._:+~\-]*)?"
+patterns = {}
+for stable in pairs:
+    old = stable + b"-git"
+    patterns[old] = (
+        re.compile(rb":: " + stable + version + rb" and " + old + version
+                   + rb" are in conflict(?: \([^()\r\n]+\))?\. Remove "
+                   + old + rb"\? \[y/N\] *"),
+        re.compile(rb":: Replace " + old + rb" with extra/" + stable
+                   + rb"\? \[Y/n\] *"),
+    )
+ansi = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
+pending = b""
+answered = set()
+approval_open = True
+first_read = True
+with open(sys.argv[1], "wb") as log:
+    def read_output(fd):
+        global pending, approval_open, first_read
+        if first_read:
+            first_read = False
+            try:
+                size = os.get_terminal_size(0)
+                fcntl.ioctl(fd, termios.TIOCSWINSZ,
+                            struct.pack("HHHH", size.lines, size.columns, 0, 0))
+            except OSError:
+                pass
+        data = os.read(fd, 65536)
+        log.write(data)
+        log.flush()
+        if approval_open:
+            combined = pending + data
+            clean = ansi.sub(b"", combined)
+            if (b":: Proceed with installation?" in clean
+                    or b":: Processing package changes" in clean):
+                approval_open = False
+            else:
+                pending = re.split(rb"[\r\n]", combined)[-1][-4096:]
+                line = ansi.sub(b"", pending)
+                for old, allowed in patterns.items():
+                    if old not in answered and any(p.fullmatch(line) for p in allowed):
+                        answered.add(old)
+                        pending = b""
+                        os.write(fd, b"y\n")
+                        break
+        return data
+
+    status = os.waitstatus_to_exitcode(pty.spawn(sys.argv[2:], master_read=read_output))
+sys.exit(status if status >= 0 else 128 - status)
+' "$raw_file" "$@"
+}
+
 pacman_recovery_run_capture() {
   local root_mode="$1" error_file="$2"
   shift 2
@@ -1886,7 +1958,13 @@ pacman_recovery_run_capture() {
       # script accepts a shell command, not argv. Quote each argument for the
       # fixed Bash interpreter; never evaluate caller-supplied shell syntax.
       printf -v command '%q ' "${argv[@]}"
-      if SHELL=/bin/bash BASH_ENV=/dev/null ENV=/dev/null \
+      if [[ ${UMBRIEL_STABLE_ONLY:-0} == 1 &&
+            $# -eq 4 && $2 == --needed &&
+            $3 == extra/umbriel && $4 == extra/xdg-desktop-portal-umbriel ]]; then
+        # Preserve the normal transaction review; accept only the two
+        # requested package replacements without an additional question.
+        umbriel_pacman_capture "$raw_file" "${argv[@]}" || rc=$?
+      elif SHELL=/bin/bash BASH_ENV=/dev/null ENV=/dev/null \
           /usr/bin/script --quiet --return --flush --echo never \
           --command "$command" "$raw_file"; then
         rc=0
@@ -2828,6 +2906,76 @@ package_reconciliation_needs_action() {
   (( ${#RETIRED_MANAGED[@]} > 0 )) && return 0
   return 1
 }
+
+# Install or migrate the optional Umbriel compositor and its matching portal
+# together. Never remove the legacy packages in a separate transaction.
+# Only the approved updater can request the single-current-session migration.
+# Direct install/removal and unrelated or multiple sessions remain guarded.
+umbriel_migration_session_guard() {
+  local desktop="${XDG_CURRENT_DESKTOP:-}" expected="${AWTARCHY_UMBRIEL_MIGRATION_PID:-}"
+  local pids="" rc=0 owner="" running_inode="" installed_inode=""
+  have pgrep || die "Cannot check whether Umbriel is running."
+  pids="$(pgrep -x umbriel)" || rc=$?
+  if (( rc == 1 )) && [[ -z "$expected" && ":${desktop,,}:" != *:umbriel:* ]]; then
+    return 0
+  fi
+  if (( rc == 0 )) && [[ "$expected" =~ ^[1-9][0-9]*$ && "$pids" == "$expected" &&
+        "${desktop,,}" == umbriel && -n ${WAYLAND_DISPLAY:-} ]] && (( EUID != 0 )); then
+    owner="$(stat -c %u -- "/proc/$expected")" ||
+      die "Cannot verify the running Umbriel owner."
+    running_inode="$(stat -Lc '%d:%i' -- "/proc/$expected/exe")" ||
+      die "Cannot verify the running Umbriel executable."
+    installed_inode="$(stat -Lc '%d:%i' -- /usr/bin/umbriel)" ||
+      die "Cannot verify the installed Umbriel executable."
+    if [[ "$owner" == "$EUID" && "$running_inode" =~ ^[0-9]+:[0-9]+$ &&
+          "$running_inode" == "$installed_inode" ]]; then
+      return 0
+    fi
+  fi
+  die "Cannot safely migrate Umbriel while another or unverified session is running. Close all Umbriel sessions and retry from a local TTY or another compositor."
+}
+
+install_umbriel_stable() {
+  local upgrade_rc=0 inventory
+  # Do not mistake an AUR package providing the stable name for that package.
+  inventory="$(pacman -Qq)" || die "Cannot read installed package names."
+  if grep -Fxq umbriel <<<"$inventory" && grep -Fxq xdg-desktop-portal-umbriel <<<"$inventory" &&
+     ! grep -Fxq umbriel-git <<<"$inventory" && ! grep -Fxq xdg-desktop-portal-umbriel-git <<<"$inventory"; then
+    log "Umbriel stable packages already installed."
+    return 0
+  fi
+  [[ -r /dev/tty && -w /dev/tty && -t 0 && -t 1 ]] ||
+    die "Umbriel package installation or migration requires an interactive terminal."
+  umbriel_migration_session_guard
+  recover_package_disk_headroom
+  confirm_nvidia_system_upgrade || return 1
+  log "Installing official Umbriel and portal together with a full system upgrade..."
+  log "The two Umbriel Git replacements are automatic. Review the full system transaction before confirming."
+  if ! pacman_install_with_recovery -Syu --needed extra/umbriel extra/xdg-desktop-portal-umbriel; then
+    cleanup_nvidia_pending_snapshot
+    NVIDIA_ROLLBACK_PENDING=""
+    die "Umbriel stable package transaction failed or was canceled."
+  fi
+  offer_nvidia_post_upgrade_choice || upgrade_rc=$?
+  (( upgrade_rc == 0 )) || return "$upgrade_rc"
+  inventory="$(pacman -Qq)" || die "Cannot verify installed package names after Umbriel replacement."
+  if ! grep -Fxq umbriel <<<"$inventory" || ! grep -Fxq xdg-desktop-portal-umbriel <<<"$inventory" ||
+     grep -Fxq umbriel-git <<<"$inventory" || grep -Fxq xdg-desktop-portal-umbriel-git <<<"$inventory"; then
+    die "Umbriel stable package replacement could not be verified."
+  fi
+  log "Verified stable Umbriel and portal package names. Start a fresh session."
+}
+
+if (( UMBRIEL_STABLE_ONLY == 1 )); then
+  (( HYPRLAND_UPGRADE_ONLY == 0 && NVIDIA_ROLLBACK_ONLY == 0 && REVIEW_ONLY == 0 && NEEDS_ACTION_ONLY == 0
+    && MIGRATE_REPLACEMENTS_ONLY == 0 && MIGRATE_LOCKSCREEN_RETIREMENT_ONLY == 0
+    && PACMAN_RECOVERY_CHECK_ONLY == 0 && PACMAN_RECOVERY_RUN_ONLY == 0
+    && PACMAN_MIRROR_CHECK_ONLY == 0 && PACMAN_MIRROR_REPORT_ONLY == 0
+    && PACMAN_MIRROR_REPAIR_ONLY == 0 )) ||
+    die "--umbriel-stable cannot be combined with other package actions."
+  install_umbriel_stable
+  exit 0
+fi
 
 # Only the updater invokes this explicit, already-approved full-upgrade mode.
 # Keep the same NVIDIA/kernel rollback policy used by package reconciliation.

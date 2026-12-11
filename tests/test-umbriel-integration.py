@@ -15,15 +15,15 @@ import shutil
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-TRIAL = ROOT / "compositors/umbriel"
-for script in (TRIAL / "session.sh", TRIAL / "awtwall.sh", TRIAL / "ipc.sh",
-               TRIAL / "manage.sh", TRIAL / "position.sh",
-               TRIAL / "runtime-rules.sh", TRIAL / "diagnose-session.sh",
+UMBRIEL = ROOT / "compositors/umbriel"
+for script in (UMBRIEL / "session.sh", UMBRIEL / "awtwall.sh", UMBRIEL / "ipc.sh",
+               UMBRIEL / "manage.sh", UMBRIEL / "position.sh",
+               UMBRIEL / "runtime-rules.sh", UMBRIEL / "diagnose-session.sh",
                ROOT / "local/bin/awtarchy"):
     subprocess.run(["bash", "-n", str(script)], check=True)
 # The protected VPN is a normal XDG toplevel, so the native compositor
 # positions only that exact window, never the focused app or an unknown ID.
-positioner = TRIAL / "vpn-position.py"
+positioner = UMBRIEL / "vpn-position.py"
 spec = importlib.util.spec_from_file_location("umbriel_vpn_positioner", positioner)
 position_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(position_module)
@@ -124,12 +124,12 @@ except ValueError:
     pass
 else:
     raise AssertionError("Ambiguous protected VPN windows must not be moved")
-sync_inventory = (TRIAL / "sync.py").read_text()
+sync_inventory = (UMBRIEL / "sync.py").read_text()
 assert '"sensitive-capture.sh", "vpn-position.py"' in sync_inventory
 
 # The Umbriel VPN flyout must fail closed until layer-shell capture
 # exclusion is verified. A failed lock must never open a private VPN panel.
-vpn_gate = TRIAL / "sensitive-capture.sh"
+vpn_gate = UMBRIEL / "sensitive-capture.sh"
 subprocess.run(["bash", "-n", str(vpn_gate)], check=True)
 with tempfile.TemporaryDirectory(prefix="umbriel-vpn-privacy-") as temp:
     env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(Path(temp) / ".config"),
@@ -163,9 +163,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     network_file = cfg / "quickshell/awtarchy-umbriel/NetworkMenu.qml"
     for path in (entry, native, shell_file, network_file):
         path.parent.mkdir(parents=True, exist_ok=True)
-    original_config = (TRIAL / "config.toml").read_text()
+    original_config = (UMBRIEL / "config.toml").read_text()
     native.write_text(original_config)
-    entry.write_text((TRIAL / "native-config.toml").read_text())
+    entry.write_text((UMBRIEL / "native-config.toml").read_text())
     for name in ("theme.toml", "display.toml", "capture-rules.toml", "floating-rules.toml",
                  "game-cursor-rules.toml"):
         (native.parent / name).write_text("# fixture\n")
@@ -236,7 +236,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     override.write_text("# fixture\n")
     entry.write_text("# Missing managed include\n")
     assert gate().returncode != 0, "A native session without the rules must fail"
-    entry.write_text((TRIAL / "native-config.toml").read_text())
+    entry.write_text((UMBRIEL / "native-config.toml").read_text())
     shell_file.write_text("// no AppId pragma\n")
     assert gate().returncode != 0, "Missing QS app id must fail closed"
     shell_file.write_text("//@ pragma AppId awtarchy-umbriel-quickshell\n")
@@ -248,10 +248,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
     network_file.write_text("readonly property bool vpnLayerCaptureSupported: true\n")
     assert gate().returncode != 0, "A layer-shell VPN must remain unmapped"
 
-config = tomllib.loads((TRIAL / "config.toml").read_text())
+config = tomllib.loads((UMBRIEL / "config.toml").read_text())
 # Native Umbriel spawn/keybind applications must inherit the Qt palette
 # before autostart runs. Exporting these only in session.sh is insufficient.
-umbriel_session = (TRIAL / "session.sh").read_text()
+umbriel_session = (UMBRIEL / "session.sh").read_text()
 sway_session = (ROOT / "compositors/sway/session-launch.sh").read_text()
 for key, value in (("QT_QPA_PLATFORMTHEME", "qt5ct:qt6ct"),
                    ("QT6CT_PLATFORM_PLUGIN", "qt6ct")):
@@ -264,14 +264,14 @@ qt6 = (ROOT / "config/qt6ct/qt6ct.conf").read_text()
 assert "style=kvantum-dark" in qt6
 assert "color_scheme_path=/usr/share/qt6ct/colors/darker.conf" in qt6
 # Optional-compositor-only installs must include the style plugin and palette.
-umbriel_install = (TRIAL / "manage.sh").read_text()
+umbriel_install = (UMBRIEL / "manage.sh").read_text()
 qt_deps = umbriel_install.split("for app in ", 1)[1].split("; do", 1)[0].split()
 for pkg in ("qt5ct", "qt6ct", "kvantum", "kvantum-qt5",
             "kvantum-theme-materia", "qt5-wayland", "qt6-wayland",
             "papirus-icon-theme", "materia-gtk-theme", "pcmanfm-qt", "lxqt-policykit"):
     assert pkg in qt_deps, (pkg, qt_deps)
 assert "lxqt-policykit-agent >/dev/null 2>&1 &" in umbriel_session
-assert umbriel_session.index("lxqt-policykit-agent >/dev/null") < umbriel_session.index('manager="$trial/quickshell.sh"')
+assert umbriel_session.index("lxqt-policykit-agent >/dev/null") < umbriel_session.index('manager="$scripts/quickshell.sh"')
 assert "systemctl --user restart awtarchy-polkit-agent.service" in umbriel_session
 assert umbriel_session.index("systemctl --user restart awtarchy-polkit-agent.service") < umbriel_session.index("lxqt-policykit-agent >/dev/null")
 runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
@@ -414,13 +414,13 @@ assert all(r.get("default_floating") is not True
 assert config["layout"]["mode"] == "dwindle"
 # Native Umbriel mouse grabs use the sole configured Mod key, Super.
 assert config["general"]["mod_key"] == "Alt"
-assert '# mod_key = "Super" # Awtarchy alternate modes' in (TRIAL / "config.toml").read_text()
+assert '# mod_key = "Super" # Awtarchy alternate modes' in (UMBRIEL / "config.toml").read_text()
 keybinds = config["keybinds"]
-assert keybinds["Super+1"] == "workspace-switch --name 1"
+assert keybinds["Super+1"] == "workspace-switch 1 --create"
 for chord in ("Super+F", "Alt+F", "submap[noalt],Super+F", "submap[vm],Super+Alt+F"):
     assert keybinds[chord] == "window-toggle-floating"
 assert keybinds["Super+Alt+A"].endswith("toggle-utility.py default-apps")
-assert keybinds["Alt+1"] == "workspace-switch --name 1"
+assert keybinds["Alt+1"] == "workspace-switch 1 --create"
 assert keybinds["Alt+Shift+B"].endswith("toggle-utility.py btop")
 for chord, method in (("Super+Alt+B", "rotateBarFocused"),
                       ("Super+Ctrl+B", "flipBarFocused"),
@@ -485,8 +485,8 @@ assert not any(chord.startswith("submap[noalt],Alt+") for chord in keybinds)
 actions = [binding["action"] if isinstance(binding, dict) else binding
            for binding in keybinds.values()]
 assert not any("fuzzel" in action for action in actions)
-assert "fuzzel" not in (TRIAL / "manage.sh").read_text()
-assert "control:toggleLockscreenEditor" in (TRIAL / "ipc.sh").read_text()
+assert "fuzzel" not in (UMBRIEL / "manage.sh").read_text()
+assert "control:toggleLockscreenEditor" in (UMBRIEL / "ipc.sh").read_text()
 assert "toggleLockscreenEditor" in (
     ROOT / "config/quickshell/awtarchy/shell.qml").read_text()
 
@@ -524,7 +524,7 @@ for key, direction in {"Y": "left", "O": "right",
 assert not any(action.startswith(("window-modify-width-", "window-modify-height-",
                                   "window-modify-primary-", "window-modify-secondary-"))
                for action in actions)
-assert '"resize.py"' in (TRIAL / "sync.py").read_text()
+assert '"resize.py"' in (UMBRIEL / "sync.py").read_text()
 # Plain Escape belongs to the focused application, even within a submap.
 # Explicit mode chords remain usable in every mode.
 assert "Escape" not in keybinds
@@ -533,22 +533,23 @@ for mode in ("noalt", "mouse", "vm"):
     for chord, target in (("N", "noalt"), ("M", "mouse"), ("V", "vm")):
         binding = keybinds[f"submap[{mode}],Super+Alt+{chord}"]
         assert binding.endswith(f"mode-control.py toggle {target}")
-assert 'boolean:transient:true' in (TRIAL / "mode-control.py").read_text()
-assert "submap: ON" in (TRIAL / "mode-control.py").read_text()
+assert 'boolean:transient:true' in (UMBRIEL / "mode-control.py").read_text()
+assert "submap: ON" in (UMBRIEL / "mode-control.py").read_text()
 assert config["general"]["autostart"] == [
     "bash ~/.config/umbriel/awtarchy/scripts/session.sh"]
-assert "tearing" not in (TRIAL / "config.toml").read_text().split(
+assert "tearing" not in (UMBRIEL / "config.toml").read_text().split(
     "[general]", 1)[1].split("[layout]", 1)[0]
-assert "umbriel-git" in (TRIAL / "manage.sh").read_text()
-assert 'awtarchy/scripts/awtwall.sh' in (TRIAL / "awtwall.sh").read_text()
-assert 'result[home / ".config/awtarchy/scripts/awtwall.sh"]' in (TRIAL / "sync.py").read_text()
-assert "yay -S --needed umbriel-git" in (TRIAL / "manage.sh").read_text()
-assert "/usr/share/wayland-sessions/umbriel.desktop" in (TRIAL / "manage.sh").read_text()
-assert "Ly visibility is not yet verified" in (TRIAL / "manage.sh").read_text()
-assert "/etc/ly/config.lua" in (TRIAL / "manage.sh").read_text()
+assert "umbriel-git" in (UMBRIEL / "manage.sh").read_text()
+assert 'awtarchy/scripts/awtwall.sh' in (UMBRIEL / "awtwall.sh").read_text()
+assert 'result[home / ".config/awtarchy/scripts/awtwall.sh"]' in (UMBRIEL / "sync.py").read_text()
+assert 'bash "$reconciler" --umbriel-stable' in (UMBRIEL / "manage.sh").read_text()
+assert "yay -S --needed umbriel-git" not in (UMBRIEL / "manage.sh").read_text()
+assert "/usr/share/wayland-sessions/umbriel.desktop" in (UMBRIEL / "manage.sh").read_text()
+assert "Ly visibility is not yet verified" in (UMBRIEL / "manage.sh").read_text()
+assert "/etc/ly/config.lua" in (UMBRIEL / "manage.sh").read_text()
 assert "Ly Lua configuration detected; leaving it untouched" in (
-    TRIAL / "manage.sh").read_text()
-diagnostic = (TRIAL / "diagnose-session.sh").read_text()
+    UMBRIEL / "manage.sh").read_text()
+diagnostic = (UMBRIEL / "diagnose-session.sh").read_text()
 assert "systemctl show ly.service --no-pager" in diagnostic
 assert "pacman -Qo --" in diagnostic
 assert "waylandsessions" in diagnostic
@@ -556,22 +557,22 @@ assert "timeout 8 umbriel outputs --json" in diagnostic
 assert "timeout 8 umbriel color --json" in diagnostic
 assert "One snapshot cannot establish repeated HDR transitions" in diagnostic
 # Awtarchy must not guess HDR support or override a user's output mode.
-assert "hdr = " not in (TRIAL / "config.toml").read_text()
-display_source = (TRIAL / "display-settings.py").read_text()
+assert "hdr = " not in (UMBRIEL / "config.toml").read_text()
+display_source = (UMBRIEL / "display-settings.py").read_text()
 assert 'FIELDS = ("enabled", "mode", "position", "scale", "transform", "vrr")' in display_source
-assert "awtarchy-umbriel" in (TRIAL / "render-quickshell.py").read_text()
+assert "awtarchy-umbriel" in (UMBRIEL / "render-quickshell.py").read_text()
 assert '"Install Umbriel"' in (ROOT / "local/bin/awtarchy").read_text()
 launcher = (ROOT / "local/bin/awtarchy").read_text()
 runtime = (ROOT / "local/share/awtarchy/awtarchy-runtime.sh").read_text()
 menu = launcher.split("compositor_menu() {", 1)[1].split(
     "\ncompositor_offer_once() {", 1)[0]
-assert 'remove-umbriel' in (TRIAL / "manage.sh").read_text()
-assert 'pacman -R --print --print-format' in (TRIAL / "manage.sh").read_text()
-assert 'sudo pacman -R --noconfirm -- "$target"' in (TRIAL / "manage.sh").read_text()
-assert 'Cannot remove the last supported compositor' in (TRIAL / "manage.sh").read_text()
-assert 'Type %s to authorize' not in (TRIAL / "manage.sh").read_text()
-assert 'Type %s to authorize installation' not in (TRIAL / "manage.sh").read_text()
-assert 'AWTARCHY_COMPOSITOR_MENU_APPROVED' not in (TRIAL / "manage.sh").read_text()
+assert 'remove-umbriel' in (UMBRIEL / "manage.sh").read_text()
+assert 'pacman -R --print --print-format' in (UMBRIEL / "manage.sh").read_text()
+assert 'sudo pacman -R --noconfirm -- "$target"' in (UMBRIEL / "manage.sh").read_text()
+assert 'Cannot remove the last supported compositor' in (UMBRIEL / "manage.sh").read_text()
+assert 'Type %s to authorize' not in (UMBRIEL / "manage.sh").read_text()
+assert 'Type %s to authorize installation' not in (UMBRIEL / "manage.sh").read_text()
+assert 'AWTARCHY_COMPOSITOR_MENU_APPROVED' not in (UMBRIEL / "manage.sh").read_text()
 assert '"Cancel"' in menu and 'single_select_menu "$title" 0 "$action" "Cancel"' in menu
 assert '"Update Umbriel"' not in menu
 assert '"Update Sway"' not in menu
@@ -592,9 +593,9 @@ assert 'title="Remove Umbriel' in menu
 assert 'action="Install"' in menu
 assert 'action="Remove"' in menu
 assert 'python3 "$repo/compositors/umbriel/sync.py" apply' in (
-    TRIAL / "manage.sh").read_text()
+    UMBRIEL / "manage.sh").read_text()
 assert 'All configs, Awtarchy preferences, and portal packages remain intact.' in (
-    TRIAL / "manage.sh").read_text()
+    UMBRIEL / "manage.sh").read_text()
 assert '"Update configs (choose preserve or clean-slate)"' in launcher
 review = runtime.split('if (( REVIEW_ONLY == 1 )); then', 1)[1].split(
     'log "Review-only mode complete.', 1)[0]
@@ -615,10 +616,10 @@ assert 'active_component_preview" != umbriel' in accepted
 assert accepted.index('commit_baseline') < accepted.index('compositors/umbriel/sync.py" apply')
 assert accepted.index('write_version_stamp "$source_label"') < accepted.index(
     'compositors/umbriel/sync.py" apply')
-assert 'AWTARCHY_UMBRIEL_TRIAL_SOURCE' in launcher
-assert 'AWTARCHY_COMPOSITOR_RELEASE_SOURCE="$umbriel_repo"' in launcher
-assert 'bash "$umbriel_repo/local/share/awtarchy/awtarchy-compositor-manager.sh" "$@"' in launcher
-assert 'status|install-sway|install-hyprland|remove-sway|remove-hyprland' in launcher
+assert 'AWTARCHY_UMBRIEL_TRIAL_SOURCE' not in launcher
+assert 'feature/umbriel-quickshell-trial' not in launcher
+assert 'Unsupported experimental compositor operation.' not in launcher
+assert 'awtarchy-compositor-stable.sh' in launcher
 assert 'AWTARCHY_COMPOSITOR_MENU_APPROVED' not in launcher
 core = (ROOT / "local/share/awtarchy/awtarchy-compositor-manager.sh").read_text()
 assert "Type %s to authorize" not in core
@@ -642,13 +643,13 @@ with tempfile.TemporaryDirectory(prefix="umbriel-diagnostic-tty-") as temp:
                PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
     env.pop("XDG_CURRENT_DESKTOP", None)
     env.pop("WAYLAND_DISPLAY", None)
-    report = subprocess.run(["bash", str(TRIAL / "diagnose-session.sh")],
+    report = subprocess.run(["bash", str(UMBRIEL / "diagnose-session.sh")],
                             env=env, capture_output=True, text=True, timeout=25)
     assert report.returncode == 0, report.stderr
     assert "No active Umbriel environment" in report.stdout
     assert "Missing managed baseline" in report.stdout
     env.update(XDG_CURRENT_DESKTOP="Umbriel", WAYLAND_DISPLAY="wayland-test")
-    live = subprocess.run(["bash", str(TRIAL / "diagnose-session.sh")],
+    live = subprocess.run(["bash", str(UMBRIEL / "diagnose-session.sh")],
                           env=env, capture_output=True, text=True, timeout=25)
     assert live.returncode == 0, live.stderr
     assert "Umbriel live IPC" in live.stdout
@@ -677,11 +678,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-package-status-") as temp:
     assert response.returncode == 0, response.stderr
     assert "Umbriel: installed (umbriel)" in response.stdout
 
-with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
+with tempfile.TemporaryDirectory(prefix="umbriel-integration-test-") as temp:
     root = Path(temp)
     rendered = root / "quickshell"
     subprocess.run([
-        sys.executable, str(TRIAL / "render-quickshell.py"),
+        sys.executable, str(UMBRIEL / "render-quickshell.py"),
         "--repo", str(ROOT), "--dest", str(rendered)],
         capture_output=False, check=True, timeout=90)
     assert (rendered / "shell.qml").is_file()
@@ -949,7 +950,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(value)
 
-    spec = importlib.util.spec_from_file_location("umbriel_sync", TRIAL / "sync.py")
+    spec = importlib.util.spec_from_file_location("umbriel_sync", UMBRIEL / "sync.py")
     sync = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sync)
     # We cannot test a real AUR build or GPU here. This is only file staging.
@@ -963,7 +964,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
-        cursor_spec = importlib.util.spec_from_file_location("cursor_lock_defaults", TRIAL / "game-cursor-lock.py")
+        cursor_spec = importlib.util.spec_from_file_location("cursor_lock_defaults", UMBRIEL / "game-cursor-lock.py")
         cursor = importlib.util.module_from_spec(cursor_spec)
         cursor_spec.loader.exec_module(cursor)
         cursor_rules = home / ".config/umbriel/awtarchy/config/game-cursor-rules.toml"
@@ -1013,12 +1014,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert shared.read_bytes() == (
             ROOT / "config/awtarchy/scripts/default_applications.py").read_bytes()
         assert "/awtarchy/scripts/default_applications.py" in (
-            TRIAL / "config.toml").read_text()
+            UMBRIEL / "config.toml").read_text()
         display = home / ".config/umbriel/awtarchy/config/display.toml"
         assert display.is_file()
         assert "keybinds" not in tomllib.loads(display.read_text())
-        assert "awtarchy/config/display.toml" in (TRIAL / "native-config.toml").read_text()
-        assert "awtarchy/migrated.toml" not in (TRIAL / "native-config.toml").read_text()
+        assert "awtarchy/config/display.toml" in (UMBRIEL / "native-config.toml").read_text()
+        assert "awtarchy/migrated.toml" not in (UMBRIEL / "native-config.toml").read_text()
         assert not (display.parent / "migrated.toml").exists()
         # A saved display profile, including personal edits, never reimports
         # settings from another installed compositor on routine updates.
@@ -1027,7 +1028,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert display.read_text() == '[output."DP-1"]\nscale = 1.0\n'
         assert "keybinds" not in tomllib.loads(display.read_text())
         assert (home / ".config/umbriel/awtarchy/scripts/diagnose-session.sh").read_bytes() == (
-            TRIAL / "diagnose-session.sh").read_bytes()
+            UMBRIEL / "diagnose-session.sh").read_bytes()
         awtwall_launcher = home / ".config/umbriel/awtarchy/scripts/awtwall.sh"
         assert awtwall_launcher.is_file()
         shared_awtwall = home / ".config/awtarchy/scripts/awtwall.sh"
@@ -1049,14 +1050,14 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert 'awtarchy-$mode-login-sound.lock' in shared_login.read_text()
         assert "is-enabled login" in shared_login.read_text()
         assert "pw-play" in shared_login.read_text()
-        assert 'bash "$trial/login-sound.sh"' in (sound / "scripts/session.sh").read_text()
-        assert 'dirname -- "${BASH_SOURCE[0]}"' in (TRIAL / "capture.sh").read_text()
-        assert '$HOME/.config/hypr/scripts/screenshot_sound.sh' not in (TRIAL / "capture.sh").read_text()
+        assert 'bash "$scripts/login-sound.sh"' in (sound / "scripts/session.sh").read_text()
+        assert 'dirname -- "${BASH_SOURCE[0]}"' in (UMBRIEL / "capture.sh").read_text()
+        assert '$HOME/.config/hypr/scripts/screenshot_sound.sh' not in (UMBRIEL / "capture.sh").read_text()
         subprocess.run(["bash", "-n", str(sound / "scripts/login-sound.sh")], check=True)
         scheduler = sound / "scripts/scheduler.sh"
-        assert scheduler.read_bytes() == (TRIAL.parent / "sway/scheduler.sh").read_bytes()
+        assert scheduler.read_bytes() == (UMBRIEL.parent / "sway/scheduler.sh").read_bytes()
         keyboard = sound / "scripts/keyboard-state.py"
-        assert keyboard.read_bytes() == (TRIAL.parent / "sway/keyboard-state.py").read_bytes()
+        assert keyboard.read_bytes() == (UMBRIEL.parent / "sway/keyboard-state.py").read_bytes()
         keyboard_qml = (home / ".config/quickshell/awtarchy-umbriel/KeyboardLockState.qml").read_text()
         assert '/umbriel/awtarchy/scripts/keyboard-state.py", "--watch"]' in keyboard_qml
         for script in ("hypr_quicksettings_core.sh", "hypr_quicksettings.sh"):
@@ -1077,7 +1078,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
                                   env=env, capture_output=True, text=True, timeout=10)
         assert rejected.returncode != 0
         steam_helper = home / ".config/umbriel/awtarchy/scripts/steam-layout.sh"
-        assert steam_helper.read_bytes() == (TRIAL / "steam-layout.sh").read_bytes()
+        assert steam_helper.read_bytes() == (UMBRIEL / "steam-layout.sh").read_bytes()
         assert os.access(steam_helper, os.X_OK)
         helper = home / ".config/umbriel/awtarchy/scripts/application-state.sh"
         assert helper.is_file()
@@ -1123,7 +1124,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         assert ".config/quickshell/awtarchy-umbriel/Bar.qml" not in adopted
         assert personal.read_text() == "personal Umbriel bar; do not overwrite"
         native = home / ".config/umbriel/config.toml"
-        assert native.read_bytes() == (TRIAL / "native-config.toml").read_bytes()
+        assert native.read_bytes() == (UMBRIEL / "native-config.toml").read_bytes()
         # Older managed profiles included a mixed display+keybinding fragment.
         # The old file remains untouched while only displays become active.
         old_data = ('[output."DP-3"]\nscale = 1.0\n'
@@ -1146,8 +1147,8 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
         original_session = session.read_bytes()
         desired_original = sync.desired_files
 
-        def newer_release(repo, target_home, stage):
-            desired = desired_original(repo, target_home, stage)
+        def newer_release(repo, target_home, stage, *, native_validation=True):
+            desired = desired_original(repo, target_home, stage, native_validation=native_validation)
             desired[session] = desired[session] + b"\n# managed update test\n"
             return desired
 
@@ -1197,7 +1198,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-trial-test-") as temp:
     for script, arg in (("workspace-state.py", None),
                         ("monitor-info.py", "monitors"),
                         ("monitor-info.py", "activeworkspace")):
-        command = [sys.executable, str(TRIAL / script)]
+        command = [sys.executable, str(UMBRIEL / script)]
         if arg: command.append(arg)
         result = subprocess.run(command, env=env, check=True,
                                 capture_output=True, text=True, timeout=10)
@@ -1250,7 +1251,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
                XDG_SESSION_ID="c-test", UMB_SERVICE_MARKER=str(root / "service-started"),
                PATH=str(fakebin), UMB_START_MARKER=str(marker),
                UMB_RECOVERY_MARKER=str(recovery), UMB_AUTH_MARKER=str(root / "auth-started"))
-    first = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+    first = subprocess.run(["bash", str(UMBRIEL / "session.sh")], env=env,
                            capture_output=True, text=True, timeout=12)
     assert first.returncode == 0, first.stderr
     assert marker.read_text().strip() == "attempted"
@@ -1265,7 +1266,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
     (root / "auth-started").unlink()
     marker.unlink()
     env["UMB_AUTH_EXIT"] = "0"
-    primary = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+    primary = subprocess.run(["bash", str(UMBRIEL / "session.sh")], env=env,
                              capture_output=True, text=True, timeout=12)
     assert primary.returncode == 0, primary.stderr
     assert marker.exists()
@@ -1275,7 +1276,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
     (fakebin / "lxqt-policykit-agent").unlink()
     marker.unlink()
     env["UMB_START_EXIT"] = "1"
-    second = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+    second = subprocess.run(["bash", str(UMBRIEL / "session.sh")], env=env,
                             capture_output=True, text=True, timeout=12)
     assert second.returncode == 0, second.stderr
     assert marker.read_text().strip() == "attempted"
@@ -1289,10 +1290,10 @@ with tempfile.TemporaryDirectory(prefix="umbriel-session-start-test-") as temp:
     marker.unlink()
     env["UMB_START_EXIT"] = "0"
     env["UMB_IPC_HANG"] = "1"
-    stuck = subprocess.run(["bash", str(TRIAL / "session.sh")], env=env,
+    stuck = subprocess.run(["bash", str(UMBRIEL / "session.sh")], env=env,
                            capture_output=True, text=True, timeout=12)
     assert stuck.returncode == 0, stuck.stderr
     assert marker.read_text().strip() == "attempted"
     assert "IPC unavailable at autostart" in stuck.stderr
 
-print("PASS: Umbriel trial renderer, IPC adapters, config preservation and bash syntax")
+print("PASS: Umbriel renderer, IPC adapters, config preservation and bash syntax")
