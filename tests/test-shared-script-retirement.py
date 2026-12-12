@@ -120,4 +120,31 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-shared-retire-") as td:
     assert "linked parent directory" in run(home).stdout
     assert old.is_file() and new.is_file()
 
-print("PASS: stock duplicate retired, custom/linked/referenced helpers preserved.")
+# Workspace mixing is retired rather than relocated. Exercise the actual
+# apply-plan dispatch with controlled plan rows and no live-file operations.
+apply_plan = re.search(r"(?ms)^apply_plan\(\) \{\n.*?^\}\n", runtime)
+assert apply_plan
+assert not (ROOT / "config/hypr/scripts/workspace_mix.sh").exists()
+with tempfile.TemporaryDirectory(prefix="awtarchy-workspace-retire-") as td:
+    base = Path(td)
+    legacy = base / "workspace_mix.sh"
+    legacy.write_text("# personal helper\n")
+    plan = base / "plan"
+    script = (
+        'set -Eeuo pipefail\n'
+        'UPDATE_MODE="$1"; PRESERVED=(); FAILED=()\n'
+        'validate_plan_row() { return 0; }\n'
+        'remove_live_file() { return 99; }\n'
+        'rollback_changes() { return 99; }\n'
+        + apply_plan.group() +
+        '\napply_plan "$2"\n'
+        '[[ "${#PRESERVED[@]}" == 1 && "${PRESERVED[0]}" == ".config/hypr/scripts/workspace_mix.sh" ]]\n'
+    )
+    for mode in ("preserve", "reset"):
+        for classification in ("REMOVED", "ORPHANED"):
+            plan.write_text(f"{classification}\t.config/hypr/scripts/workspace_mix.sh\t{legacy}\tunused\tunused\n")
+            subprocess.run(["bash", "-c", script, "_", mode, str(plan)],
+                           check=True, capture_output=True, text=True, timeout=8)
+            assert legacy.read_text() == "# personal helper\n"
+
+print("PASS: stock duplicate retired, custom/linked/referenced helpers preserved; workspace mixing left user-owned.")

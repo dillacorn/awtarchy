@@ -52,11 +52,11 @@ python3 "$src/render-manager.py" --source "$repo/config/hypr/scripts/quickshell.
 bash -n "$temp/quickshell.sh" || { fail 'Rendered manager syntax invalid'; exit 1; }
 # Validate the source config with the source-tree relative include first.
 sway -C -c "$src/config" || { fail 'Sway configuration rejected; nothing changed'; exit 1; }
-sources=(config awtwall.sh session.sh ipc.sh launcher.sh power.sh clipboard.sh notifications.sh quick-settings.sh application-state.sh cursor-theme.sh cursor-theme.py cursor_common.py portal_session.py default-apps.sh mode-state.sh mode-help.sh mode-control.sh portal-chooser.py idle-manager.py idle-action.sh swayidle.conf lock.sh lock-manager.sh lock-capture.sh sensitive-capture.sh runtime-rules.sh position.sh capture.sh keyboard-state.py mime-parity.py login-sound.sh scheduler.sh quicksettings.sh quicksettings.py native-settings.py monitor-info.py workspace-state.py theme-apply.sh theme-colors.sh toggle-utility.py diagnose.sh ddc.sh sway-portals.conf focus-cycle.py screencast-chooser.conf outputs)
+sources=(config desktop-tools.py awtwall.sh session.sh ipc.sh launcher.sh power.sh clipboard.sh notifications.sh quick-settings.sh application-state.sh cursor-theme.sh cursor-theme.py cursor_common.py portal_session.py default-apps.sh mode-state.sh mode-help.sh mode-control.sh portal-chooser.py idle-manager.py idle-action.sh swayidle.conf lock.sh lock-manager.sh lock-capture.sh sensitive-capture.sh runtime-rules.sh position.sh capture.sh keyboard-state.py mime-parity.py login-sound.sh scheduler.sh quicksettings.sh quicksettings.py native-settings.py monitor-info.py workspace-state.py theme-apply.sh theme-colors.sh toggle-utility.py diagnose.sh ddc.sh sway-portals.conf focus-cycle.py screencast-chooser.conf outputs)
 targets=()
 for name in "${sources[@]}"; do
     source_file="$src/$name"
-    case "$name" in cursor_common.py|portal_session.py) source_file="$repo/compositors/$name" ;; esac
+    case "$name" in cursor_common.py|portal_session.py|desktop-tools.py) source_file="$repo/compositors/$name" ;; esac
     [[ -f "$source_file" && ! -L "$source_file" ]] || { fail "Missing source $name"; exit 1; }
     case "$name" in
         config) target="$config_dir/config" ;;
@@ -214,7 +214,7 @@ for i in "${!sources[@]}"; do
     [[ ! -e "$target" ]] || continue
     case "$name" in *.sh) perms=0755 ;; *) perms=0644 ;; esac
     source_file="$src/$name"
-    case "$name" in cursor_common.py|portal_session.py) source_file="$repo/compositors/$name" ;; esac
+    case "$name" in cursor_common.py|portal_session.py|desktop-tools.py) source_file="$repo/compositors/$name" ;; esac
     [[ "$name" == config ]] && source_file="$temp/installed-config"
     install -m "$perms" -- "$source_file" "$target"
 done

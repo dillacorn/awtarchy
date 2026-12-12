@@ -2640,7 +2640,7 @@ reconcile_power_profile_backend() {
 install_sway_repo_dependencies_stage() {
   compositor_has_sway || return 0
   local package
-  for package in sway swaybg swayidle nwg-displays xdg-desktop-portal-wlr quickshell qt6-multimedia qt6-multimedia-ffmpeg foot grim slurp satty wl-clipboard cliphist \
+  for package in sway swaybg swayidle nwg-displays xdg-desktop-portal-wlr quickshell qt6-multimedia qt6-multimedia-ffmpeg foot grim slurp satty wl-clipboard cliphist hyprpicker zbar wf-recorder ffmpeg gammastep \
       xdg-desktop-portal-gtk libnotify jq python pipewire lxqt-policykit playerctl; do
     pacman_install_one "$package" || die "Sway required Arch package failed: $package"
   done
@@ -8569,6 +8569,14 @@ apply_plan() {
     [[ -n "$class" ]] || continue
     validate_plan_row "$class" "$rel" "$local_file" "$target_file" "$baseline_file" \
       || { FAILED+=("${rel:-unsafe-plan-row}"); rollback_changes; return 1; }
+    # Retired workspace mixing is no longer managed. Keep installed copies
+    # even in reset mode: a preserved personal Hyprland config or helper may
+    # still reference them. The new baseline excludes the retired source.
+    if [[ "$rel" == ".config/hypr/scripts/workspace_mix.sh" ]] &&
+       [[ "$class" == REMOVED || "$class" == ORPHANED ]]; then
+      PRESERVED+=("$rel")
+      continue
+    fi
     # Sharing compositor-neutral helpers must never overwrite a customized
     # prior helper or its new destination in preserve mode. Exact managed
     # stock copies still update normally; unknown files are retained.
@@ -11304,6 +11312,27 @@ main() {
   ensure_yazi_ripdrag_dependency_for_target "$target_home"
   ensure_qalc_for_target "$target_home" \
     || die "Qalc is required for the new calculator shortcut; no managed files were changed."
+
+  # Repair portable utility dependencies only for managed optional profiles
+  # and only when the exact selected release ships the shared adapter.
+  if [[ -f "$repo_dir/compositors/desktop-tools.py" && ! -L "$repo_dir/compositors/desktop-tools.py" ]] &&
+     { { pacman -Qq sway >/dev/null 2>&1 &&
+         [[ -f "$target_home/.local/state/awtarchy/sway-managed-baseline.json" &&
+            ! -L "$target_home/.local/state/awtarchy/sway-managed-baseline.json" ]]; } ||
+       { { pacman -Qq umbriel >/dev/null 2>&1 || pacman -Qq umbriel-git >/dev/null 2>&1; } &&
+         [[ -f "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+            ! -L "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" ]]; }; }; then
+    local tool_pkg
+    for tool_pkg in hyprpicker zbar wf-recorder ffmpeg gammastep; do
+      pacman -Qq "$tool_pkg" >/dev/null 2>&1 && continue
+      log "Installing managed desktop utility dependency: $tool_pkg"
+      update_pacman_install_with_404_recovery root /usr/bin/pacman "$tool_pkg" ||
+        die "Could not install $tool_pkg; no managed configurations changed."
+      pacman -Qq "$tool_pkg" >/dev/null 2>&1 ||
+        die "Desktop utility dependency installation could not be verified: $tool_pkg"
+      record_managed_packages "$tool_pkg"
+    done
+  fi
 
   # Only an installed managed Umbriel profile using this new helper needs wtype.
   if [[ -f "$repo_dir/compositors/umbriel/mouse_modifier.py" &&

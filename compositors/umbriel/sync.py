@@ -217,6 +217,9 @@ def desired_files(repo: Path, home: Path, stage: Path, *,
         config / "umbriel/config.toml": src / "native-config.toml",
         target_config / "config.toml": src / "config.toml",
     }
+    for index in range(1, 10):
+        name = f"vibrance-{index}.glsl"
+        sources[target_config / name] = src / name
     # A separate, display-only include avoids inherited keybind conflicts.
     # Existing Umbriel state takes priority on every subsequent update.
     display, source = display_profile(repo, home, target)
@@ -272,6 +275,7 @@ def desired_files(repo: Path, home: Path, stage: Path, *,
         sources[target_scripts / name] = src / name
     sources[target_scripts / "cursor_common.py"] = repo / "compositors/cursor_common.py"
     sources[target_scripts / "portal_session.py"] = repo / "compositors/portal_session.py"
+    sources[target_scripts / "desktop-tools.py"] = repo / "compositors/desktop-tools.py"
     # Native wrapper dispatches Quickshell save/copy/reset through the one
     # shared implementation; its compositor-specific manager path is explicit.
     # Default applications are a genuinely shared helper, not Hyprland state.
@@ -374,6 +378,9 @@ def desired_files(repo: Path, home: Path, stage: Path, *,
             dest = testroot / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
+        for index in range(1, 10):
+            name = f"vibrance-{index}.glsl"
+            (testroot / "awtarchy/config" / name).write_bytes(result[target_config / name])
         env = dict(os.environ)
         env["XDG_CONFIG_HOME"] = str(testroot.parent)
         check = subprocess.run(["umbriel", "config", "validate"], env=env,
@@ -666,6 +673,14 @@ def reconcile_profile(repo, home, mode, transaction, *, reset_managed=False, liv
             dest.parent.mkdir(parents=True, exist_ok=True)
             tomllib.loads(data.decode("utf-8"))
             dest.write_bytes(data)
+        for index in range(1, 10):
+            name = f"vibrance-{index}.glsl"
+            target = target_root / "config" / name
+            resetting_shader = target in reset_paths
+            data = desired[target] if resetting_shader else personalized.get(target, desired[target])
+            if not resetting_shader and target.exists() and baseline.get(str(target.relative_to(home))) != digest(target.read_bytes()):
+                data = target.read_bytes()
+            (root / target.relative_to(native.parent)).write_bytes(data)
         optional = target_root / "config/display-settings.toml"
         if optional.is_symlink() or (optional.exists() and
                 (not optional.is_file() or optional.stat().st_uid != os.geteuid())):

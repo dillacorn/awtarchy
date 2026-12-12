@@ -1885,3 +1885,6 @@ fbda956f9d1ca454a5cfe84e20083b5870445f0ce374291950326f39d5ea48d3	.config/hypr/hy
 f204cfa67d2d20edaf0be5821ed2215cba96047e3d40d6eeb99f6fd097e66644	.config/hypr/scripts/hypr_quicksettings_core.sh
 e4c68b23e025970885c4ecd1120d410f35737c1e349ce362a114763ea0b598d7	.config/hypr/scripts/quickshell_lockscreen_wallpaper_picker.sh
 6b9cc76c3e21f7ccd60e2c855ae864ce908e79b9e4d73f640e4d4e20771bd2f1	.local/share/applications/awtwall.desktop
+
+# Retire workspace mixing and align native compositor keyboard shortcuts.
+7e9a613cbb6d6ca7de3f0726c44a0b832ca3726bae367e1ac9c4e83aff263250	.config/hypr/hyprland.lua

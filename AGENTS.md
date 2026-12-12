@@ -406,9 +406,13 @@ upgrade paths, and test optional-compositor-only installations.
 
 ### Mandatory compositor-parity integration contract
 
-Integrating a new compositor is a complete **Hyprland feature migration**,
-not merely a successful compositor/session startup. Perform this audit for
-every optional compositor when building, upgrading or debugging it:
+Integrating a new compositor requires a complete audit of shared Hyprland
+desktop behavior, not merely a successful compositor/session startup.
+Parity does not require duplicating every compositor-specific feature.
+Preserve working native pointer behavior unless a defect is demonstrated;
+maintainer-accepted differences are intentional, not migration backlog.
+Perform this audit for every optional compositor when building, upgrading
+or debugging it:
 
 1. Read the **entire** `config/hypr/hyprland.lua`, including generated bind
    loops, default/noalt/mouse/vm submaps, window rules, display preferences,
@@ -424,8 +428,9 @@ every optional compositor when building, upgrading or debugging it:
    Bluetooth, themes, brightness, screen capture, screen sharing and lock.
    Verify the keyboard shortcut **and** UI button for each action.
 4. Classify each behavior as **native parity**, **adapted parity**,
-   **upstream limitation**, or **not implemented**. Do not claim unsupported
-   operations work. Expose honest limitation text and preserve alternatives.
+   **upstream limitation**, **intentional difference**, or **not implemented**.
+   Do not claim unsupported operations work. Expose honest limitation text
+   and preserve alternatives; do not add workarounds for accepted differences.
 5. Verify current upstream IPC and Wayland behavior, including success with
    empty stdout, exact window identity, focus, placement, modifier grabs,
    and layer-shell geometry. A spawned process is not evidence of a floating

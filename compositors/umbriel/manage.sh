@@ -108,7 +108,7 @@ bash -n "$reconciler"
 AWTARCHY_RUNTIME="$runtime" bash "$reconciler" --umbriel-stable
 # Keep Awtarchy's existing Qt5/Qt6 dark palette usable even when the user
 # installed Umbriel without selecting the Hyprland package group.
-for app in quickshell foot wdisplays swayidle jq python wtype wl-clipboard cliphist xdg-desktop-portal-gtk grim slurp satty polkit python-gobject lxqt-policykit \
+for app in quickshell foot wdisplays swayidle jq python wtype wl-clipboard cliphist xdg-desktop-portal-gtk grim slurp satty hyprpicker zbar wf-recorder ffmpeg gammastep polkit python-gobject lxqt-policykit \
     qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia qt5-wayland qt6-wayland \
     papirus-icon-theme materia-gtk-theme pcmanfm-qt; do
     if ! pacman -Qq "$app" >/dev/null 2>&1; then
@@ -133,6 +133,9 @@ trap 'rm -rf -- "$check"' EXIT
 mkdir -p "$check/umbriel/awtarchy/config"
 cp -- "$repo/compositors/umbriel/native-config.toml" "$check/umbriel/config.toml"
 cp -- "$repo/compositors/umbriel/config.toml" "$check/umbriel/awtarchy/config/config.toml"
+for index in {1..9}; do
+    cp -- "$repo/compositors/umbriel/vibrance-$index.glsl" "$check/umbriel/awtarchy/config/"
+done
 # Validate all included TOML paths, not just the main config. Other source
 # profiles are tested by sync.py; these stubs only let native parsing proceed.
 for include in theme.toml display.toml capture-rules.toml floating-rules.toml game-cursor-rules.toml; do

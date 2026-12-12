@@ -167,7 +167,7 @@ drop_pkg() {
 if [[ "$operation" == install-sway ]]; then
   for pkg in sway swaybg swayidle nwg-displays xdg-desktop-portal-wlr \
       quickshell qt6-multimedia qt6-multimedia-ffmpeg foot \
-      grim slurp satty wl-clipboard cliphist xdg-desktop-portal-gtk \
+      grim slurp satty wl-clipboard cliphist hyprpicker zbar wf-recorder ffmpeg gammastep xdg-desktop-portal-gtk \
       libnotify jq python pipewire polkit python-gobject lxqt-policykit playerctl \
       qt5ct qt6ct kvantum kvantum-qt5 kvantum-theme-materia \
       qt5-wayland qt6-wayland papirus-icon-theme materia-gtk-theme \
@@ -223,6 +223,7 @@ elif [[ "$operation" == update-sway ]]; then
   fi
   # Install the Sway-native monitor editor before its shortcut becomes active.
   add_pkg nwg-displays
+  for pkg in hyprpicker zbar wf-recorder ffmpeg gammastep; do add_pkg "$pkg"; done
   # Apply the branch-current diff; no package operations or compositor
   # removals are reachable through this branch.
   python3 "$repo/compositors/sway/sync.py" apply --repo "$repo"

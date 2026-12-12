@@ -32,14 +32,19 @@ assert 'home / ".config/sway/awtarchy/assets/awtarchy-login.mp3"' in sync
 source_manifest = re.search(r"^sources=\(([^)]*)\)$", setup, re.M)
 ddc_manifest = re.search(r"^ddc_sources=\(([^)]*)\)$", setup, re.M)
 assert source_manifest and ddc_manifest, "Sway setup inventory changed"
-available = set(shlex.split(source_manifest.group(1)))
-available.update(shlex.split(ddc_manifest.group(1)))
-available.add("quickshell.sh")  # Rendered by the managed Quickshell generator.
+native_sources = set(shlex.split(source_manifest.group(1)))
+ddc_sources = set(shlex.split(ddc_manifest.group(1)))
+shared_sources = {"cursor_common.py", "portal_session.py", "desktop-tools.py"}
+assert shared_sources <= native_sources
+assert not native_sources & ddc_sources
+available = native_sources | ddc_sources | {"quickshell.sh"}
 native_calls = set(re.findall(r"\$trial/([a-zA-Z0-9_-]+\.(?:sh|py))", sway_config))
 assert native_calls <= available, sorted(native_calls - available)
-for name in native_calls:
-    if name != "quickshell.sh":
-        assert (SWAY / name).is_file() or (ROOT / "config/hypr/scripts" / name).is_file()
+for name in native_calls - {"quickshell.sh"}:
+    source_dir = (SWAY.parent if name in shared_sources else
+                  ROOT / "config/hypr/scripts" if name in ddc_sources else SWAY)
+    source = source_dir / name
+    assert source.is_file() and not source.is_symlink(), str(source)
 assert "awtarchy-trial/" not in sway_config, "Active Sway keybinds call retired paths"
 
 picker_conf = read(SWAY / "screencast-chooser.conf")

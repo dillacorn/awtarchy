@@ -21,7 +21,6 @@ shell_sources=(
   config/hypr/scripts/sunshine_awtarchy_setup.sh
   config/hypr/scripts/sunshine_autostart.sh
   config/hypr/scripts/vibrance_shader.sh
-  config/hypr/scripts/workspace_mix.sh
   config/hypr/scripts/zoom.sh
   config/hypr/scripts/quickshell_bar_restore.sh
   config/hypr/scripts/quickshell_battery_care.sh

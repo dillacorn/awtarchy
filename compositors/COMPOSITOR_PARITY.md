@@ -89,19 +89,24 @@ display state takes priority. These source checks do not prove live behavior.
 
 | Hyprland shortcut family | Sway | Umbriel |
 | --- | --- | --- |
-| Launcher Alt+P / Super+D; Super+Shift+Space as extra alias | Quickshell, no Fuzzel | Quickshell, no Fuzzel |
-| Power, clipboard, notifications, theme, browser, terminal, file manager | Adapted Quickshell/Foot | Adapted Quickshell/Foot |
+| Launcher Alt+P / Super+D (NoAlt: Super+D) | Quickshell, no extra alias | Quickshell, no extra alias |
+| Power, clipboard, notifications, theme, browser, terminal, file manager | Adapted Quickshell; ordinary terminal uses shared default-app resolver | Adapted Quickshell; ordinary terminal uses shared default-app resolver |
 | Theme selection across compositor relogin | Restores `active-theme-sway` (first-install fallback: `active-theme`); Foot/Micro and Sway Quickshell palette restored before shell start | Restores `active-theme-umbriel` (first-install fallback: `active-theme`); Foot/Micro, Umbriel Quickshell and native border palette restored before shell start |
 | Super+Alt+E lockscreen layout editor; Super+Alt+Equal/Minus output brightness | Adapted compositor-local IPC and Sway-aware DDC | Adapted compositor-local IPC and Umbriel-aware DDC |
 | Super+W/Shift+W/Ctrl+W/Alt+W wallpaper picker/random variants | Awtwall via packaged-binary preference | Awtwall via packaged-binary preference |
 | Window focus/move arrows + hjkl; numbered workspaces, transfers, display moves | Native Sway (including Ctrl+Shift+brackets) | Native Umbriel (including Ctrl+Shift+brackets) |
 | Alt/Super+Ctrl window resize; Alt+Y/O/U/I; Super equivalents in noalt | Native shrink/grow 30 px | Divider-direction-aware Dwindle helper; native fractional floating resize |
 | Alt+Shift+R / Super+Shift+R flip focused split | `split toggle`; explicit reload moved to Super+Alt+Shift+R | `layout-toggle-split` |
-| Alt+R / Super+R Hyprland `swapsplit` | Approximate `split toggle`, not child-swap parity | No exact native child-swap shortcut |
+| Alt+R / Super+R Hyprland `swapsplit` | Native swap of two immediate tiled siblings; non-binary and ambiguous cases unchanged | Native directional swap only when exactly two ordinary visible Dwindle tiles prove the split; nested topology not exposed; ambiguous cases unchanged |
 | Alt+Tab, floating/fullscreen, scratchpad, pinned, window switching | Native or Sway-only helper, geometry differences | Native or Umbriel helper, geometry differences |
-| Default/noalt/mouse/vm modes | Native modes; Super-mouse required for window dragging in all modes | Native submaps; mouse mode holds the configured virtual pointer modifier; other modes use native modifiers |
+| Default/noalt/mouse/vm modes | Native modes; one global native pointer modifier, Super by stock policy; no simultaneous Alt/Super or Super+Alt modifier parity | Native submaps; mouse mode holds the configured virtual pointer modifier; one native pointer modifier (Alt default, Super alternate modes); no simultaneous Alt/Super or VM Super+Alt pointer parity |
 | Media keys | Shared Spotify / YouTube Music / other play-pause priority; native window PID adapter and metadata fallback | Same shared priority and native PID adapter; next/previous remain native playerctl |
-| Hypr-specific Hyprbars, color picker, shader vibrance/sunset, zoom, workspace mixing, GIF, QR and debug keys | **Not ported**; no invented unsafe stand-ins | **Not ported**; no invented unsafe stand-ins |
+| Desktop zoom | No native pointer-following magnification | Native Super+Equal/Minus/Backspace in default/noalt; advanced steps and rigid toggle not ported |
+| Super+Alt+Q force kill | Not ported; native kill is graceful close | Native focused-client window-kill (not a pointer picker), no repeat, default/noalt only |
+| Color picker, QR scan, GIF capture, debug | Same picker and shared native capture adapter; QR/GIF also in VM; native version/window diagnostics | Same picker and shared native capture adapter; QR/GIF also in VM; native window diagnostics; Super+F12 reserved for game cursor confinement |
+| Night light manual temperature | Session-owned Wayland gamma client, 250K adjustments and toggle; no Hyprland schedule import | Same; hardware gamma/HDR support depends on output; no Hyprland schedule import |
+| Digital vibrance | Stock Sway has no compositor screen shader | Native screen presets with Hyprland strengths, initially off; personal effects are preserved. Session-local selection; active effects disable direct scanout |
+| Additional documented shortcuts | Print screenshot and Super+Alt+Shift+R reload | Print screenshot and game cursor confinement (Super+F12; Super+Alt+F12 in mouse/VM) |
 | Hyprland power-menu-fast raw-key submap | Quickshell power menu; exact raw-key sequence unverified | L/H/R/S/O/Z command and rendered-QML keyboard contracts tested offline; actual input focus/runtime unverified |
 | Native secure lock and guarded idle suspend | Sway private lock manager and `swayidle` with manual/OBS/Teams and explicit mapped game/visible playing video guards; native Firefox Wayland idle-inhibit env, deferred suspend retry and input-only four-hour display guard (runtime verify) | Umbriel private secure lock manager and `swayidle` (3m/4m/9m), native DPMS, Keep Awake/OBS/Teams/logind and explicit mapped game/visible playing video guards; native Firefox Wayland idle-inhibit env, deferred suspend retry and input-only four-hour display guard (GPU runtime verify) |
 | Initial lock password-feedback display | Focused output captured from Sway IPC before WlSessionLock; mask-only feedback routed to that display, safe fallback; runtime verify | Focused output captured from Umbriel IPC before WlSessionLock; mask-only feedback routed to that display, safe fallback; runtime verify |
@@ -109,6 +114,14 @@ display state takes priority. These source checks do not prove live behavior.
 Retired Fuzzel is deliberately excluded from the Sway/Umbriel installer
 package lists, setup prerequisites and keybindings. Historical cleanup
 and obsolete-package references in the Awtarchy updater remain intentional.
+The shared optional-compositor capture adapter uses the same Wayland capture protocols as existing screenshots. QR copies decoded text only; GIF records a selected region, stops on repeat or after ten minutes, and encodes locally. Night light uses a session-scoped transient gamma service; an active service is not proof of a physical gamma ramp change. No personal gamma process or remote service is stopped. Manual color and capture behavior still require physical testing.
+
+Advanced magnification controls, Hyprbars, the Hyprland force-kill pointer picker
+and simultaneous mouse modifiers are intentional compositor differences, not
+outstanding parity requirements. Preserve native zoom and Umbriel game cursor
+confinement. Workspace mixing is retired from managed Hyprland configuration;
+installed personal copies remain untouched.
+
 Live validation must still confirm the Quickshell editor, wallpaper, resize
 repeats, mode transitions, display-targeted DDC and effective includes.
 

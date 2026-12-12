@@ -48,21 +48,36 @@ with tempfile.TemporaryDirectory() as temp:
     assert tomllib.loads(merged.decode())["keybinds"]["Super+1"] == "workspace-switch 1 --create"
 
 
-# The prior Qalc binding lacked live calculation in every native mode.
-# Reconcile the previous stock using the existing saved snapshot, retaining
-# unrelated user edits while updating the exact four default bindings.
-qalc_new = b"spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
-qalc_old = b"spawn foot --app-id awtarchy-qalc qalc"
+# Migrate both historical Qalc commands: the original non-autocalculating
+# invocation and the later Hyprland-dependent wrapper. Native Umbriel must
+# not need Hyprland files. Preserve unrelated user edits in both migrations.
+qalc_new = b"spawn foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
+qalc_legacy = (
+    b"spawn foot --app-id awtarchy-qalc qalc",
+    b"spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh",
+)
+qalc_keys = {"Alt+Shift+C", "Super+Shift+C", "submap[noalt],Super+Shift+C",
+             "submap[vm],Super+Alt+C"}
+
+def assert_qalc_bindings(data):
+    bindings = tomllib.loads(data.decode())["keybinds"]
+    assert {key for key, action in bindings.items() if action == qalc_new.decode()} == qalc_keys
+    assert b"qalc-terminal.sh" not in data
+
+assert_qalc_bindings(stock)
 assert stock.count(qalc_new) == 4
-qalc_previous = stock.replace(qalc_new, qalc_old)
-with tempfile.TemporaryDirectory() as temp:
-    state = Path(temp)
-    stock_path(state, qalc_previous).write_bytes(qalc_previous)
-    personal = qalc_previous.replace(b"gap = 6\n", b"gap = 12\n", 1)
-    updated, _ = merge_config(ROOT, state, hashlib.sha256(qalc_previous).hexdigest(),
-                              personal, stock)
-    assert updated.count(qalc_new) == 4 and qalc_old not in updated
-    assert tomllib.loads(updated.decode())["layout"]["gap"] == 12
+for qalc_old in qalc_legacy:
+    qalc_previous = stock.replace(qalc_new, qalc_old)
+    with tempfile.TemporaryDirectory() as temp:
+        state = Path(temp)
+        stock_path(state, qalc_previous).write_bytes(qalc_previous)
+        personal = qalc_previous.replace(b"gap = 6\n", b"gap = 12\n", 1)
+        updated, _ = merge_config(ROOT, state, hashlib.sha256(qalc_previous).hexdigest(),
+                                  personal, stock)
+        assert_qalc_bindings(updated)
+        assert updated.count(qalc_new) == 4 and qalc_old not in updated
+        assert tomllib.loads(updated.decode())["layout"]["gap"] == 12
+
 
 # Direct modifier edits on the immediate previous stock must migrate without
 # losing unrelated personal settings or subsequent mode-specific edits.

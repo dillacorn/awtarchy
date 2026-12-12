@@ -103,7 +103,6 @@ for key, expected in {
 # Hyprland hotkey parity: no retired Fuzzel dependency or accidental
 # compositor reload on the split-orientation shortcut.
 expected_parity = {
-    "Mod4+Shift+space": "exec bash $trial/ipc.sh launcher toggle",
     "Mod4+Shift+w": "exec bash $trial/awtwall.sh --random-current",
     "Mod4+Control+w": "exec bash $trial/awtwall.sh --random-all",
     "Mod4+Mod1+w": "exec bash $trial/awtwall.sh --random-all-different",
@@ -130,7 +129,6 @@ for entry in ("shared_wireguard_source", "shared_wireguard_target",
 assert 'result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"]' in (TRIAL / "sync.py").read_text()
 assert '"/hypr/scripts/quickshell_wireguard.sh": "/awtarchy/scripts/quickshell_wireguard.sh"' in (TRIAL / "render-quickshell.py").read_text()
 assert "foot fuzzel" not in setup
-assert "sources=(config awtwall.sh session.sh" in setup
 assert 'login_audio_target="$config/sway/awtarchy/assets/awtarchy-login.mp3"' in setup
 assert '".config/sway/awtarchy/assets/awtarchy-login.mp3"' in (TRIAL / "sync.py").read_text()
 for entry in ("shared_awtwall_source", "shared_awtwall_target",
@@ -466,14 +464,17 @@ match = re.search(r"^sources=\(([^)]*)\)$", setup, flags=re.MULTILINE)
 assert match is not None
 names = shlex.split(match.group(1))
 assert len(names) == len(set(names))
-assert "config" in names and "sway-portals.conf" in names
-assert "toggle-utility.py" in names and "theme-colors.sh" in names
+assert {"config", "sway-portals.conf", "awtwall.sh", "session.sh",
+        "toggle-utility.py", "theme-colors.sh", "cursor-theme.py"} <= set(names)
+shared_sources = {"cursor_common.py", "portal_session.py", "desktop-tools.py"}
+assert shared_sources <= set(names)
+# Both setup loops must use the compositor-neutral source for these helpers.
+routing = 'case "$name" in cursor_common.py|portal_session.py|desktop-tools.py) source_file="$repo/compositors/$name" ;; esac'
+assert setup.count(routing) == 2
 for name in names:
-    assert name and "/" not in name, name
-    source = TRIAL.parent / name if name in ("cursor_common.py", "portal_session.py") else TRIAL / name
+    assert re.fullmatch(r"[a-zA-Z0-9._-]+", name), name
+    source = (TRIAL.parent if name in shared_sources else TRIAL) / name
     assert source.is_file() and not source.is_symlink(), name
-assert "cursor_common.py" in names and "cursor-theme.py" in names
-assert "portal_session.py" in names
 sync = (TRIAL / "sync.py").read_text(encoding="utf-8")
 assert ".config/sway/awtarchy/config/config" in sync
 

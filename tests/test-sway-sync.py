@@ -31,6 +31,9 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     with tempfile.TemporaryDirectory(prefix="sway-render-test-") as stage:
         desired = sway_sync.expected_files(ROOT, home, Path(stage))
 
+    desktop_tools = home / ".config/sway/awtarchy/scripts/desktop-tools.py"
+    assert desired[desktop_tools] == (ROOT / "compositors/desktop-tools.py").read_bytes()
+
     # Screenshot audio is required by Sway capture and Sound Settings.
     # This must be present in the updater inventory, not just setup.sh.
     screenshot_helper = home / ".config/sway/awtarchy/scripts/screenshot_sound.sh"

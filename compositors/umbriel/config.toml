@@ -297,6 +297,43 @@ numlock_toggle = false
 # DEFAULT MODE (ALT modifier; SUPER app/meta)
 # ───────────────────────────────────────────────────────────────────────────────
 
+# Native screen effects are defined but disabled until explicitly selected.
+[effects.preset.awtarchy-vibrance-1]
+kind = "screen"
+shader = "vibrance-1.glsl"
+
+[effects.preset.awtarchy-vibrance-2]
+kind = "screen"
+shader = "vibrance-2.glsl"
+
+[effects.preset.awtarchy-vibrance-3]
+kind = "screen"
+shader = "vibrance-3.glsl"
+
+[effects.preset.awtarchy-vibrance-4]
+kind = "screen"
+shader = "vibrance-4.glsl"
+
+[effects.preset.awtarchy-vibrance-5]
+kind = "screen"
+shader = "vibrance-5.glsl"
+
+[effects.preset.awtarchy-vibrance-6]
+kind = "screen"
+shader = "vibrance-6.glsl"
+
+[effects.preset.awtarchy-vibrance-7]
+kind = "screen"
+shader = "vibrance-7.glsl"
+
+[effects.preset.awtarchy-vibrance-8]
+kind = "screen"
+shader = "vibrance-8.glsl"
+
+[effects.preset.awtarchy-vibrance-9]
+kind = "screen"
+shader = "vibrance-9.glsl"
+
 [keybinds]
 
 # Quickshell controls, application launchers, utilities and screenshots
@@ -304,10 +341,9 @@ numlock_toggle = false
 "Super+Alt+B" = "spawn qs -c awtarchy-umbriel ipc call control rotateBarFocused"
 "Super+Ctrl+B" = "spawn qs -c awtarchy-umbriel ipc call control flipBarFocused"
 "Super+Alt+Ctrl+B" = "spawn qs -c awtarchy-umbriel ipc call control toggleBarAutoHideFocused"
-"Super+Return" = "spawn foot"
-"Alt+Shift+Return" = "spawn foot"
-"Super+Shift+Return" = "spawn foot"
-"Alt+Return" = "spawn foot"
+"Super+Return" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
+"Alt+Shift+Return" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
+"Super+Shift+Return" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
 "Super+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "Super+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh powermenu begin"
@@ -324,7 +360,6 @@ numlock_toggle = false
 "Super+BackSpace" = { action = "zoom-reset", repeat = false }
 "Super+T" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh themes toggle"
 "Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py displays"
-"Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "Super+E" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 "Super+Shift+E" = "spawn foot yazi"
 "Super+B" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
@@ -344,27 +379,41 @@ numlock_toggle = false
 "Super+Alt+L" = "spawn smtty -S -l"
 "Super+Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty-O"
 "Super+Alt+K" = "spawn smtty -k"
-"Alt+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
-"Super+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
+"Alt+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
+"Super+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
 "Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
 "Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
 "Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display"
 "Super+Shift+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display-copy"
+"Super+I" = { action = "spawn hyprpicker -a -f hex", repeat = false }
+"Super+S" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py qr", repeat = false }
+"Super+Shift+G" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py gif", repeat = false }
+"Super+Ctrl+F12" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py debug", repeat = false }
+"Super+Alt+Ctrl+BracketRight" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py night-light up", repeat = false }
+"Super+Alt+Ctrl+BracketLeft" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py night-light down", repeat = false }
+"Super+Alt+Ctrl+N" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py night-light toggle", repeat = false }
+"Super+Alt+BracketRight" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance up", repeat = false }
+"Super+Alt+BracketLeft" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance down", repeat = false }
+"Super+Alt+BackSlash" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance toggle", repeat = false }
+"Super+Alt+Ctrl+V" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance toggle", repeat = false }
+"Super+R" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py swap", repeat = false }
+"Alt+R" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py swap", repeat = false }
 "Print" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh print"
 
 # Window management
 "Super+Q" = "window-close"
 "Super+Shift+Q" = "window-close"
+# Native focused-client force kill; unlike Hyprland this is not a pointer picker.
+"Super+Alt+Q" = { action = "window-kill", repeat = false }
 "Alt+Shift+Q" = "window-close"
 "Alt+F4" = "window-close"
-"Super+Escape" = "session-quit"
 "Alt+Tab" = "window-focus-next"
 "Alt+Shift+Tab" = "window-focus-previous"
 "Super+F" = "window-toggle-floating"
 "Alt+F" = "window-toggle-floating"
 "Super+Ctrl+F" = "window-toggle-fullscreen"
-# Umbriel can toggle Dwindle split orientation but cannot exactly swap
-# the two children of the focused Hyprland split with a single native action.
+# Split orientation is native. Desktop tools swap only a provable two-window
+# Dwindle split; nested split topology is not exported.
 "Alt+Shift+R" = "layout-toggle-split"
 "Super+Shift+R" = "layout-toggle-split"
 "Alt+Ctrl+F" = "window-toggle-fullscreen"
@@ -544,15 +593,14 @@ numlock_toggle = false
 "submap[noalt],Super+Alt+L" = "spawn smtty -S -l"
 "submap[noalt],Super+Alt+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty-O"
 "submap[noalt],Super+Alt+K" = "spawn smtty -k"
-"submap[noalt],Super+Return" = "spawn foot"
-"submap[noalt],Super+Shift+Return" = "spawn foot"
+"submap[noalt],Super+Return" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
+"submap[noalt],Super+Shift+Return" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
 "submap[noalt],Super+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[noalt],Super+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh powermenu begin"
 "submap[noalt],Super+N" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications toggle"
 "submap[noalt],Super+C" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh clipboard toggle"
 "submap[noalt],Super+T" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh themes toggle"
 "submap[noalt],Super+Ctrl+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py displays"
-"submap[noalt],Super+Shift+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[noalt],Super+E" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 "submap[noalt],Super+Shift+E" = "spawn foot yazi"
 "submap[noalt],Super+B" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
@@ -563,16 +611,29 @@ numlock_toggle = false
 "submap[noalt],Super+O" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py opencode"
 "submap[noalt],Super+Shift+M" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py maccel"
 "submap[noalt],Super+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
-"submap[noalt],Super+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
+"submap[noalt],Super+Shift+C" = "spawn foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
 "submap[noalt],Super+Shift+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
 "submap[noalt],Super+Shift+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
 "submap[noalt],Super+Shift+F" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display"
 "submap[noalt],Super+Shift+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display-copy"
+"submap[noalt],Super+I" = { action = "spawn hyprpicker -a -f hex", repeat = false }
+"submap[noalt],Super+S" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py qr", repeat = false }
+"submap[noalt],Super+Shift+G" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py gif", repeat = false }
+"submap[noalt],Super+Ctrl+F12" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py debug", repeat = false }
+"submap[noalt],Super+Alt+Ctrl+BracketRight" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py night-light up", repeat = false }
+"submap[noalt],Super+Alt+Ctrl+BracketLeft" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py night-light down", repeat = false }
+"submap[noalt],Super+Alt+Ctrl+N" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py night-light toggle", repeat = false }
+"submap[noalt],Super+Alt+BracketRight" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance up", repeat = false }
+"submap[noalt],Super+Alt+BracketLeft" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance down", repeat = false }
+"submap[noalt],Super+Alt+BackSlash" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance toggle", repeat = false }
+"submap[noalt],Super+Alt+Ctrl+V" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py vibrance toggle", repeat = false }
+"submap[noalt],Super+R" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py swap", repeat = false }
 "submap[noalt],Print" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh print"
 "submap[noalt],Super+Q" = "window-close"
 "submap[noalt],Super+Tab" = "window-focus-next"
 "submap[noalt],Super+Shift+Tab" = "window-focus-previous"
 "submap[noalt],Super+Shift+Q" = "window-close"
+"submap[noalt],Super+Alt+Q" = { action = "window-kill", repeat = false }
 "submap[noalt],Super+F" = "window-toggle-floating"
 "submap[noalt],Super+Ctrl+F" = "window-toggle-fullscreen"
 "submap[noalt],Super+Shift+R" = "layout-toggle-split"
@@ -667,13 +728,14 @@ numlock_toggle = false
 "submap[vm],Super+Alt+F" = "window-toggle-floating"
 "submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
 "submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
-"submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
-"submap[vm],Super+Alt+Return" = "spawn foot"
+"submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
+"submap[vm],Super+Alt+Return" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
 "submap[vm],Super+Alt+Space" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh notifications hideFirstPopup"
 "submap[vm],Super+Alt+X" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh area"
 "submap[vm],Super+Alt+S" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh window"
 "submap[vm],Super+Alt+D" = "spawn bash ~/.config/umbriel/awtarchy/scripts/capture.sh display-copy"
-"submap[vm],Super+Alt+Ctrl+F" = "window-toggle-fullscreen"
+"submap[vm],Super+Alt+Ctrl+S" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py qr", repeat = false }
+"submap[vm],Super+Alt+G" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/desktop-tools.py gif", repeat = false }
 "submap[vm],Super+Alt+Ctrl+V" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wiremix"
 "submap[vm],Super+Alt+1" = "workspace-switch 1 --create"
 "submap[vm],Super+Alt+Shift+1" = "window-move-to-workspace-silent 1 --create"

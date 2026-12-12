@@ -80,7 +80,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
         game_default = game_rules.read_bytes()
         assert game_default == b"# Awtarchy game cursor lock: disabled.\n"
         game_helper = config_root / "scripts/game-cursor-lock.py"
-        for new_file in (game_rules, game_helper):
+        # Shader presets and desktop tools were introduced after the flat
+        # layout. Model their absence, not an invented legacy installation.
+        shaders = [structured / f"vibrance-{index}.glsl" for index in range(1, 10)]
+        desktop_tools = config_root / "scripts/desktop-tools.py"
+        for new_file in (game_rules, game_helper, desktop_tools, *shaders):
             hashes.pop(str(new_file.relative_to(home)))
             new_file.unlink()
         native.write_bytes(native.read_bytes().replace(
@@ -150,6 +154,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-config-layout-") as temp:
         # subsequent opt-out must both survive ordinary updates.
         assert game_rules.read_bytes() == game_default
         assert game_helper.is_file()
+        assert desktop_tools.read_bytes() == (ROOT / "compositors/desktop-tools.py").read_bytes()
+        for shader in shaders:
+            assert shader.read_bytes() == (ROOT / "compositors/umbriel" / shader.name).read_bytes()
+            assert not (config_root / shader.name).exists()
+        assert not (config_root / desktop_tools.name).exists()
         cursor_spec = importlib.util.spec_from_file_location("legacy_cursor_lock", game_helper)
         cursor = importlib.util.module_from_spec(cursor_spec)
         cursor_spec.loader.exec_module(cursor)

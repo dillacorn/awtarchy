@@ -30,7 +30,7 @@ reject_text() {
     fi
 }
 
-for file in "$VIBRANCE" "$WORKSPACE_MIX" "$ZOOM" "$SUNSHINE" "$RESIZE" "$STEAM_NOTES"; do
+for file in "$VIBRANCE" "$ZOOM" "$SUNSHINE" "$RESIZE" "$STEAM_NOTES"; do
     [[ -f "$file" ]] || fail "missing target: $file"
 done
 
@@ -40,15 +40,10 @@ reject_text "$VIBRANCE" 'hyprctl keyword' '#258 vibrance helper still uses hyprc
 require_text "$VIBRANCE" "hyprctl eval \"hl.config({ decoration = { screen_shader = \$(lua_quote \"\$SHADER\") } })\"" '#258 live vibrance enable is not Lua-native'
 require_text "$VIBRANCE" "screen_shader = ''" '#258 live vibrance disable is not Lua-native'
 
-# #259: temporary dwindle changes and restoration must use Lua runtime config.
-reject_text "$WORKSPACE_MIX" 'hyprctl keyword' '#259 workspace mix still uses hyprctl keyword'
-require_text "$WORKSPACE_MIX" "hyprctl eval \"hl.config({ dwindle = { \${key} = \${lua_value} } })\"" '#259 workspace mix does not use Lua runtime config'
-require_text "$WORKSPACE_MIX" 'dwindle.use_active_for_splits) key="use_active_for_splits"' '#259 use_active_for_splits mapping is missing'
-require_text "$WORKSPACE_MIX" 'dwindle.preserve_split) key="preserve_split"' '#259 preserve_split mapping is missing'
-require_text "$WORKSPACE_MIX" 'action="enable"' '#259 workspace mix does not explicitly enable saved float/pseudo state'
-require_text "$WORKSPACE_MIX" 'action="disable"' '#259 workspace mix does not explicitly disable saved float/pseudo state'
-reject_text "$WORKSPACE_MIX" 'action="set"' '#259 workspace mix still uses non-idempotent set action for toggle-style dispatchers'
-reject_text "$WORKSPACE_MIX" 'action="unset"' '#259 workspace mix still uses non-idempotent unset action for toggle-style dispatchers'
+# #259 is retired: workspace mixing must not ship or remain bound.
+[[ ! -e "$WORKSPACE_MIX" && ! -L "$WORKSPACE_MIX" ]] || fail "Retired workspace mixing helper still ships"
+reject_text "$HYPRLAND_CONFIG" "workspace_mix" "Retired workspace mixing remains referenced"
+# Installed personal copies are covered by test-shared-script-retirement.py.
 
 # #260: zoom setters must use hl.config() through eval, retaining key detection.
 reject_text "$ZOOM" ' keyword ' '#260 zoom helper still uses a keyword setter'
@@ -135,105 +130,6 @@ if grep -Fq '|keyword|' "$ZOOM_LOG"; then
     fail '#260 dynamic zoom test observed a legacy keyword call'
 fi
 
-# Exercise #259 temporary mutation and EXIT restoration with one saved dwindle window.
-MIX_BIN="$TMP/mix-bin"
-MIX_LOG="$TMP/mix.log"
-MIX_CACHE="$TMP/mix-cache"
-mkdir -p -- "$MIX_BIN" "$MIX_CACHE/hypr/workspace-mix"
-cat >"$MIX_BIN/python" <<'EOF'
-#!/usr/bin/env bash
-python3 "$@"
-EOF
-cat >"$MIX_BIN/hyprctl" <<'EOF'
-#!/usr/bin/env bash
-set -Eeuo pipefail
-{
-    printf 'argc=%d' "$#"
-    for arg in "$@"; do printf '|%s' "$arg"; done
-    printf '\n'
-} >>"$TEST_LOG"
-
-if [[ "${1:-}" == "-j" ]]; then
-    case "${2:-}" in
-        monitors)
-            printf '%s\n' '[{"name":"DP-1","focused":true,"activeWorkspace":{"name":" "}}]'
-            ;;
-        workspaces)
-            printf '%s\n' '[{"id":1,"name":"1","monitor":"DP-1","tiledLayout":"dwindle"},{"id":99,"name":" ","monitor":"DP-1","tiledLayout":"dwindle"}]'
-            ;;
-        clients)
-            printf '%s\n' '[{"address":"0xabc","workspace":{"id":99,"name":" "},"mapped":true,"floating":false,"pseudo":false,"pinned":false,"focusHistoryID":0,"at":[0,0],"size":[800,600]}]'
-            ;;
-        activewindow)
-            printf '%s\n' '{"address":"0xabc"}'
-            ;;
-        getoption)
-            printf '%s\n' '{"bool":false}'
-            ;;
-        *) printf '%s\n' '[]' ;;
-    esac
-    exit 0
-fi
-
-case "${1:-}" in
-    dispatch|eval) exit 0 ;;
-esac
-exit 0
-EOF
-chmod +x "$MIX_BIN/python" "$MIX_BIN/hyprctl"
-cat >"$MIX_CACHE/hypr/workspace-mix/state.json" <<'EOF'
-{
-  "selection": ["1"],
-  "windows": [
-    {
-      "address": "0xabc",
-      "orig_ws": "1",
-      "floating": false,
-      "pseudo": false,
-      "pinned": false,
-      "focus_history": 0,
-      "x": 0,
-      "y": 0,
-      "w": 800,
-      "h": 600
-    }
-  ],
-  "workspaces": {
-    "1": {
-      "monitor": "DP-1",
-      "layout": "dwindle",
-      "last_window": "0xabc"
-    }
-  },
-  "mix_ws": " ",
-  "monitor": "DP-1",
-  "prev_ws": "2",
-  "prev_window": "",
-  "created": 1
-}
-EOF
-
-: >"$MIX_LOG"
-PATH="$MIX_BIN:$PATH" TEST_LOG="$MIX_LOG" XDG_CACHE_HOME="$MIX_CACHE" \
-    bash "$WORKSPACE_MIX" restore >/dev/null
-for expected in \
-    'eval|hl.config({ dwindle = { use_active_for_splits = true } })' \
-    'eval|hl.config({ dwindle = { preserve_split = true } })' \
-    'eval|hl.config({ dwindle = { use_active_for_splits = false } })' \
-    'eval|hl.config({ dwindle = { preserve_split = false } })'; do
-    grep -Fq -- "$expected" "$MIX_LOG" || fail "#259 missing runtime/restore command: $expected"
-done
-if grep -Fq '|keyword|' "$MIX_LOG"; then
-    fail '#259 dynamic workspace-mix test observed a legacy keyword call'
-fi
-grep -Fq "hl.dsp.window.float({ action = 'disable', window = 'address:0xabc' })" "$MIX_LOG" \
-    || fail '#259 restore did not explicitly disable floating on an originally tiled window'
-grep -Fq "hl.dsp.window.pseudo({ action = 'disable', window = 'address:0xabc' })" "$MIX_LOG" \
-    || fail '#259 restore did not explicitly disable pseudo on an originally non-pseudo tiled window'
-if grep -Eq 'hl\.dsp\.window\.(float|pseudo)\(\{ action = '\''(set|unset)'\''' "$MIX_LOG"; then
-    fail '#259 dynamic workspace-mix test observed non-idempotent set/unset state actions'
-fi
-
 # Exercise #261 against fake Steam/Hyprland so exact-window command generation is tested.
 SUN_BIN="$TMP/sun-bin"
 SUN_LOG="$TMP/sun.log"
@@ -316,4 +212,4 @@ if grep -Eq 'dispatch\|submap\|' "$RESIZE_LOG"; then
     fail '#262 fake resize run observed legacy text submap dispatch'
 fi
 
-printf '%s\n' 'PASS: #258-#263 Lua-runtime migration contracts and command generation are covered.'
+printf '%s\n' 'PASS: Lua-runtime migration contracts, retired workspace mixing and command generation are covered.'

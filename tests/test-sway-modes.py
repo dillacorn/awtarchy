@@ -18,14 +18,51 @@ def binding_lines(body):
     return [line for line in body.splitlines() if line.lstrip().startswith(("bindsym ", "bindcode "))]
 config = raw_config.replace("$alt", "Mod1").replace("$super", "Mod4").replace("$mouse", "Mod4")
 old = (TRIAL / "config-history/v4.5.1.conf").read_text()
-# Retain every historical binding and its order, allowing only the two
-# intentional OpenCode additions in their exact default/noalt locations.
+# Retain historical bindings and order except explicitly reviewed parity corrections.
 added = "bindsym Mod4+o exec python3 $trial/toggle-utility.py opencode"
 current = binding_lines(config)
 expected = [line.replace("+Alt+", "+Mod1+") for line in binding_lines(old)]
 for indent in ("", "    "):
     anchor = indent + "bindsym Mod4+Shift+b exec python3 $trial/toggle-utility.py btop"
     expected.insert(expected.index(anchor) + 1, indent + added)
+# The historical fixture is immutable. Remove only the known erroneous aliases
+# and direct quit shortcuts, and route ordinary terminals through the shared resolver.
+removed = {
+    "bindsym Mod1+Return exec foot",
+    "bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle",
+    "bindsym Mod4+Mod1+Control+f fullscreen toggle",
+    "bindsym Mod4+Control+Mod1+Shift+q exec swaymsg exit",
+}
+expected = [line for line in expected if line.strip() not in removed]
+expected = [
+    line.replace(" exec foot", " exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch terminal")
+    if line.endswith("Return exec foot") else line
+    for line in expected
+]
+# Desktop tools are explicit reviewed additions. Keep the original ordering
+# and unchanged bindings; the cross-compositor parity test checks the chords.
+expected = [line.replace("bindsym ", "bindsym --no-repeat ").replace(" split toggle", " exec python3 $trial/desktop-tools.py swap")
+            if line.strip() in {"bindsym Mod1+r split toggle", "bindsym Mod4+r split toggle"}
+            else line for line in expected]
+for indent in ("", "    "):
+    anchor = indent + "bindsym Mod4+Shift+d exec bash $trial/capture.sh display-copy"
+    new_actions = (
+        "Mod4+i exec hyprpicker -a -f hex",
+        "Mod4+s exec python3 $trial/desktop-tools.py qr",
+        "Mod4+Shift+g exec python3 $trial/desktop-tools.py gif",
+        "Mod4+F12 exec python3 $trial/desktop-tools.py version",
+        "Mod4+Control+F12 exec python3 $trial/desktop-tools.py debug",
+        "Mod4+Mod1+Control+bracketright exec python3 $trial/desktop-tools.py night-light up",
+        "Mod4+Mod1+Control+bracketleft exec python3 $trial/desktop-tools.py night-light down",
+        "Mod4+Mod1+Control+n exec python3 $trial/desktop-tools.py night-light toggle",
+    )
+    index = expected.index(anchor) + 1
+    expected[index:index] = [indent + "bindsym --no-repeat " + action for action in new_actions]
+index = expected.index("    bindsym Mod4+Mod1+d exec bash $trial/capture.sh display-copy") + 1
+expected[index:index] = [
+    "    bindsym --no-repeat Mod4+Mod1+Control+s exec python3 $trial/desktop-tools.py qr",
+    "    bindsym --no-repeat Mod4+Mod1+g exec python3 $trial/desktop-tools.py gif",
+]
 assert current == expected
 # Custom Alt and mouse definitions must actually appear in their own native
 # commands; native parser CI separately validates the real config.
@@ -62,7 +99,6 @@ assert not any(line.strip().startswith("bindsym Mod1+")
                for line in blocks["noalt"].splitlines())
 for line in (
     "bindsym Mod4+space exec bash $trial/ipc.sh notifications hideFirstPopup",
-    "bindsym Mod4+Shift+space exec bash $trial/ipc.sh launcher toggle",
     "bindsym Mod4+Shift+w exec bash $trial/awtwall.sh --random-current",
     "bindsym Mod4+Control+w exec bash $trial/awtwall.sh --random-all",
     "bindsym Mod4+Mod1+w exec bash $trial/awtwall.sh --random-all-different",

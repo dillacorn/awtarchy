@@ -616,7 +616,6 @@ local clipboard_history = "~/.config/hypr/scripts/quickshell_clipboard_toggle.sh
 local qr_scan = "~/.config/hypr/scripts/qr_scan.sh"
 
 -- Utilities
-local workspace_mix = "~/.config/hypr/scripts/workspace_mix.sh"
 local zoom = "~/.config/hypr/scripts/zoom.sh"
 local hyprpicker = "hyprpicker -a -f hex"
 local hypr_ddc_brightness = "~/.config/hypr/scripts/hypr-ddc-brightness.sh"
@@ -1068,13 +1067,6 @@ hl.bind("SUPER + ALT + bracketleft", hl.dsp.exec_cmd(vibrance_shader .. " down")
 hl.bind("SUPER + ALT + backslash", hl.dsp.exec_cmd(vibrance_shader .. " toggle"), {})
 hl.bind("SUPER + ALT + CTRL + V", hl.dsp.exec_cmd(vibrance_shader .. " toggle"), {})
 
--- Workspace mixing script (SUPER+ALT+CTRL numbers)
-for _, bind in ipairs(workspace_keys) do
-    hl.bind("SUPER + ALT + CTRL + " .. bind[1], hl.dsp.exec_cmd(workspace_mix .. " toggle " .. bind[2]), {})
-end
-hl.bind("SUPER + ALT + CTRL + F", hl.dsp.exec_cmd(workspace_mix .. " focus"), {})
-hl.bind("SUPER + ALT + CTRL + R", hl.dsp.exec_cmd(workspace_mix .. " restore"), {})
-
 -- Zoom script (SUPER +/-)
 for _, bind in ipairs({
     { "SUPER + equal", "+", true },
@@ -1287,13 +1279,6 @@ hl.define_submap("noalt", function()
     hl.bind("SUPER + ALT + bracketleft", hl.dsp.exec_cmd(vibrance_shader .. " down"), {})
     hl.bind("SUPER + ALT + backslash", hl.dsp.exec_cmd(vibrance_shader .. " toggle"), {})
     hl.bind("SUPER + ALT + CTRL + V", hl.dsp.exec_cmd(vibrance_shader .. " toggle"), {})
-
-    -- Workspace mixing script (SUPER+ALT+CTRL numbers)
-    for _, bind in ipairs(workspace_keys) do
-        hl.bind("SUPER + ALT + CTRL + " .. bind[1], hl.dsp.exec_cmd(workspace_mix .. " toggle " .. bind[2]), {})
-    end
-    hl.bind("SUPER + ALT + CTRL + F", hl.dsp.exec_cmd(workspace_mix .. " focus"), {})
-    hl.bind("SUPER + ALT + CTRL + R", hl.dsp.exec_cmd(workspace_mix .. " restore"), {})
 
     -- Zoom script in "noalt" (SUPER +/-)
     for _, bind in ipairs({

@@ -244,6 +244,35 @@ window.
 Font zoom persistence is not a requirement. Actual session continuation,
 window placement and server lifetime require live testing.
 
+## OpenCode boot startup
+
+In **AI Management > Preferences**, select **Start OpenCode at boot** to
+toggle unattended startup. It is off by default and supports the system
+OpenCode CLI at `/usr/bin/opencode`. Enabling it creates an Awtarchy-owned
+systemd user unit, enables it for the next boot, and enables user lingering
+so no desktop or SSH login is required. This also keeps other user services
+eligible to run after logout. The service runs as your regular user.
+
+```bash
+awtarchy ai autostart status
+awtarchy ai autostart enable
+awtarchy ai autostart disable
+```
+
+Startup uses native `opencode service start`, not a new terminal, a new
+conversation, or a second listener. Remote access is not enabled by this
+setting. Previously paired devices may reconnect if native remote access
+is already configured and the network is available. Disabling startup
+does not stop current sessions or disable shared user lingering. It does
+not change existing remote access, credentials, or service settings.
+
+For recovery after power loss, configure the firmware to power on after
+AC is restored, ensure disks can unlock without a local prompt, and
+enable any separately required inference service at boot. A running
+service does not guarantee an interrupted tool operation completed;
+OpenCode owns session recovery. Test a normal reboot before relying on
+unattended recovery.
+
 ## OpenCode preferences
 
 `awtarchy ai preferences` controls the global native permission rules,

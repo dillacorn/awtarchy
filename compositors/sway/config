@@ -262,10 +262,9 @@ bindsym $super+p exec bash $trial/ipc.sh powermenu begin
 bindsym $super+n exec bash $trial/ipc.sh notifications toggle
 bindsym $super+c exec bash $trial/ipc.sh clipboard toggle
 bindsym $super+$alt+BackSpace exec bash $trial/ipc.sh quicksettings toggle
-bindsym $alt+Return exec foot
-bindsym $super+Return exec foot
-bindsym $alt+Shift+Return exec foot
-bindsym $super+Shift+Return exec foot
+bindsym $super+Return exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch terminal
+bindsym $alt+Shift+Return exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch terminal
+bindsym $super+Shift+Return exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch terminal
 # Match Hyprland's floating-only utility toggles. Never close tiled apps.
 bindsym $alt+Shift+b exec python3 $trial/toggle-utility.py btop
 bindsym $super+Shift+b exec python3 $trial/toggle-utility.py btop
@@ -297,8 +296,7 @@ bindsym $alt+space exec bash $trial/ipc.sh notifications hideFirstPopup
 bindsym $alt+Control+space exec bash $trial/ipc.sh notifications hideFirstPopup
 bindsym $alt+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
 bindsym $alt+Control+Shift+space exec bash $trial/ipc.sh notifications hideFirstPopup
-# Super+Shift+Space is a Quickshell launcher alias; retired Fuzzel is not used.
-bindsym $super+Shift+space exec bash $trial/ipc.sh launcher toggle
+# Calculator shortcuts mirror Hyprland; retired Fuzzel is not used.
 bindsym $alt+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
 bindsym $super+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
 
@@ -324,10 +322,10 @@ bindsym $alt+f floating toggle
 bindsym $super+f floating toggle
 bindsym $alt+Control+f fullscreen toggle
 bindsym $super+Control+f fullscreen toggle
-# Sway toggles split orientation but lacks Hyprland's distinct swapsplit.
+# Swap immediate binary siblings; non-binary and ambiguous layouts are preserved.
 # Alt+Shift+R must not unexpectedly reload the compositor.
-bindsym $alt+r split toggle
-bindsym $super+r split toggle
+bindsym --no-repeat $alt+r exec python3 $trial/desktop-tools.py swap
+bindsym --no-repeat $super+r exec python3 $trial/desktop-tools.py swap
 bindsym $alt+Shift+r split toggle
 bindsym $super+$alt+Shift+r reload
 bindsym $super+Shift+r split toggle
@@ -475,6 +473,14 @@ bindsym XF86AudioPrev exec playerctl previous
 # implementation and therefore is not mapped to a misleading full display.
 bindsym $super+Shift+f exec bash $trial/capture.sh display
 bindsym $super+Shift+d exec bash $trial/capture.sh display-copy
+bindsym --no-repeat $super+i exec hyprpicker -a -f hex
+bindsym --no-repeat $super+s exec python3 $trial/desktop-tools.py qr
+bindsym --no-repeat $super+Shift+g exec python3 $trial/desktop-tools.py gif
+bindsym --no-repeat $super+F12 exec python3 $trial/desktop-tools.py version
+bindsym --no-repeat $super+Control+F12 exec python3 $trial/desktop-tools.py debug
+bindsym --no-repeat $super+$alt+Control+bracketright exec python3 $trial/desktop-tools.py night-light up
+bindsym --no-repeat $super+$alt+Control+bracketleft exec python3 $trial/desktop-tools.py night-light down
+bindsym --no-repeat $super+$alt+Control+n exec python3 $trial/desktop-tools.py night-light toggle
 bindsym $super+Shift+x exec bash $trial/capture.sh area
 bindsym $super+Shift+s exec bash $trial/capture.sh window
 bindsym Print exec bash $trial/capture.sh output
@@ -494,8 +500,8 @@ mode "noalt" {
     bindsym $super+$alt+b exec qs -c awtarchy-sway ipc call control rotateBarFocused
     bindsym $super+Control+b exec qs -c awtarchy-sway ipc call control flipBarFocused
     bindsym $super+$alt+Control+b exec qs -c awtarchy-sway ipc call control toggleBarAutoHideFocused
-    bindsym $super+Return exec foot
-    bindsym $super+Shift+Return exec foot
+    bindsym $super+Return exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch terminal
+    bindsym $super+Shift+Return exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch terminal
     bindsym $super+Shift+b exec python3 $trial/toggle-utility.py btop
     bindsym $super+o exec python3 $trial/toggle-utility.py opencode
     bindsym $super+Shift+m exec python3 $trial/toggle-utility.py maccel
@@ -518,7 +524,6 @@ mode "noalt" {
     bindsym $super+Shift+e exec foot yazi
     bindsym $super+$alt+a exec python3 $trial/toggle-utility.py default-apps
     bindsym $super+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym $super+Shift+space exec bash $trial/ipc.sh launcher toggle
     bindsym $super+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
     bindsym $super+Tab exec python3 $trial/focus-cycle.py next
     bindsym $super+Shift+Tab exec python3 $trial/focus-cycle.py prev
@@ -526,7 +531,7 @@ mode "noalt" {
     bindsym $super+Shift+q kill
     bindsym $super+f floating toggle
     bindsym $super+Control+f fullscreen toggle
-    bindsym $super+r split toggle
+    bindsym --no-repeat $super+r exec python3 $trial/desktop-tools.py swap
     bindsym $super+Shift+r split toggle
     bindsym $super+$alt+Shift+r reload
     bindsym $super+x scratchpad show
@@ -596,10 +601,17 @@ mode "noalt" {
     bindsym XF86AudioPrev exec playerctl previous
     bindsym $super+Shift+f exec bash $trial/capture.sh display
     bindsym $super+Shift+d exec bash $trial/capture.sh display-copy
+    bindsym --no-repeat $super+i exec hyprpicker -a -f hex
+    bindsym --no-repeat $super+s exec python3 $trial/desktop-tools.py qr
+    bindsym --no-repeat $super+Shift+g exec python3 $trial/desktop-tools.py gif
+    bindsym --no-repeat $super+F12 exec python3 $trial/desktop-tools.py version
+    bindsym --no-repeat $super+Control+F12 exec python3 $trial/desktop-tools.py debug
+    bindsym --no-repeat $super+$alt+Control+bracketright exec python3 $trial/desktop-tools.py night-light up
+    bindsym --no-repeat $super+$alt+Control+bracketleft exec python3 $trial/desktop-tools.py night-light down
+    bindsym --no-repeat $super+$alt+Control+n exec python3 $trial/desktop-tools.py night-light toggle
     bindsym $super+Shift+x exec bash $trial/capture.sh area
     bindsym $super+Shift+s exec bash $trial/capture.sh window
     bindsym Print exec bash $trial/capture.sh output
-    bindsym $super+Control+$alt+Shift+q exec swaymsg exit
     bindsym --inhibited $super+$alt+n exec bash $trial/mode-control.sh toggle noalt
     bindsym --inhibited $super+$alt+m exec bash $trial/mode-control.sh toggle mouse
     bindsym --inhibited $super+$alt+v exec bash $trial/mode-control.sh toggle vm
@@ -632,9 +644,10 @@ mode "vm" {
     bindsym $super+$alt+x exec bash $trial/capture.sh area
     bindsym $super+$alt+s exec bash $trial/capture.sh window
     bindsym $super+$alt+d exec bash $trial/capture.sh display-copy
-    bindsym $super+$alt+Return exec foot
+    bindsym --no-repeat $super+$alt+Control+s exec python3 $trial/desktop-tools.py qr
+    bindsym --no-repeat $super+$alt+g exec python3 $trial/desktop-tools.py gif
+    bindsym $super+$alt+Return exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch terminal
     bindsym $super+$alt+space exec bash $trial/ipc.sh notifications hideFirstPopup
-    bindsym $super+$alt+Control+f fullscreen toggle
     bindsym $super+$alt+1 workspace number 1
     bindsym $super+$alt+Shift+1 move container to workspace number 1
     bindsym $super+$alt+2 workspace number 2
@@ -666,7 +679,6 @@ mode "vm" {
 
 # No swaylock shortcut: the secure Awtarchy Quickshell session lock is
 # the only supported lock surface; failure to lock must fail closed.
-bindsym $super+Control+$alt+Shift+q exec swaymsg exit
 
 # ───────────────────────────────────────────────────────────────────────────────
 # RULES

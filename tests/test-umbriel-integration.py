@@ -452,8 +452,7 @@ assert keybinds["Super+Alt+M"].endswith("mode-control.py toggle mouse")
 # Explicit Hyprland bindings must remain callable from the corresponding
 # compositor modes. Retired Fuzzel must never shadow Quickshell launch.
 for mode in ("", "submap[noalt],"):
-    assert keybinds[mode + "Super+Shift+Space"].endswith(
-        "ipc.sh launcher toggle")
+    assert mode + "Super+Shift+Space" not in keybinds
     assert keybinds[mode + "Super+Alt+E"].endswith(
         "ipc.sh control toggleLockscreenEditor")
     for chord, argument in (("Super+Alt+Equal", "up 5"),
@@ -467,10 +466,10 @@ assert keybinds["submap[vm],Super+Alt+Space"].endswith(
     "ipc.sh notifications hideFirstPopup")
 noalt_aliases = {
     "Super+D": "ipc.sh launcher toggle",
-    "Super+Shift+Return": "spawn foot",
+    "Super+Shift+Return": "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal",
     "Super+Shift+B": "toggle-utility.py btop",
     "Super+Shift+M": "toggle-utility.py maccel",
-    "Super+Shift+C": "foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh",
+    "Super+Shift+C": "foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'",
     "Super+V": "toggle-utility.py wiremix",
     "Super+Tab": "window-focus-next",
     "Super+Shift+Tab": "window-focus-previous",
@@ -478,7 +477,7 @@ noalt_aliases = {
     "Super+Space": "ipc.sh notifications hideFirstPopup",
 }
 for chord in ("Alt+Shift+C", "Super+Shift+C", "submap[noalt],Super+Shift+C", "submap[vm],Super+Alt+C"):
-    assert keybinds[chord] == "spawn foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh", chord
+    assert keybinds[chord] == "spawn foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'", chord
 for chord, expected in noalt_aliases.items():
     assert keybinds["submap[noalt]," + chord].endswith(expected), chord
 assert not any(chord.startswith("submap[noalt],Alt+") for chord in keybinds)
@@ -964,6 +963,11 @@ with tempfile.TemporaryDirectory(prefix="umbriel-integration-test-") as temp:
         assert not (home / ".config/umbriel").exists()
         sync.reconcile(ROOT, home, "apply")
         assert (home / ".config/umbriel/config.toml").exists()
+        desktop_tools = home / ".config/umbriel/awtarchy/scripts/desktop-tools.py"
+        assert desktop_tools.read_bytes() == (ROOT / "compositors/desktop-tools.py").read_bytes()
+        for index in range(1, 10):
+            shader = f"vibrance-{index}.glsl"
+            assert (home / ".config/umbriel/awtarchy/config" / shader).read_bytes() == (UMBRIEL / shader).read_bytes()
         cursor_spec = importlib.util.spec_from_file_location("cursor_lock_defaults", UMBRIEL / "game-cursor-lock.py")
         cursor = importlib.util.module_from_spec(cursor_spec)
         cursor_spec.loader.exec_module(cursor)

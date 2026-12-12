@@ -5929,6 +5929,180 @@ ai_clients_cli() {
   esac
 }
 
+# Boot startup uses OpenCode's native, idempotent shared service rather than
+# launching a TUI or inventing a second server. Lingering is explicit opt-in.
+ai_opencode_boot_unit() {
+  cat <<'AWTARCHY_OPENCODE_BOOT_UNIT'
+# Awtarchy managed OpenCode boot startup
+[Unit]
+Description=Start the native OpenCode shared service
+ConditionPathIsExecutable=/usr/bin/opencode
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/opencode service start
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+AWTARCHY_OPENCODE_BOOT_UNIT
+}
+
+ai_opencode_boot_dir_safe() {
+  local directory="$1" permissions
+  [[ ! -L $directory ]] || return 1
+  [[ -e $directory ]] || return 0
+  [[ -d $directory && -O $directory ]] || return 1
+  permissions="$(stat -c %a -- "$directory")" || return 1
+  [[ $permissions =~ ^[0-7]{3,4}$ ]] && (( (8#$permissions & 8#022) == 0 ))
+}
+
+ai_opencode_boot_file_safe() {
+  local path="$1" permissions
+  [[ -f $path && ! -L $path && -O $path ]] || return 1
+  [[ $(stat -c %h -- "$path") == 1 ]] || return 1
+  permissions="$(stat -c %a -- "$path")" || return 1
+  [[ $permissions =~ ^[0-7]{3,4}$ ]] && (( (8#$permissions & 8#022) == 0 )) || return 1
+  cmp -s -- "$path" <(ai_opencode_boot_unit)
+}
+
+ai_opencode_boot_loaded() {
+  local path="$1" properties
+  properties="$(timeout 10s systemctl --user show --property=FragmentPath --property=DropInPaths "$2")" || return 1
+  grep -Fxq "FragmentPath=$path" <<<"$properties" && grep -Fxq 'DropInPaths=' <<<"$properties"
+}
+
+ai_opencode_boot_linger() {
+  local value
+  value="$(timeout 10s loginctl show-user "$EUID" --property=Linger --value)" || return 1
+  case "$value" in yes|no) printf '%s\n' "$value" ;; *) return 1 ;; esac
+}
+
+ai_opencode_boot_supported() {
+  local help
+  [[ -x /usr/bin/opencode ]] || return 1
+  help="$(timeout 15s /usr/bin/opencode service --help 2>&1)" || return 1
+  grep -Eq '(^|[[:space:]])start([[:space:]]|$)' <<<"$help"
+}
+
+ai_opencode_boot_state() {
+  local root="$1" unit="$2" path="$1/systemd/user/$2" listing name state linger
+  if [[ $root != /* ]] || ! ai_opencode_boot_dir_safe "$root" ||
+     ! ai_opencode_boot_dir_safe "$root/systemd" ||
+     ! ai_opencode_boot_dir_safe "$root/systemd/user"; then
+    printf 'User-managed'; return
+  fi
+  if [[ -e $path || -L $path ]] && ! ai_opencode_boot_file_safe "$path"; then
+    printf 'User-managed'; return
+  fi
+  # A filtered list-unit-files returns nonzero when no unit matches.
+  # Query the inventory successfully first, then match the exact unit name.
+  if ! listing="$(timeout 10s systemctl --user list-unit-files --no-legend --no-pager 2>/dev/null | awk -v unit="$unit" '$1 == unit')"; then
+    printf 'Unavailable'; return
+  fi
+  if [[ -z $listing ]]; then
+    if [[ -e $path || -L $path ]]; then printf 'User-managed'; else printf 'Off'; fi
+    return
+  fi
+  if [[ $listing == *$'\n'* ]] || [[ ! -f $path ]]; then
+    printf 'User-managed'; return
+  fi
+  # The CLI's global IFS intentionally excludes spaces.
+  IFS=$' \t' read -r name state _ <<<"$listing"
+  if [[ $name != "$unit" ]] || ! ai_opencode_boot_loaded "$path" "$unit" 2>/dev/null; then
+    printf 'User-managed'; return
+  fi
+  case "$state" in
+    disabled) printf 'Off' ;;
+    enabled)
+      linger="$(ai_opencode_boot_linger 2>/dev/null)" || { printf 'Unavailable'; return; }
+      if [[ $linger == yes ]]; then printf 'On'; else printf 'Incomplete'; fi ;;
+    *) printf 'User-managed' ;;
+  esac
+}
+
+ai_opencode_boot() {
+  local action="$1" root="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}" unit=awtarchy-opencode-boot.service
+  local path state linger temporary
+  path="$root/systemd/user/$unit"
+  [[ $EUID -ne 0 ]] || { log "OpenCode boot startup must be configured as its user."; return 1; }
+  state="$(ai_opencode_boot_state "$root" "$unit")"
+  case "$action" in
+    status) printf '%s\n' "$state"; return 0 ;;
+    enable|disable) ;;
+    *) log "Usage: awtarchy ai autostart status|enable|disable"; return 1 ;;
+  esac
+  case "$state" in
+    Off|On|Incomplete) ;;
+    *) log "OpenCode boot startup is $state; existing configuration preserved."; return 1 ;;
+  esac
+  if [[ $action == disable ]]; then
+    if [[ $state == Off ]]; then log "OpenCode boot startup is off."; return 0; fi
+    # Disabling boot startup must not terminate the current native server,
+    # disconnect remote clients, or disable another service's lingering.
+    systemctl --user disable "$unit" || return 1
+    [[ $(ai_opencode_boot_state "$root" "$unit") == Off ]] || return 1
+    log "OpenCode boot startup is off. Current sessions and user lingering are unchanged."
+    return 0
+  fi
+  if [[ $state == On ]]; then log "OpenCode boot startup is already on."; return 0; fi
+  ai_opencode_boot_supported || { log "Install or update the system OpenCode CLI at /usr/bin/opencode first."; return 1; }
+  linger="$(ai_opencode_boot_linger)" || { log "Cannot verify user lingering."; return 1; }
+  if [[ ! -e $path ]]; then
+    mkdir -p -- "$root/systemd/user" || return 1
+    ai_opencode_boot_dir_safe "$root" && ai_opencode_boot_dir_safe "$root/systemd" &&
+      ai_opencode_boot_dir_safe "$root/systemd/user" || return 1
+    temporary="$(mktemp -- "$root/systemd/user/.awtarchy-opencode-boot.XXXXXXXX")" || return 1
+    # Publish without replacing an existing file, including a concurrent
+    # personal unit. A failed enable leaves only a disabled, owned unit.
+    if ! ai_opencode_boot_unit >"$temporary" || ! ln -- "$temporary" "$path"; then
+      rm -f -- "$temporary"
+      return 1
+    fi
+    rm -f -- "$temporary" || return 1
+  fi
+  ai_opencode_boot_file_safe "$path" || return 1
+  systemctl --user daemon-reload || return 1
+  ai_opencode_boot_loaded "$path" "$unit" || { log "Conflicting unit or drop-in; not enabling."; return 1; }
+  if [[ $state == Off ]]; then
+    if ! systemctl --user enable "$unit"; then
+      systemctl --user disable "$unit" || log "Boot startup rollback could not be confirmed."
+      return 1
+    fi
+  fi
+  if [[ $linger == no ]]; then
+    log "Enabling user lingering so user services can start before login and remain after logout."
+    if ! loginctl enable-linger "$EUID" || [[ $(ai_opencode_boot_linger) != yes ]]; then
+      if [[ $state == Off ]]; then
+        systemctl --user disable "$unit" || log "Boot startup rollback could not be confirmed."
+      fi
+      log "User lingering was not confirmed; unattended startup is not ready."
+      return 1
+    fi
+  fi
+  [[ $(ai_opencode_boot_state "$root" "$unit") == On ]] || { log "Boot startup could not be verified."; return 1; }
+  log "OpenCode boot startup is on for the next boot. Existing remote-access settings are unchanged."
+}
+
+ai_opencode_boot_toggle() {
+  local state
+  state="$(ai_opencode_boot status)"
+  case "$state" in
+    Off|Incomplete)
+      log "Starts the shared OpenCode service before login. Existing paired devices can reconnect if remote access is already enabled."
+      log "Enabling this also enables systemd user lingering; disabling startup does not disable lingering."
+      ai_confirm "Enable OpenCode boot startup?" || return 0
+      ai_opencode_boot enable ;;
+    On) ai_opencode_boot disable ;;
+    *) log "OpenCode boot startup is $state; existing configuration preserved."; return 1 ;;
+  esac
+}
+
 ai_preferences_menu() {
   local choice profile
   while true; do
@@ -5936,7 +6110,8 @@ ai_preferences_menu() {
       "Permissions [$(ai_config profile-status 2>/dev/null || printf 'User-managed')]" \
       "Context compaction [$(ai_config context-status 2>/dev/null || printf 'User-managed')]" \
       "Desktop notifications [$(ai_config notification-status 2>/dev/null || printf 'User-managed')]" \
-      "Theme [$(ai_config theme-status 2>/dev/null || printf 'User-managed')]" "Back" || return 0
+      "Theme [$(ai_config theme-status 2>/dev/null || printf 'User-managed')]" \
+      "Start OpenCode at boot [$(ai_opencode_boot status)]" "Back" || return 0
     clear_screen
     case "$choice" in
       0)
@@ -5975,6 +6150,7 @@ ai_preferences_menu() {
           1) ai_open_url https://opencode.ai/docs/cli/theme || true ;;
           *) continue ;;
         esac ;;
+      4) (ai_opencode_boot_toggle) || log "Boot startup change not confirmed." ;;
       *) return 0 ;;
     esac
     # Only successful writes above require a restart.
@@ -7142,6 +7318,7 @@ ai_cli() {
       ;;
     launchers) [[ $# == 1 && $1 == sync ]] || die "Usage: awtarchy ai launchers sync"; ai_launchers_sync ;;
     remote) ai_remote_cli "$@" ;;
+    autostart) (( $# == 1 )) || die "Usage: awtarchy ai autostart status|enable|disable"; ai_opencode_boot "$1" ;;
     share) ai_share_cli "$@" ;;
     clients) ai_clients_cli "$@" ;;
     agent) ai_agent_cli "$@" ;;
@@ -7179,7 +7356,7 @@ ai_cli() {
     service) (( $# == 1 )) || die "Usage: awtarchy ai service start|stop"; ai_service "$1" ;;
     status) (( $# == 0 )) || die "status does not accept arguments."; ai_status ;;
     doctor) (( $# == 0 )) || die "doctor does not accept arguments."; ai_doctor ;;
-    *) die "Usage: awtarchy ai [setup|options|clients|agent|preferences|install|uninstall|launch|launchers|configure|models|service|inference|remote|share|mcp|plugins|extensions|personality|guidance|status|doctor]" ;;
+    *) die "Usage: awtarchy ai [setup|options|clients|agent|preferences|install|uninstall|launch|launchers|configure|models|service|inference|remote|autostart|share|mcp|plugins|extensions|personality|guidance|status|doctor]" ;;
   esac
 }
 
@@ -7331,6 +7508,7 @@ Usage:
   awtarchy ai clients [status|info NAME|install NAME|update NAME|uninstall NAME|launch NAME [ARGS]]
   awtarchy ai agent [status|configure|toggle|connection|self-test|requests|review ID|discard ID|activity|tunnel-setup|tunnel-start|tunnel-stop|tunnel-status]
   awtarchy ai preferences [profile|context|notification|theme [MODE]]
+  awtarchy ai autostart status|enable|disable
   awtarchy ai install|uninstall [COMPONENT]
   awtarchy ai launch [--return-menu] [--continue|--new] [DIRECTORY]
   awtarchy ai share [status|lan-addresses|lan-start [IP]|lan-stop|tailnet-setup|tailnet-start|tailnet-stop|netbird-setup|netbird-start|netbird-stop|wireguard-guide|wireguard-start [INTERFACE LOCAL_IP PEER_IP]|wireguard-stop|boot SERVICE ACTION]
