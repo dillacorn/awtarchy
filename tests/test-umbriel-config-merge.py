@@ -23,6 +23,28 @@ local = historical.replace(b"[layout]\n", b'[output.DP-1]\nmode = "2560x1440@165
 assert hashlib.sha256(local).hexdigest() == "5e3fcaf7762cad8fa3822e6a4df27b0dedb9692949f012cd48fb16ccb65fff82"
 stock = (SOURCE / "config.toml").read_bytes()
 
+# New native edge-resize default, preserving a pre-existing explicit opt-out.
+edge_default = (b"[input]\n"
+                b"# Resize tiled windows at movable edges without holding a modifier.\n"
+                b"tiled_edge_resize = true\n\n")
+assert tomllib.loads(stock.decode())["input"]["tiled_edge_resize"] is True
+previous_edge_stock = stock.replace(edge_default, b"", 1)
+assert previous_edge_stock != stock
+for explicit in (False, True):
+    with tempfile.TemporaryDirectory() as temp:
+        state = Path(temp)
+        stock_path(state, previous_edge_stock).write_bytes(previous_edge_stock)
+        personal = previous_edge_stock.replace(
+            b"[input.mouse]\n", b"[input]\ntiled_edge_resize = " +
+            str(explicit).lower().encode() + b" # personal edge policy\n\n[input.mouse]\n", 1)
+        personal = personal.replace(b"gap = 6\n", b"gap = 12\n", 1)
+        updated, _ = merge_config(ROOT, state, hashlib.sha256(previous_edge_stock).hexdigest(),
+                                  personal, stock)
+        parsed = tomllib.loads(updated.decode())
+        assert parsed["input"]["tiled_edge_resize"] is explicit
+        assert parsed["layout"]["gap"] == 12
+        assert b"# personal edge policy" in updated
+
 # The immediately preceding stable-package profile can still be merged when
 # the user changed an unrelated preference and the saved stock is absent.
 previous_pip_stock = (SOURCE / "config-history/e199df380c3a88ad701e85ee6d0665d37b06d926c0dd6c20555f7c561eab3be7.toml").read_bytes()

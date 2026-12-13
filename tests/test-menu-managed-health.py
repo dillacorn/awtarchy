@@ -17,17 +17,17 @@ source = LAUNCHER.read_text(encoding="utf-8")
 marker = 'menu_managed_file_health() {'
 assert source.count(marker) == 1
 start = source.index(marker)
-end = source.index('\n}\n\nmaintenance_menu() {', start)
+end = source.index('\nPY\n}', start) + len('\nPY')
 body = source[start:end]
 match = re.search(r"python3 - \"\$TARGET_HOME\" \"\$STATE_HOME\" \"\$hyprland_installed\" \"\$sway_installed\" \"\$umbriel_installed\" <<'PY'\n(.*?)\nPY$", body, re.S)
 assert match, "health code must remain a single isolated Python function"
 health = match.group(1)
 compile(health, str(LAUNCHER) + ":menu_managed_file_health", "exec")
-assert source.count('      menu_managed_file_health\n') == 1
-assert source.index('      menu_managed_file_health\n') > source.index('    "")\n')
-assert source.index('      menu_managed_file_health\n') < source.index('      maintenance_menu\n')
+assert source.count('        menu_managed_file_health\n') == 1
+assert source.index('        menu_managed_file_health\n') > source.index('    "")\n')
+assert source.index('        menu_managed_file_health\n') < source.index('      maintenance_menu\n')
 # No health check on read-only command paths (help/version/status).
-assert source.index('      menu_managed_file_health\n') > source.index('    check-update)\n')
+assert source.index('        menu_managed_file_health\n') > source.index('    check-update)\n')
 assert 'sudo' not in health and 'subprocess' not in health
 assert 'os.link(name, target, follow_symlinks=False)' in health
 assert '".config/awtarchy/scripts/awtwall.sh"' in health

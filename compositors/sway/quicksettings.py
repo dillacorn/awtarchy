@@ -20,6 +20,8 @@ DDC_CONTROL = TRIAL / "hypr-ddc-brightness.sh"
 MODE_CONTROL = TRIAL / "mode-control.sh"
 TOGGLE_UTILITY = TRIAL / "toggle-utility.py"
 SCHEDULER = TRIAL / "scheduler.sh"
+DESKTOP_TOOLS = TRIAL / "desktop-tools.py"
+VIBRANCE_SUPPORTED = False
 
 def command(args, timeout=5):
     result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
@@ -89,6 +91,18 @@ def scheduler_status():
         print("Sway sched-ext: " + str(error), file=sys.stderr)
         return empty
 
+def vibrance_status():
+    unavailable = {"supported": VIBRANCE_SUPPORTED, "available": False,
+                   "enabled": False, "value": None}
+    if not VIBRANCE_SUPPORTED or not DESKTOP_TOOLS.is_file() or DESKTOP_TOOLS.is_symlink():
+        return unavailable
+    try:
+        data = json.loads(command(["python3", str(DESKTOP_TOOLS), "vibrance-status"]))
+        return data if isinstance(data, dict) else unavailable
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return unavailable
+
+
 def status(args):
     panel = args[0] if len(args) > 0 else ""
     brightness = args[1] if len(args) > 1 else "Focused display"
@@ -121,7 +135,7 @@ def status(args):
                         "enabled": False, "schedule_enabled": False,
                         "schedule_start": "20:00", "schedule_end": "07:00",
                         "schedule_temperature": None, "schedule_next_day": False},
-        "vibrance": {"value": None, "enabled": False},
+        "vibrance": vibrance_status(),
         "submap": mode,
         "sched_ext": scheduler_status()
     }, separators=(",", ":")))
@@ -158,6 +172,15 @@ def action(args):
         if not DDC_CONTROL.is_file() or DDC_CONTROL.is_symlink():
             raise RuntimeError("Awtarchy DDC controller unavailable")
         command([str(DDC_CONTROL), "--monitor", mon, "set-percent", percent])
+        return
+    if name == "vibrance" and VIBRANCE_SUPPORTED:
+        if not DESKTOP_TOOLS.is_file() or DESKTOP_TOOLS.is_symlink():
+            raise RuntimeError("Native vibrance controller unavailable")
+        if not (len(rest) == 1 and rest[0] in ("toggle", "up", "down")
+                or len(rest) == 2 and rest[0] == "set"
+                and re.fullmatch(r"0\.(00|15|25|35|45|55|65|75|85|95)", rest[1])):
+            raise ValueError("Invalid vibrance action")
+        command(["python3", str(DESKTOP_TOOLS), "vibrance", *rest], timeout=30)
         return
     if name == "submap":
         if len(rest) != 1 or rest[0] not in ("reset", "noalt", "mouse", "vm"):

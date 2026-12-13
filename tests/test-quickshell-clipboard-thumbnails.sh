@@ -75,7 +75,7 @@ list_output="$(env "${common_env[@]}" "$BACKEND" list)"
 [[ "$(wc -l <<<"$list_output")" -eq 2 ]] \
   || fail 'clipboard metadata list did not contain both fixture entries'
 jq -s -e \
-  '.[1].binary == true and .[1].thumb == ""' \
+  '.[1].binary == true and .[1].thumb == "" and (.[1].key | test("^id:299:[0-9a-f]{40}$"))' \
   <<<"$list_output" >/dev/null \
   || fail 'binary clipboard metadata was not emitted without a thumbnail'
 [[ ! -s "$log" ]] \
@@ -92,6 +92,13 @@ second_path="$(env "${common_env[@]}" "$BACKEND" thumb 1)"
   || fail 'cached thumbnail was decoded more than once'
 [[ "$(grep -c '^magick$' "$log")" -eq 1 ]] \
   || fail 'cached thumbnail was rendered more than once'
+
+image_key="$(jq -r 'select(.binary) | .key' <<<"$list_output")"
+stable_path="$(env "${common_env[@]}" "$BACKEND" thumb "$image_key")"
+[[ "$stable_path" == "$first_path" ]] || fail 'stable thumbnail key did not reuse the original cache'
+cached_list="$(env "${common_env[@]}" "$BACKEND" list)"
+jq -se --arg path "$first_path" '.[1].thumb == $path' <<<"$cached_list" >/dev/null \
+  || fail 'warm metadata list did not expose the already cached thumbnail'
 
 # ImageMagick can spill pixel-cache work from RAM/map into disk, so all three resource classes are bounded.
 grep -Eq '^magick-args:.*-limit memory 256MiB.*-limit map 256MiB.*-limit disk 512MiB.*\.tmp\[0\].*png:' "$log" \

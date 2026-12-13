@@ -116,6 +116,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("~/.config/hypr/scripts/awtwall-awtarchy-init.sh &")
     -- hl.exec_cmd("~/.config/hypr/scripts/wallpaper_engine.sh &")
     hl.exec_cmd("sh -lc 'exec foot --app-id awtarchy-tips-tui --title awtarchy-tips-tui \"$HOME/.config/hypr/scripts/awtarchy-tips-tui.sh\" --autostart'")
+    hl.exec_cmd("~/.local/bin/awtarchy launch --autostart")
     -- hl.exec_cmd("~/.config/hypr/scripts/miclock.sh &")
     hl.exec_cmd("wl-paste --type text --watch cliphist store &")
     hl.exec_cmd("wl-paste --type image --watch cliphist store &")
@@ -574,6 +575,7 @@ local terminal = "python3 ~/.config/awtarchy/scripts/default_applications.py lau
 local web_browser = "python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
 local file_manager = "python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 local default_apps = "bash ~/.config/hypr/scripts/default_applications.sh"
+local awtarchy_management = "~/.local/bin/awtarchy launch"
 local calculator = "foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"
 local yazi = "foot -f 'JetBrainsMono Nerd Font Mono:size=12' yazi"
 
@@ -862,6 +864,7 @@ for _, bind in ipairs({
     { "SUPER + SHIFT + B", btop },
     { "SUPER + O", opencode_float },
     { "SUPER + B", web_browser },
+    { "SUPER + SHIFT + A", awtarchy_management },
     { "SUPER + ALT + A", default_apps },
     { "ALT + SHIFT + C", calculator },
     { "SUPER + SHIFT + C", calculator },
@@ -1129,6 +1132,7 @@ hl.define_submap("noalt", function()
         { "SUPER + SHIFT + B", btop },
         { "SUPER + O", opencode_float },
         { "SUPER + B", web_browser },
+        { "SUPER + SHIFT + A", awtarchy_management },
         { "SUPER + ALT + A", default_apps },
         { "SUPER + SHIFT + C", calculator },
         { "SUPER + SHIFT + M", maccel },
@@ -1347,6 +1351,7 @@ hl.define_submap("vm", function()
         { "SUPER + ALT + Q", hl.dsp.window.close(), {} },
         { "SUPER + ALT + F", hl.dsp.window.float({ action = "toggle" }), {} },
         { "SUPER + ALT + P", hl.dsp.exec_cmd(app_launcher), {} },
+        { "SUPER + ALT + SHIFT + A", hl.dsp.exec_cmd(awtarchy_management), {} },
         { "SUPER + ALT + A", hl.dsp.exec_cmd(default_apps), {} },
         { "SUPER + ALT + C", hl.dsp.exec_cmd(calculator), {} },
         { "SUPER + ALT + CTRL + V", hl.dsp.exec_cmd(wiremix), {} },
@@ -1527,6 +1532,10 @@ hl.window_rule({ match = { class = "^(net\\.davidotek\\.pupgui2)$" }, center = t
 hl.window_rule({ match = { class = "^(btop)$" }, float = true })
 hl.window_rule({ match = { class = "^(btop)$" }, size = { "(monitor_w*0.80)", "(monitor_h*0.85)" } })
 hl.window_rule({ match = { class = "^(btop)$" }, center = true })
+hl.window_rule({ match = { class = "^(awtarchy-management)$" }, float = true })
+hl.window_rule({ match = { class = "^(awtarchy-management)$" }, size = { "(monitor_w*0.80)", "(monitor_h*0.85)" } })
+hl.window_rule({ match = { class = "^(awtarchy-management)$" }, center = true })
+
 hl.window_rule({ match = { class = "^(awtarchy-opencode-float)$" }, float = true })
 hl.window_rule({ match = { class = "^(awtarchy-opencode-float)$" }, size = { "(monitor_w*0.80)", "(monitor_h*0.85)" } })
 hl.window_rule({ match = { class = "^(awtarchy-opencode-float)$" }, center = true })

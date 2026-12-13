@@ -6,7 +6,14 @@ import shutil
 import subprocess
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "config/quickshell/awtarchy/ClipboardMenu.qml").read_text(encoding="utf-8")
+clipboard = root / "config/quickshell/awtarchy/ClipboardMenu.qml"
+source = clipboard.read_text(encoding="utf-8")
+# Focused clipboard validation must also catch missing stock identities before
+# full updater migration CI. Preserve the historical checksum inventory.
+import hashlib
+history = (root / "local/share/awtarchy/quickshell-managed-history.sha256").read_text(encoding="utf-8")
+entry = hashlib.sha256(clipboard.read_bytes()).hexdigest() + "\t.config/quickshell/awtarchy/ClipboardMenu.qml"
+assert entry in history.splitlines(), "ClipboardMenu.qml is missing its current managed stock checksum"
 
 assert "onPositionChanged: mouse => root.selectOnPointerMotion(row, mouse)" in source
 assert "onEntered: clipboardList.currentIndex = row.index" not in source
@@ -73,6 +80,48 @@ selectOnPointerMotion(row, {x: 22, y: 88});
 check(clipboardList.currentIndex === 4 && pointerSelectionActive,
       "clipboard hover failed to recover after pointer movement");
 console.log("PASS: clipboard initial selection, one-Down navigation, and motion-only hover");
+"""
+run = subprocess.run(["node", "-"], input=js, text=True, capture_output=True, timeout=15)
+assert run.returncode == 0, run.stdout + run.stderr
+print(run.stdout.strip())
+
+# Exercise both selection entry points through their shared real QML function.
+choose = re.search(r"^    function choose\(entry\) \{.*?^    \}", source, re.MULTILINE | re.DOTALL)
+finish = re.search(r"^    function finishSelection\(exitCode, exitStatus\) \{.*?^    \}",
+                   source, re.MULTILINE | re.DOTALL)
+assert choose and finish
+assert "onExited: (exitCode, exitStatus) => root.finishSelection(exitCode, exitStatus)" in source
+assert 'selectionCloseOnSuccess = false;\n        selectionMessage = "";\n        openPreparing = false;' in source
+js = r"""
+let selectionMessage = "", selectionCloseOnSuccess = false;
+let closed = 0, focused = 0, visible = true;
+const backend = "/fixture/backend";
+const selectProcess = {running: false, args: null, exec(args) { this.args = args; this.running = true; }};
+const search = {forceActiveFocus() { focused++; }};
+function actionReady(entry) { return entry && entry.key === "id:200:-"; }
+function clipboardWindowVisible() { return visible; }
+function close() { closed++; visible = false; selectionCloseOnSuccess = false; }
+function check(ok, msg) { if (!ok) throw new Error(msg); }
+""" + choose.group(0) + "\n" + finish.group(0) + r"""
+choose({key:"id:200:-"});
+check(closed === 0 && selectProcess.running, "closed before copy acknowledgment");
+check(selectProcess.args.join("|") === "/fixture/backend|select|id:200:-", "wrong copy target");
+choose({key:"id:999:-"});
+check(selectProcess.args[2] === "id:200:-", "overlapping copy");
+selectProcess.running = false;
+finishSelection(25, 0);
+check(closed === 0 && focused === 1 && selectionMessage.startsWith("Copy failed"), "failed copy hidden");
+choose({key:"id:200:-"});
+selectProcess.running = false;
+finishSelection(0, 0);
+check(closed === 1, "successful copy did not close");
+visible = true;
+choose({key:"id:200:-"});
+selectionCloseOnSuccess = false; // user closed/reopened the flyout
+selectProcess.running = false;
+finishSelection(0, 0);
+check(closed === 1 && visible, "stale acknowledgment closed reopened flyout");
+console.log("PASS: clipboard copy success, failure, overlap and stale completion");
 """
 run = subprocess.run(["node", "-"], input=js, text=True, capture_output=True, timeout=15)
 assert run.returncode == 0, run.stdout + run.stderr

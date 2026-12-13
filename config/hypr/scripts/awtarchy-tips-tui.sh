@@ -406,7 +406,11 @@ Awtarchy is an overlay for a normal Arch Linux install. It manages the Hyprland/
 Useful starting points:
 
   awtarchy
-      Opens the maintenance menu.
+      Opens Awtarchy Management in the current terminal.
+
+  SUPER+SHIFT+A
+      Opens a new Management terminal (VM: SUPER+ALT+SHIFT+A).
+      The shortcut never closes a running maintenance window.
 
   awtarchy update
       Updates managed files. Use Preserve when you want to keep local changes.
@@ -441,6 +445,8 @@ Current state file:
   $DISABLE_FILE
 
 If this file exists, login tips are disabled. Toggle "Tips on Login" from the Home menu to change it.
+
+Awtarchy Management also opens at login by default. Its separate "Management on login" menu row or awtarchy autostart disable controls that window only. Manual launches remain available.
 TEXT
             ;;
         keybind-core)
@@ -451,6 +457,7 @@ Core launchers
   SUPER+RETURN                 Terminal
   SUPER+B                      Web browser
   SUPER+E                      Default file manager
+  SUPER+SHIFT+A                Awtarchy Management (launch new)
   SUPER+ALT+A                  Default applications
   ALT+SHIFT+C / SUPER+SHIFT+C   Qalc live calculator
   SUPER+SHIFT+E                Yazi
@@ -522,7 +529,7 @@ noalt keeps the SUPER desktop controls available while leaving more ALT shortcut
 
 mouse mode adds keyboard-driven mouse and resize controls.
 
-VM mode moves desktop actions behind SUPER+ALT so common guest shortcuts can pass through.
+VM mode moves desktop actions behind SUPER+ALT so common guest shortcuts can pass through. Use SUPER+ALT+SHIFT+A for Awtarchy Management.
 TEXT
             ;;
         quickshell-bar)
@@ -545,7 +552,7 @@ It includes:
   - Hyprland submap switching
   - Wallpaper controls
   - Awtarchy cursor and lockscreen settings
-  - Awtarchy Tips
+  - Awtarchy Management (terminal icon) and Awtarchy Tips (?)
   - smtty and sched-ext controls
 
 The gear panel controls Quick Settings size, text scale, icon scale, layout, and capture visibility per display.

@@ -69,13 +69,23 @@ with tempfile.TemporaryDirectory() as temp:
         else:
             raise AssertionError(args)
     with patch.object(tools, "command", side_effect=fake_command), patch.object(tools, "notify"):
+        assert tools.vibrance_status() == {"supported": True, "available": True,
+                                           "enabled": False, "mixed": False, "value": 0}
         tools.vibrance(one, "toggle")
+        assert all(tools.vibrance_slot(s) == 3 for s in slots.values())
+        tools.vibrance(one, "set", 7)
+        assert all(tools.vibrance_slot(s) == 7 for s in slots.values())
+        assert tools.vibrance_status()["value"] == 0.75
+        tools.vibrance(one, "set", 0)
+        assert not tools.vibrance_status()["enabled"]
+        tools.vibrance(one, "set", 3)
         assert all(tools.vibrance_slot(s) == 3 for s in slots.values())
         tools.vibrance(one, "up")
         assert all(tools.vibrance_slot(s) == 4 for s in slots.values())
         tools.vibrance(one, "toggle")
         assert all(tools.vibrance_slot(s) == 0 for s in slots.values())
         slots["DP-2"] = personal
+        assert not tools.vibrance_status()["available"]
         count = len(commands)
         try:
             tools.vibrance(one, "toggle")

@@ -247,6 +247,12 @@ def render(source: Path, destination: Path, trial: Path):
                         guard, 'readonly property bool vpnLayerCaptureSupported: false', 1)
                 for old, new in TRANSLATIONS.items():
                     text = text.replace(old, new)
+                if path.name == "BarState.qml":
+                    old = 'Quickshell.env("HYPR_SUBMAP_STATE_FILE") || ((Quickshell.env("XDG_RUNTIME_DIR") || Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/awtarchy-hypr-submap")'
+                    new = '((Quickshell.env("XDG_RUNTIME_DIR") || Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/awtarchy-sway-submap")'
+                    if text.count(old) != 1:
+                        raise ValueError("Shortcut hint mode state source changed")
+                    text = text.replace(old, new, 1)
                 if path.name == "CursorThemeSettings.qml":
                     replacements = (
                         ('property string cursorVariant: "ice"', 'property string cursorVariant: ""\n    property bool nativeCursor: false', 1),

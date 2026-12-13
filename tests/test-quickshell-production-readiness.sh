@@ -268,7 +268,37 @@ PATH="${volume_test_bin}:$PATH" \
 [[ $(<"$volume_test_state") == 105 ]] \
   || fail 'Bar volume did not increase from 100% to 105% with a 125% limit'
 assert_not_contains "${REPO_ROOT}/config/quickshell/awtarchy/FlyoutSettings.qml" 'text: "Maximum output volume"'
-assert_contains "$NOTIFICATIONS_QML" 'text: "Global behavior"'
+# Global controls remain grouped ahead of per-display placement, but the
+# redundant heading has intentionally been replaced with a subtle divider.
+assert_not_contains "$NOTIFICATIONS_QML" 'text: "Global behavior"'
+assert_contains "${REPO_ROOT}/config/quickshell/awtarchy/BarState.qml" 'readonly property int referenceNotificationWidth: 531'
+python3 - "$NOTIFICATIONS_QML" <<'PY_NOTIFICATION_SETTINGS'
+from pathlib import Path
+import re
+import sys
+
+source = Path(sys.argv[1]).read_text()
+panel = source.split("id: popupSettingsContent", 1)[1].split("id: historyList", 1)[0]
+maximum = panel.index('text: "Maximum popups"')
+range_label = panel.index('text: "1–20"')
+limit_input = panel.index("id: popupLimitInput")
+updates = panel.index('text: "Update alerts"')
+position = panel.index('text: "Popup position · "')
+assert maximum < range_label < limit_input < updates < position, \
+    "Global notification settings, popup range/input order or position grouping changed"
+divider = r'Rectangle\s*\{\s*Layout.fillWidth: true\s*Layout.preferredHeight: 1\s*color: Theme.muted\s*opacity: 0.35\s*\}'
+assert re.search(divider, panel[:maximum]), "Missing global notification settings divider"
+assert re.search(divider, panel[updates:position]), "Missing per-display placement divider"
+assert 'validator: IntValidator { bottom: 1; top: 20 }' in panel[limit_input:updates]
+assert 'root.popupLimitOverride = value' in panel[limit_input:updates]
+positions = panel[position:]
+assert re.findall(r'\{ value: "([^"]+)", label:', positions) == [
+    "automatic", "top-left", "top-center", "top-right",
+    "bottom-left", "bottom-center", "bottom-right",
+], "Popup position choices changed"
+assert 'spacing: 4' in positions and 'horizontalPadding: 12' in positions
+assert 'onClicked: root.popupPositionDraft = modelData.value' in positions
+PY_NOTIFICATION_SETTINGS
 assert_contains "$NOTIFICATIONS_QML" 'text: "Maximum popups"'
 assert_contains "$NOTIFICATIONS_QML" 'text: "Update alerts"'
 assert_contains "$NOTIFICATIONS_QML" 'visible: !root.updateNotificationsEnabled'

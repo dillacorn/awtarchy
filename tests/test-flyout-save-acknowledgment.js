@@ -23,6 +23,7 @@ function fixture(name, role) {
         activeMonitorName: "DP-1", settingsDirty: true, displaySettingsGeneration: 1,
         pendingDisplaySave: null, pendingDisplayCopy: null, pendingCaptureSave: null,
         pendingUpdateNotificationSave: null, pendingLayoutSave: null,
+        pendingPresetApply: null, pendingPresetSave: false, layoutEditorOpen: false, layoutBusy: false,
         stateCommandQueue: [], activeStateCommand: "",
         captureAllowedOverride: 1, privacyRemapPending: false,
         updateNotificationsEnabled: true, updateNotificationsOverride: 1,
@@ -45,7 +46,10 @@ function fixture(name, role) {
         settingsMessage: "", stateScript: "/fixture/backend.sh",
         runtimeRulesScript: "/fixture/rules.sh", configHome: "/fixture/config",
         captureAllowed: true,
-        BarState: { refresh() {} },
+        monitorNames() { return ["DP-1", "DP-2", "DP-3"]; },
+        BarState: { refresh() {}, quickSettingsPresets() {
+            return [{ name: "Gaming", order: ["bar", "brightness"], hidden: ["brightness"] }];
+        } },
         privacyRuleUpdater: { exec() { remaps++; } },
         Qt: { callLater(callback) { callback(); } },
     };
@@ -57,7 +61,7 @@ function fixture(name, role) {
                       "finishDisplayCopy", role === "launcher" ? "applyCopySettings" : "copyDisplaySettings",
                       "toggleCaptureAllowed", "finishCaptureSave"];
     if (role === "notifications") functions.push("toggleUpdateNotifications", "finishUpdateNotificationSave");
-    if (role === "quick-settings") functions.push("persistQuickSettingsLayout", "resetQuickSettingsLayout", "finishLayoutSave");
+    if (role === "quick-settings") functions.push("persistQuickSettingsLayout", "resetQuickSettingsLayout", "finishLayoutSave", "saveLayoutPreset", "applyLayoutPreset");
     for (const fn of functions) {
         const pattern = new RegExp("    function " + fn + "\\([^\\n]*\\) \\{[\\s\\S]*?\\n    \\}");
         const match = src.match(pattern);
@@ -212,6 +216,29 @@ for (const [name, role] of roles) {
         c.savedLayout = { order: ["bar"], hidden: ["brightness"] };
         f.finish(0, 0);
         assert.deepEqual(Array.from(c.savedLayout.order), ["bar"]);
+
+        // A preset is a layout-only snapshot, acknowledged by the existing
+        // serialized state writer. Failed and foreign-display applications
+        // never change the active display draft.
+        f = fixture(name, role); c = f.context;
+        c.saveLayoutPreset("Gaming layout");
+        assert.equal(c.pendingPresetSave, true);
+        assert.ok(f.calls[0].includes("save-quick-settings-preset"));
+        f.finish(0, 0);
+        assert.equal(c.pendingPresetSave, false);
+        c.applyLayoutPreset("Gaming", ["DP-2"]);
+        assert.equal(c.pendingLayoutSave, null);
+        f.finish(0, 0);
+        assert.deepEqual(Array.from(c.layoutHiddenDraft), ["scheduler"]);
+        c.applyLayoutPreset("Gaming", ["DP-1", "DP-2", "DP-3"]);
+        assert.ok(c.pendingLayoutSave);
+        f.finish(1, 0);
+        assert.deepEqual(Array.from(c.savedLayout.hidden), []);
+        c.applyLayoutPreset("Gaming", ["DP-1"]);
+        f.finish(0, 0);
+        assert.deepEqual(Array.from(c.layoutHiddenDraft), ["brightness"]);
+        assert.equal(c.savedView.width, 400);
+        assert.equal(c.pendingPresetApply, null);
     }
     console.log("PASS: " + name + " save/copy/immediate failure, snapshot, retry and monitor isolation");
 }

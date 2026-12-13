@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Awtarchy Management
+Comment=Open a new Awtarchy maintenance terminal
+Exec=awtarchy launch
+Icon=utilities-terminal
+Terminal=false
+Categories=System;Settings;
+Keywords=updates;packages;kernels;maintenance;

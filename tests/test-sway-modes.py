@@ -63,6 +63,15 @@ expected[index:index] = [
     "    bindsym --no-repeat Mod4+Mod1+Control+s exec python3 $trial/desktop-tools.py qr",
     "    bindsym --no-repeat Mod4+Mod1+g exec python3 $trial/desktop-tools.py gif",
 ]
+# Management launches a new terminal in normal/NoAlt and uses the VM chord
+# in VM mode. Preserve the immutable historical fixture and exact order.
+for indent in ("", "    "):
+    anchor = indent + "bindsym Mod4+Shift+e exec foot yazi"
+    expected.insert(expected.index(anchor) + 1,
+                    indent + "bindsym --no-repeat Mod4+Shift+a exec ~/.local/bin/awtarchy launch")
+anchor = "    bindsym Mod4+Mod1+p exec bash $trial/ipc.sh launcher toggle"
+expected.insert(expected.index(anchor) + 1,
+                "    bindsym --no-repeat Mod4+Mod1+Shift+a exec ~/.local/bin/awtarchy launch")
 assert current == expected
 # Custom Alt and mouse definitions must actually appear in their own native
 # commands; native parser CI separately validates the real config.

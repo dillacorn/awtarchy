@@ -24,6 +24,8 @@ PACMAN_MIRROR_REPAIR_REPO=""
 NVIDIA_ROLLBACK_ONLY=0
 HYPRLAND_UPGRADE_ONLY=0
 UMBRIEL_STABLE_ONLY=0
+KERNEL_ACTION=""
+KERNEL_TARGET=""
 NVIDIA_ROLLBACK_PICK=0
 NVIDIA_ROLLBACK_LIST=0
 NVIDIA_ROLLBACK_VERSION=""
@@ -110,6 +112,7 @@ usage() {
 Usage:
   awtarchy packages
   awtarchy packages --review
+  awtarchy kernels [status]
   awtarchy packages --hyprland-upgrade  # internal, approved update path
   awtarchy packages --umbriel-stable    # internal, approved install/migration path
   awtarchy nvidia-rollback [--pick | --list | --version <driver-version>]
@@ -160,6 +163,17 @@ while (( $# )); do
       ;;
     --umbriel-stable)
       UMBRIEL_STABLE_ONLY=1
+      ;;
+    --kernel-status)
+      [[ -z "$KERNEL_ACTION" ]] || die "Choose one kernel action."
+      KERNEL_ACTION=status
+      ;;
+    --kernel-install)
+      [[ -z "$KERNEL_ACTION" ]] || die "Choose one kernel action."
+      shift
+      (( $# )) || die "Kernel target is required."
+      KERNEL_ACTION=install
+      KERNEL_TARGET="$1"
       ;;
     --pick)
       NVIDIA_ROLLBACK_PICK=1
@@ -1059,6 +1073,7 @@ ensure_nvidia_dkms_kernel_headers() {
     [[ -n "$kernel_version" ]] \
       || die "Cannot determine installed kernel package version for ${kernel_pkg}."
 
+    [[ "$kernel_pkg" != linux-cachyos-eac ]] || continue
     header_pkg="${kernel_pkg}-headers"
     header_version="$(package_version "$header_pkg" || true)"
     if [[ "$header_version" == "$kernel_version" ]]; then
@@ -1166,6 +1181,9 @@ print_recoverable_nvidia_versions() {
 }
 
 apply_nvidia_history_version() {
+  if package_installed linux-cachyos-eac; then
+    die "Historical NVIDIA driver switching is not safe with the signed EAC kernel installed; follow CachyOS module compatibility guidance."
+  fi
   local target_driver="$1" assume_yes="${2:-0}"
   local current_driver="" bundle="" pkg="" current_version="" target_version="" source=""
   local snapshot_rc=0 verification_failed=0 source_invalid=0
@@ -2965,6 +2983,670 @@ install_umbriel_stable() {
   fi
   log "Verified stable Umbriel and portal package names. Start a fresh session."
 }
+
+# Kernel management uses normal package hooks and the existing package recovery
+# path. The user retains control of firmware and boot-manager changes.
+kernel_distro() {
+  local id
+  id="$(sed -n 's/^ID=//p' /etc/os-release | head -n 1)"
+  id="${id//\"/}"
+  case "$id" in arch|cachyos) printf '%s\n' "$id" ;; *) return 1 ;; esac
+}
+
+kernel_target_allowed() {
+  case "$1:$2" in
+    arch:linux|arch:linux-lts|arch:linux-cachyos|arch:linux-cachyos-eac|cachyos:linux-cachyos|cachyos:linux-cachyos-eac) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+kernel_repo_target() {
+  local pkg="$1" info repo
+  case "$pkg" in
+    linux|linux-headers|linux-lts|linux-lts-headers)
+      LC_ALL=C pacman -Si "core/$pkg" >/dev/null 2>&1 || return 1
+      printf '%s\n' "core/$pkg"
+      return ;;
+    linux-cachyos*|cachyos-settings|nvidia|nvidia-lts|nvidia-open|nvidia-open-lts|nvidia-lts-open) ;;
+    *) return 1 ;;
+  esac
+  info="$(LC_ALL=C pacman -Si "$pkg" 2>/dev/null)" || return 1
+  repo="$(awk -F: '/^Repository[[:space:]]*:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' <<<"$info")"
+  case "$repo" in
+    cachyos|cachyos-v3|cachyos-v4|cachyos-znver4|cachyos-core-v3|cachyos-core-v4|cachyos-core-znver4|cachyos-extra-v3|cachyos-extra-v4|cachyos-extra-znver4) ;;
+    core|extra) [[ "$pkg" == nvidia* ]] || return 1 ;;
+    *) return 1 ;;
+  esac
+  printf '%s/%s\n' "$repo" "$pkg"
+}
+
+kernel_boot_mounts_ready() {
+  local mount expected actual free
+  have findmnt || { warn "findmnt is required to verify boot mounts."; return 1; }
+  [[ -d /boot ]] || { warn "No /boot directory found."; return 1; }
+  for mount in /boot /boot/efi /efi; do
+    expected="$(findmnt --fstab --evaluate -rn -o SOURCE --mountpoint "$mount" 2>/dev/null || true)"
+    if [[ -n "$expected" ]]; then
+      actual="$(findmnt -rn -o SOURCE --mountpoint "$mount" 2>/dev/null || true)"
+      if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+        warn "Mount $mount from its configured fstab device before continuing."
+        return 1
+      fi
+    fi
+    if [[ -d "$mount" ]] && findmnt -rn --mountpoint "$mount" >/dev/null 2>&1; then
+      free="$(df -Pk "$mount" | awk 'NR == 2 {print $4}')"
+      [[ "$free" =~ ^[0-9]+$ ]] && (( free >= 262144 )) ||
+        { warn "$mount has less than 256 MiB verified free space. Free space without removing working boot files."; return 1; }
+    fi
+  done
+  return 0
+}
+
+# Identify the current boot loader using runtime evidence, not package presence.
+# EFI BootCurrent is weaker than LoaderInfo: its executable can chainload.
+kernel_bootloader_product() {
+  awk '
+    /^Current Boot Loader:/ { current=1; next }
+    /^[^[:space:]]/ { current=0 }
+    current && /^[[:space:]]*Product:/ {
+      sub(/^[[:space:]]*Product:[[:space:]]*/, "")
+      print; exit
+    }'
+}
+
+kernel_bootloader_kind() {
+  case "${1,,}" in
+    limine|limine\ *) printf '%s\n' limine ;;
+    systemd-boot|systemd-boot\ *) printf '%s\n' systemd-boot ;;
+    grub|grub\ *|grub2|grub2\ *) printf '%s\n' grub ;;
+    refind|refind\ *) printf '%s\n' refind ;;
+    *) return 1 ;;
+  esac
+}
+
+kernel_bootloader_firmware_path() {
+  awk '
+    /^BootCurrent: [0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/ {
+      current=toupper($2); next
+    }
+    current != "" && toupper(substr($0,1,8)) == "BOOT" current &&
+      substr($0,9,1) ~ /[ *]/ {
+      line=tolower($0)
+      if (match(line, /file\([^)]*\)/))
+        print substr(line,RSTART+5,RLENGTH-6)
+      else if (match(line, /\/\\efi\\[^[:space:]]+\.efi/))
+        print substr(line,RSTART+1,RLENGTH-1)
+      exit
+    }'
+}
+
+kernel_bootloader_probe() {
+  local status product kind path
+  if have bootctl; then
+    status="$(LC_ALL=C timeout 5 bootctl --no-pager status 2>/dev/null || true)"
+    product="$(kernel_bootloader_product <<<"$status")"
+    if kind="$(kernel_bootloader_kind "$product")"; then
+      printf '%s:interface\n' "$kind"; return 0
+    fi
+    # An explicit different product (including a direct UKI) is not evidence
+    # for any of the four loaders even if they are installed.
+    if [[ -n "$product" && "$product" != n/a ]]; then
+      printf 'unknown:unverified\n'; return 0
+    fi
+  fi
+  if have efibootmgr; then
+    status="$(LC_ALL=C timeout 5 efibootmgr -v 2>/dev/null || true)"
+    path="$(kernel_bootloader_firmware_path <<<"$status")"
+    path="${path//\\/\/}"
+    case "${path##*/}" in
+      limine.efi|liminex64.efi|limineaa64.efi|limine_x64.efi|limine_aa64.efi) kind=limine ;;
+      systemd-bootx64.efi|systemd-bootaa64.efi) kind=systemd-boot ;;
+      grubx64.efi|grubaa64.efi|grub.efi) kind=grub ;;
+      refind_x64.efi|refind_aa64.efi|refind.efi) kind=refind ;;
+      *) kind="" ;;
+    esac
+    if [[ -n "$kind" ]]; then
+      printf '%s:firmware\n' "$kind"; return 0
+    fi
+  fi
+  printf 'unknown:unverified\n'
+}
+
+# Look only at kernel/EFI path directives, not titles, comments, initramfs
+# names or command lines. A matching reference is evidence, not boot proof.
+kernel_boot_reference_matches() {
+  local target="$1" release="${2:-}" path base
+  while IFS= read -r path; do
+    path="${path%%#*}"
+    base="${path##*/}"
+    case "$base" in
+      "vmlinuz-$target"|"$target.efi"|"$target-uki.efi") return 0 ;;
+    esac
+    [[ "$path" == */"$target"/vmlinuz ]] && return 0
+    if [[ -n "$release" ]]; then
+      case "$base" in
+        "vmlinuz-$release"|"$release.efi"|*-"$release".efi) return 0 ;;
+      esac
+      [[ "$path" == */"$release"/linux || "$path" == */"$release"/vmlinuz ]] && return 0
+    fi
+  done
+  return 1
+}
+
+kernel_boot_reference_paths() {
+  case "$1" in
+    limine)
+      awk 'tolower($1) ~ /^(kernel_path|path):$/ {print $2}' ;;
+    grub)
+      awk '$1 ~ /^(linux|linuxefi|linux16)$/ {print $2}' ;;
+    systemd-boot)
+      awk '$1 ~ /^(linux:|uki:|efi:)$/ && $0 !~ /\(No such file or directory\)/ {print $2}' ;;
+    *) return 1 ;;
+  esac
+}
+
+kernel_boot_release() {
+  local target="$1" file
+  for file in /usr/lib/modules/*/pkgbase; do
+    [[ -r "$file" && "$(<"$file")" == "$target" ]] || continue
+    [[ -s "${file%/pkgbase}/vmlinuz" ]] || continue
+    printf '%s\n' "${file%/pkgbase}"
+  done
+}
+
+kernel_boot_reference_report() {
+  local kind="$1" target="$2" root file entries release directory
+  local -a candidates=()
+  # Versioned kernel-install paths are accepted only when the installed
+  # package maps to one module release. Multiple versions are ambiguous.
+  entries="$(kernel_boot_release "$target")"
+  if [[ -n "$entries" && "$entries" != *$'\n'* ]]; then
+    directory="${entries%/}"
+    release="${directory##*/}"
+  else
+    release=""
+  fi
+  case "$kind" in
+    limine)
+      for root in /boot /efi /boot/efi; do
+        candidates+=("$root/limine.conf" "$root/limine/limine.conf" "$root/EFI/BOOT/limine.conf" "$root/EFI/limine/limine.conf")
+      done ;;
+    grub)
+      candidates+=(/boot/grub/grub.cfg /boot/grub2/grub.cfg) ;;
+    systemd-boot)
+      if have bootctl; then
+        entries="$(LC_ALL=C timeout 5 bootctl --no-pager list 2>/dev/null || true)"
+        if kernel_boot_reference_matches "$target" "$release" < <(kernel_boot_reference_paths "$kind" <<<"$entries"); then
+          log "Matching $target kernel/EFI path reported by bootctl list."
+          return 0
+        fi
+      fi
+      return 1 ;;
+    *) return 1 ;;
+  esac
+  for file in "${candidates[@]}"; do
+    [[ -f "$file" && -r "$file" && ! -L "$file" ]] || continue
+    if kernel_boot_reference_matches "$target" "$release" < <(kernel_boot_reference_paths "$kind" <"$file"); then
+      log "Matching $target kernel/EFI reference in $file (candidate configuration)."
+      return 0
+    fi
+  done
+  return 1
+}
+
+kernel_boot_grub_hook_present() {
+  local file override
+  for file in /usr/share/libalpm/hooks/*.hook /etc/pacman.d/hooks/*.hook; do
+    [[ -f "$file" && -r "$file" ]] || continue
+    override="/etc/pacman.d/hooks/${file##*/}"
+    if [[ "$file" == /usr/share/libalpm/hooks/* && ( -e "$override" || -L "$override" ) ]]; then
+      continue
+    fi
+    grep -Eq '^[[:space:]]*Exec[[:space:]]*=[[:space:]]*([^[:space:]]*/)?grub-mkconfig([[:space:]]|$)' "$file" && return 0
+  done
+  return 1
+}
+
+kernel_boot_report() {
+  local phase="$1" target="$2" inventory="$3" probe kind evidence
+  probe="$(kernel_bootloader_probe)"
+  kind="${probe%%:*}"
+  evidence="${probe#*:}"
+  printf '\nBootloader guidance (%s):\n' "$phase"
+  case "$evidence" in
+    interface) printf '  Current bootloader reports: %s\n' "$kind" ;;
+    firmware) printf '  Current EFI entry points to: %s (chainloading may differ).\n' "$kind" ;;
+    *) printf '  Active bootloader could not be identified. Installed packages alone do not prove which one boots.\n' ;;
+  esac
+  if [[ "$target" == linux-cachyos-eac ]]; then
+    printf '  The official EAC setup owns the separate signed entry. Do not regenerate it using normal kernel-entry tools.\n'
+    printf '  Follow https://wiki.cachyos.org/configuration/easy_anti_cheat/ and verify the ordinary fallback entry.\n'
+    return 0
+  fi
+  case "$kind" in
+    limine)
+      if grep -Fxq limine-mkinitcpio-hook <<<"$inventory" && have limine-entry-tool; then
+        printf '  Limine hook package and entry tool detected; existing hooks should generate entries. No extra regeneration by Awtarchy.\n'
+      else
+        printf '  Limine automatic mkinitcpio integration not confirmed. Check the installed boot configuration and entry-tool setup.\n'
+      fi
+      printf '  If the native hook failed, inspect its output and use the configured Limine regeneration procedure; CachyOS documents sudo limine-mkinitcpio.\n'
+      printf '  Guide: https://wiki.cachyos.org/configuration/boot_manager_configuration/#limine\n' ;;
+    systemd-boot)
+      if grep -Fxq systemd-boot-manager <<<"$inventory" && have sdboot-manage; then
+        printf '  CachyOS systemd-boot-manager detected; use its existing hooks. If an entry is missing, review its configuration before sudo sdboot-manage gen.\n'
+      elif have kernel-install; then
+        printf '  kernel-install is available; this alone does not establish automatic deployment. Check kernel-install inspect and your configured BLS/UKI hooks.\n'
+      else
+        printf '  Automatic entry management not confirmed; a manual loader entry or UKI deployment may be required.\n'
+      fi
+      printf '  Inspect entries with bootctl list. Guide: https://wiki.archlinux.org/title/Systemd-boot\n' ;;
+    grub)
+      if kernel_boot_grub_hook_present; then
+        printf '  A GRUB regeneration hook was found; check transaction output and the actual generated grub.cfg.\n'
+      else
+        printf '  No direct grub-mkconfig hook found in standard hook directories. Manual regeneration may be needed.\n'
+      fi
+      printf '  If missing, verify the active grub.cfg path and use grub-mkconfig -o with that exact path (commonly /boot/grub/grub.cfg).\n'
+      printf '  Guide: https://wiki.archlinux.org/title/GRUB\n' ;;
+    refind)
+      printf '  rEFInd can discover kernels and UKIs automatically; custom scan rules can prevent this. Check filesystem drivers, initramfs and refind_linux.conf or manual stanzas.\n'
+      printf '  Guide: https://wiki.archlinux.org/title/REFInd\n' ;;
+    *)
+      # A package can be left behind after switching boot managers. Treat
+      # these as clues only, including on legacy BIOS and generic EFI paths.
+      if grep -Fxq limine-mkinitcpio-hook <<<"$inventory"; then
+        printf '  Installed clue: Limine hook package. If Limine is your actual loader, review its normal hook output.\n'
+      fi
+      if grep -Fxq systemd-boot-manager <<<"$inventory"; then
+        printf '  Installed clue: CachyOS systemd-boot-manager. If active, inspect its configured entry generation.\n'
+      fi
+      if grep -Fxq grub <<<"$inventory"; then
+        printf '  Installed clue: GRUB. Confirm the actual boot configuration before regenerating anything.\n'
+      fi
+      if grep -Fxq refind <<<"$inventory"; then
+        printf '  Installed clue: rEFInd. Confirm its actual scan configuration.\n'
+      fi
+      printf '  Identify your active boot manager before rebooting. Standard guides:\n'
+      printf '  https://wiki.cachyos.org/configuration/boot_manager_configuration/\n'
+      printf '  https://wiki.archlinux.org/title/Arch_boot_process\n' ;;
+  esac
+  if [[ "$phase" == after && "$target" != linux-cachyos-eac ]]; then
+    if [[ "$kind" == refind ]]; then
+      printf '  rEFInd discovery takes place at boot; static entry files are not required. Verify the actual kernel/initramfs or UKI and scan rules manually.\n'
+    elif kernel_boot_reference_report "$kind" "$target"; then
+      printf '  A matching reference was found; regenerate only if the actual entry or referenced files fail verification.\n'
+    else
+      printf '  No matching boot entry reference was verified. This may be a custom/UKI layout, restricted read access or a missing entry. Verify manually before rebooting.\n'
+    fi
+  fi
+  printf '  Verify the actual new and fallback entries, image/initramfs paths and Secure Boot signatures. Awtarchy does not rewrite bootloaders or firmware settings here.\n'
+}
+
+kernel_status() {
+  local distro base inventory
+  distro="$(kernel_distro)" || { warn "Unsupported distribution."; return 1; }
+  printf 'Distribution: %s\nRunning kernel: %s\nInstalled kernel packages:\n' "$distro" "$(uname -r)"
+  while IFS= read -r base; do
+    [[ -n "$base" ]] || continue
+    pacman -Q "$base" 2>/dev/null || printf '%s (package not verified)\n' "$base"
+  done < <(current_kernel_package_names | sort -u)
+  inventory="$(pacman -Qq 2>/dev/null || true)"
+  kernel_boot_report status '' "$inventory"
+  printf '\nKeep a known-good kernel and boot entry. Verify your boot menu before restarting.\n'
+  if package_installed linux-cachyos-eac; then
+    printf 'EAC kernel installed; this alone does not establish EAC readiness.\n'
+    printf 'After booting through the signed EAC entry, run: sudo eac-status\n'
+  fi
+}
+
+kernel_normal_module_plan() {
+  local target="$1" inventory="$2" pkg open=0 closed=0 dkms_driver=0 legacy=0
+  while IFS= read -r pkg; do
+    case "$pkg" in
+      linux-cachyos-eac-*) ;;
+      nvidia-open-dkms|nvidia-dkms|nvidia-[0-9]*xx-dkms) dkms_driver=1 ;;
+      nvidia-open|nvidia-open-lts|nvidia-lts-open|linux-cachyos*-nvidia-open) open=1 ;;
+      nvidia|nvidia-lts|linux-cachyos*-nvidia) closed=1 ;;
+      linux-cachyos*-nvidia-*|nvidia-[0-9]*xx) legacy=1 ;;
+      linux-cachyos*-zfs|linux-cachyos*-r8125|linux-cachyos*-broadcom-wl|zfs-linux|zfs-linux-lts|broadcom-wl)
+        warn "Kernel-specific module $pkg is installed. Review a compatible module for $target before continuing."
+        return 1 ;;
+    esac
+  done <<<"$inventory"
+  if (( legacy || (open && closed) || (dkms_driver && (open || closed)) )); then
+    warn "NVIDIA module family is mixed or unsupported; resolve the driver plan before adding a kernel."
+    return 1
+  fi
+  if (( dkms_driver )); then
+    return 0
+  elif (( open )); then
+    case "$target" in
+      linux) printf '%s\n' nvidia-open ;;
+      linux-lts) if pacman -Si nvidia-open-lts >/dev/null 2>&1; then printf '%s\n' nvidia-open-lts; else printf '%s\n' nvidia-lts-open; fi ;;
+      linux-cachyos) printf '%s\n' linux-cachyos-nvidia-open ;;
+    esac
+  elif (( closed )); then
+    case "$target" in
+      linux) printf '%s\n' nvidia ;;
+      linux-lts) printf '%s\n' nvidia-lts ;;
+      linux-cachyos) printf '%s\n' linux-cachyos-nvidia ;;
+    esac
+  elif grep -Eq '^nvidia(-[0-9]+xx)?-utils$' <<<"$inventory"; then
+    warn "NVIDIA userspace is installed but a compatible ordinary-kernel module provider could not be identified."
+    return 1
+  fi
+  return 0
+}
+
+kernel_verify_normal() {
+  local target="$1" inventory="$2" file release found=0 version headers
+  version="$(package_version "$target")"
+  headers="$(package_version "$target-headers")"
+  [[ -n "$version" && "$headers" == "$version" ]] ||
+    { warn "Kernel and headers are missing or do not match; do not reboot yet."; return 1; }
+  for file in /usr/lib/modules/*/pkgbase; do
+    [[ -r "$file" && "$(<"$file")" == "$target" ]] || continue
+    release="${file%/pkgbase}"
+    release="${release##*/}"
+    [[ -s "${file%/pkgbase}/vmlinuz" ]] || continue
+    found=1
+    if grep -Eq '^nvidia(-[0-9]+xx)?-utils$' <<<"$inventory"; then
+      have modinfo && modinfo -k "$release" nvidia >/dev/null 2>&1 ||
+        { warn "NVIDIA module missing for $release. Do not boot this kernel until corrected."; return 1; }
+    fi
+  done
+  (( found )) || { warn "No verified installed kernel image for $target. Do not reboot yet."; return 1; }
+}
+
+kernel_normal_install() {
+  local target="$1" inventory="$2" pkg resolved module_plan rc=0
+  local -a targets=()
+  printf '\nBefore installation:\n'
+  printf '  Keep recovery media, a known-good boot entry and disk recovery credentials available.\n'
+  printf '  Mount all configured boot partitions. Check custom storage/network/DKMS module support.\n'
+  printf '  This is a full system upgrade. Review package conflicts and replacements; keep your existing kernels.\n'
+  printf '  Package hooks may regenerate or reorder boot entries.\n'
+  printf '\nAfter installation (manual verification required):\n'
+  printf '  Check package hook/initramfs output. Bootloader-specific guidance follows.\n'
+  printf '  Secure Boot: verify that the new kernel/UKI is signed by your existing trusted key.\n'
+  printf '  Reboot manually into the new entry, then verify uname -r and graphics/storage/network devices.\n'
+  kernel_boot_report before "$target" "$inventory"
+  module_plan="$(kernel_normal_module_plan "$target" "$inventory")" || return 1
+  for pkg in "$target" "$target-headers"; do
+    resolved="$(kernel_repo_target "$pkg")" || {
+      warn "$pkg is not available in the expected enabled repository."
+      if [[ "$target" == linux-cachyos ]]; then
+        log "On Arch, configure the official CachyOS repositories first:"
+        log "https://wiki.cachyos.org/features/optimized_repos/"
+        log "Adding these repositories may replace other Arch packages. Awtarchy will not change repositories or trust keys automatically."
+      fi
+      return 1
+    }
+    targets+=("$resolved")
+  done
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] || continue
+    resolved="$(kernel_repo_target "$pkg")" || { warn "Matching module package $pkg is unavailable; no installation attempted."; return 1; }
+    targets+=("$resolved")
+  done <<<"$module_plan"
+  printf '\nPackages:\n'; printf '  %s\n' "${targets[@]}"
+  kernel_boot_mounts_ready || return 1
+  confirm_yes_no "Install $target with a full system upgrade?" 0 || { log "Kernel installation canceled."; return 0; }
+  recover_package_disk_headroom
+  confirm_nvidia_system_upgrade || return 1
+  if ! pacman_install_with_recovery -Syu --needed "${targets[@]}"; then
+    if [[ -n "$NVIDIA_ROLLBACK_PENDING" ]]; then finalize_nvidia_rollback_snapshot || true; fi
+    warn "Kernel transaction failed or was canceled. Inspect pacman output and boot entries before rebooting."
+    return 1
+  fi
+  offer_nvidia_post_upgrade_choice || rc=$?
+  (( rc == 0 )) || return "$rc"
+  kernel_verify_normal "$target" "$inventory" || return 1
+  log "Kernel package, matching headers and applicable NVIDIA module verified."
+  inventory="$(pacman -Qq 2>/dev/null || true)"
+  kernel_boot_report after "$target" "$inventory"
+  log "Other module, boot-entry and Secure Boot checks remain; no reboot was performed."
+}
+
+# Read the one-byte EFI state after the four-byte efivarfs attributes.
+# An inaccessible or unexpected value is unknown, not a firmware diagnosis.
+kernel_eac_efi_flag() {
+  local root="$1" name="$2" value
+  value="$(od -An -tu1 -j4 -N1 "$root/firmware/efi/efivars/$name-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null | tr -d '[:space:]' || true)"
+  case "$value" in 0) printf 'Disabled\n' ;; 1) printf 'Enabled\n' ;; *) printf 'Unknown\n' ;; esac
+}
+
+# CPU vendor and board manufacturer are separate evidence. Do not infer
+# firmware menu layout or CPU vendor from a motherboard brand alone.
+kernel_eac_cpu_vendor() {
+  awk -F: '$1 ~ /^[[:space:]]*vendor_id[[:space:]]*$/ {
+    gsub(/[[:space:]]/, "", $2)
+    if ($2 == "AuthenticAMD") print "amd"
+    else if ($2 == "GenuineIntel") print "intel"
+    else print "unknown"
+    exit
+  }' "$1" 2>/dev/null
+}
+
+kernel_eac_tpm_guidance() {
+  local vendor="$1" board="$2"
+  case "$vendor" in
+    amd)
+      if [[ "${board,,}" == *gigabyte* || "${board,,}" == *aorus* ]]; then
+        printf '%s' 'TPM: Enable ASP fTPM (or AMD CPU fTPM) under Trusted Platform Module.'
+      else
+        printf '%s' 'TPM: Enable AMD fTPM, AMD CPU fTPM or ASP fTPM.'
+      fi ;;
+    intel) printf '%s' 'TPM: Enable Intel Platform Trust Technology (PTT).' ;;
+    *) printf '%s' 'TPM: Enable AMD fTPM or Intel PTT, as appropriate.' ;;
+  esac
+  printf '\n'
+}
+
+kernel_eac_iommu_guidance() {
+  case "$1" in
+    amd) printf '%s\n' 'IOMMU: Enable IOMMU / AMD-Vi.' ;;
+    intel) printf '%s\n' 'IOMMU: Enable Intel VT-d (not just VT-x).' ;;
+    *) printf '%s\n' 'IOMMU: Enable AMD-Vi / Intel VT-d.' ;;
+  esac
+}
+
+kernel_eac_platform_ready() {
+  # Optional roots are only for isolated regression fixtures. Production
+  # calls use the real kernel interfaces, never environment overrides.
+  local root="${1:-/sys}" cmdline="${2:-/proc/cmdline}" cpuinfo="${3:-/proc/cpuinfo}"
+  local model tpm probe kind evidence secure setup vendor board
+  local -a actions=() firmware=()
+  local tpm_missing=0 step=0 action
+  vendor="$(kernel_eac_cpu_vendor "$cpuinfo" || true)"
+  board="$(cat "$root/class/dmi/id/board_vendor" 2>/dev/null || true)"
+  case "$vendor" in amd|intel) ;; *) vendor=unknown ;; esac
+  printf '\nCachyOS EACv2 - system check\n'
+  if [[ -d "$root/firmware/efi" ]]; then
+    printf '  UEFI          Detected\n'
+    if [[ ! -d "$root/firmware/efi/efivars" ]]; then
+      actions+=("EFI variables unavailable. Boot with accessible EFI variables.")
+    fi
+  else
+    printf '  UEFI          Not detected\n'
+    actions+=("Boot the installed system in UEFI mode.")
+  fi
+  model="$(cat "$root/class/dmi/id/product_name" 2>/dev/null || true)"
+  case "${model,,}" in *steam*deck*|jupiter|galileo)
+    actions+=("Steam Deck is unsupported. Do not enroll Secure Boot keys.")
+    ;;
+  esac
+  tpm="$(cat "$root/class/tpm/tpm0/tpm_version_major" 2>/dev/null || true)"
+  if [[ "$tpm" == 2 ]]; then
+    printf '  TPM 2.0       Detected\n'
+  else
+    printf '  TPM 2.0       Not detected\n'
+    tpm_missing=1
+    firmware+=("$(kernel_eac_tpm_guidance "$vendor" "$board")")
+    firmware+=("Trusted Computing: Enable Security Device Support, if available.")
+  fi
+  # Match the upstream firmware-table check, rather than relying on
+  # populated IOMMU groups on a normal kernel (Intel may default to off).
+  if [[ -d "$root/firmware/acpi/tables" && ( ! -r "$root/firmware/acpi/tables" || ! -x "$root/firmware/acpi/tables" ) ]]; then
+    printf '  IOMMU         Official setup will verify (restricted access)\n'
+  elif compgen -G "$root/firmware/acpi/tables/DMAR*" >/dev/null ||
+       compgen -G "$root/firmware/acpi/tables/IVRS*" >/dev/null; then
+    printf '  IOMMU         Firmware table detected\n'
+  else
+    printf '  IOMMU         Firmware table not detected\n'
+    firmware+=("$(kernel_eac_iommu_guidance "$vendor")")
+  fi
+  if [[ -r "$cmdline" ]] && grep -q '\.snapshots' "$cmdline"; then
+    actions+=("Boot your normal system, not a filesystem snapshot.")
+  fi
+  probe="$(kernel_bootloader_probe)"
+  kind="${probe%%:*}"
+  evidence="${probe#*:}"
+  case "$evidence" in
+    interface) printf '  Bootloader    %s\n' "$kind" ;;
+    firmware) printf '  Bootloader    %s (EFI entry)\n' "$kind" ;;
+    *) printf '  Bootloader    Official setup will verify\n' ;;
+  esac
+  if [[ -d "$root/firmware/efi" ]]; then
+    secure="$(kernel_eac_efi_flag "$root" SecureBoot)"
+    setup="$(kernel_eac_efi_flag "$root" SetupMode)"
+    printf '  Secure Boot   %s\n  Setup Mode    %s\n' "$secure" "$setup"
+  fi
+  if (( ${#actions[@]} )); then
+    printf '\nAction required:\n'
+    printf '  - %s\n' "${actions[@]}"
+  fi
+  if (( ${#firmware[@]} )); then
+    printf '\nFirmware changes required:\n'
+    firmware+=("Save firmware settings and reboot.")
+    for action in "${firmware[@]}"; do
+      printf '  %d. %s\n' "$((++step))" "$action"
+    done
+    printf '\nFirmware menu names vary. If already enabled, consult the guide.\n'
+    if (( tpm_missing )); then
+      printf 'Use dTPM only with a physical TPM module.\n'
+      printf 'Do not clear or switch an existing TPM without checking recovery keys.\n'
+    fi
+    printf 'Guide: https://wiki.cachyos.org/configuration/easy_anti_cheat/#setup-with-eac-setup\n'
+  fi
+  if (( ${#actions[@]} || ${#firmware[@]} )); then
+    printf '\nNo installation attempted. Return after resolving the checks above.\n'
+    return 1
+  fi
+  printf '\nNo blockers detected. The official setup verifies remaining requirements.\n'
+}
+
+kernel_eac_mark_pending() {
+  local dir="$STATE_DIR" marker="$STATE_DIR/eac-setup-pending" pending
+  [[ $EUID -ne 0 && "$dir" == /* && ! -L "$dir" ]] || return 1
+  mkdir -p -- "$dir" || return 1
+  [[ -d "$dir" && -O "$dir" && ! -L "$dir" ]] || return 1
+  if [[ -e "$marker" || -L "$marker" ]]; then
+    [[ -f "$marker" && -O "$marker" && ! -L "$marker" &&
+       "$(stat -c '%h' -- "$marker" 2>/dev/null)" == 1 &&
+       "$(stat -c '%s' -- "$marker" 2>/dev/null)" == 11 &&
+       "$(cat -- "$marker")" == pending-v1 ]] || return 1
+  fi
+  pending="$(umask 077; mktemp "$dir/.eac-setup-pending.XXXXXXXX")" || return 1
+  if ! printf '%s\n' pending-v1 >"$pending" || ! mv -Tf -- "$pending" "$marker"; then
+    rm -f -- "$pending"
+    return 1
+  fi
+}
+
+kernel_eac_install() {
+  local distro="$1" inventory="$2" settings version rc=0 probe
+  kernel_eac_platform_ready || return 1
+  if ! grep -Eq '^(linux|linux-lts|linux-zen|linux-hardened|linux-cachyos|linux-cachyos-lts|linux-cachyos-bore|linux-cachyos-rc)$' <<<"$inventory"; then
+    warn "No supported ordinary fallback kernel detected. Install and verify a normal kernel first."
+    return 1
+  fi
+  kernel_repo_target linux-cachyos-eac >/dev/null || { warn "Official EAC kernel unavailable. Configure official CachyOS repositories and refresh the full system: https://wiki.cachyos.org/features/optimized_repos/"; return 1; }
+  settings="$(kernel_repo_target cachyos-settings)" || { warn "Official cachyos-settings unavailable: https://wiki.cachyos.org/features/optimized_repos/"; return 1; }
+  if package_installed linux-cachyos-eac-headers; then
+    warn "EAC headers are installed. Follow upstream guidance to resolve this manually; no packages were removed."
+    return 1
+  fi
+  kernel_boot_mounts_ready || return 1
+  printf '\nBefore setup:\n'
+  printf '  - Keep a working fallback kernel and recovery media.\n'
+  printf '  - If using disk encryption, have your recovery key or passphrase.\n'
+  printf '  - Unsigned DKMS modules cannot load in the EAC session.\n'
+  probe="$(kernel_bootloader_probe)"
+  if [[ "${probe%%:*}" == grub ]]; then
+    printf 'GRUB support is experimental; encrypted GRUB /boot is unsupported.\n'
+  fi
+  if [[ "$distro" == arch ]]; then
+    printf 'Arch: upstream targets CachyOS; cachyos-settings may change distro settings.\n'
+  fi
+  printf 'Guide: https://wiki.cachyos.org/configuration/easy_anti_cheat/#setup-with-eac-setup\n'
+  confirm_yes_no "Prepare EACv2 setup (full system upgrade)?" 0 ||
+    { log "EAC preparation canceled."; return 0; }
+  recover_package_disk_headroom
+  confirm_nvidia_system_upgrade || return 1
+  if ! pacman_install_with_recovery -Syu --needed "$settings"; then
+    if [[ -n "$NVIDIA_ROLLBACK_PENDING" ]]; then finalize_nvidia_rollback_snapshot || true; fi
+    warn "Could not prepare the official EAC setup tool. No setup command was run."
+    return 1
+  fi
+  offer_nvidia_post_upgrade_choice || rc=$?
+  (( rc == 0 )) || return "$rc"
+  version="$(package_version cachyos-settings)"
+  [[ -n "$version" ]] && have vercmp && (( $(vercmp "$version" 1.4.5) >= 0 )) ||
+    { warn "cachyos-settings >= 1.4.5 is required for current setup support."; return 1; }
+  root_owned_nonwritable_path /usr/bin/eac-setup &&
+    [[ -x /usr/bin/eac-setup && "$(pacman -Qoq /usr/bin/eac-setup)" == cachyos-settings ]] ||
+    { warn "Could not verify the packaged EAC setup executable."; return 1; }
+  printf '\nOfficial setup: signed kernel, boot entries and Secure Boot keys.\n'
+  printf 'Follow its firmware and key-enrollment prompts; do not bypass them.\n'
+  confirm_yes_no "Run the official interactive EAC setup now?" 0 ||
+    { log "Setup deferred. When ready, return to Kernel Management or run sudo eac-setup."; return 0; }
+  if ! as_root /usr/bin/eac-setup; then
+    warn "EAC setup stopped. Follow its instructions above, then rerun it. Do not assume the new entry is bootable."
+    return 1
+  fi
+  package_installed linux-cachyos-eac ||
+    { warn "EAC setup returned without a verified installed EAC kernel."; return 1; }
+  printf '\nOfficial setup completed; EAC readiness is not yet verified.\n'
+  printf 'Follow any firmware instructions above, then reboot your normal kernel.\n'
+  if kernel_eac_mark_pending; then
+    printf 'At your next desktop login, Awtarchy guides the remaining EACv2 setup.\n'
+  else
+    warn "Could not save the login continuation preference; use manual continuation."
+  fi
+  printf 'Manual continuation: awtarchy eac-continue\n'
+}
+
+kernel_install() {
+  local target="$1" distro inventory
+  distro="$(kernel_distro)" || { warn "Kernel management supports Arch and CachyOS."; return 1; }
+  kernel_target_allowed "$distro" "$target" || { warn "Kernel is not offered for this distribution."; return 1; }
+  [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] ||
+    { warn "Kernel installation requires an interactive terminal."; return 1; }
+  inventory="$(pacman -Qq)" || { warn "Cannot read installed package inventory."; return 1; }
+  [[ -n "$inventory" ]] || return 1
+  if [[ "$target" == linux-cachyos-eac ]]; then
+    kernel_eac_install "$distro" "$inventory"
+  else
+    kernel_normal_install "$target" "$inventory"
+  fi
+}
+
+if [[ -n "$KERNEL_ACTION" ]]; then
+  (( UMBRIEL_STABLE_ONLY == 0 && HYPRLAND_UPGRADE_ONLY == 0 && NVIDIA_ROLLBACK_ONLY == 0
+    && REVIEW_ONLY == 0 && NEEDS_ACTION_ONLY == 0 && MIGRATE_REPLACEMENTS_ONLY == 0
+    && MIGRATE_LOCKSCREEN_RETIREMENT_ONLY == 0 && PACMAN_RECOVERY_CHECK_ONLY == 0
+    && PACMAN_RECOVERY_RUN_ONLY == 0 && PACMAN_MIRROR_CHECK_ONLY == 0
+    && PACMAN_MIRROR_REPORT_ONLY == 0 && PACMAN_MIRROR_REPAIR_ONLY == 0 )) ||
+      die "Kernel actions cannot be combined with other package actions."
+  if [[ "$KERNEL_ACTION" == status ]]; then
+    kernel_status
+  else
+    kernel_install "$KERNEL_TARGET"
+  fi
+  exit $?
+fi
 
 if (( UMBRIEL_STABLE_ONLY == 1 )); then
   (( HYPRLAND_UPGRADE_ONLY == 0 && NVIDIA_ROLLBACK_ONLY == 0 && REVIEW_ONLY == 0 && NEEDS_ACTION_ONLY == 0

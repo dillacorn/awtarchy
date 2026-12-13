@@ -5205,6 +5205,8 @@ install_headers_for_installed_kernels(){
 
   local k hp
   for k in "${kernels[@]}"; do
+    # The signed EAC kernel must never build unsigned DKMS modules.
+    [[ "$k" != linux-cachyos-eac ]] || continue
     hp="$(headers_for_kernel "$k")"
     if pacman -Si "$hp" >/dev/null 2>&1; then
       pacman_install "$hp"

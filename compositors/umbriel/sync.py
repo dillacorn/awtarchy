@@ -98,6 +98,9 @@ def port_quicksettings(repo: Path) -> dict[str, bytes]:
             body = body.replace('${XDG_CURRENT_DESKTOP:-}', '${XDG_CURRENT_DESKTOP,,}')
             body = body.replace('== Umbriel', '== umbriel')
         if name == "quicksettings.py":
+            if body.count("VIBRANCE_SUPPORTED = False") != 1:
+                raise ValueError("Missing native vibrance capability anchor")
+            body = body.replace("VIBRANCE_SUPPORTED = False", "VIBRANCE_SUPPORTED = True")
             body = body.replace('!= "sway"', '!= "Umbriel"')
             body = body.replace('os.environ.get("XDG_CURRENT_DESKTOP") != "Umbriel"',
                                 'os.environ.get("XDG_CURRENT_DESKTOP", "").casefold() != "umbriel"')

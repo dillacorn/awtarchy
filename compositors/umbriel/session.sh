@@ -119,3 +119,15 @@ if command -v awww-daemon >/dev/null; then
         bash "$awtwall_launcher" --restore >/dev/null 2>&1 &
     fi
 fi
+
+# Launch independent login utilities once from the compositor startup hook.
+# Neither is replayed by a Quickshell restart or compositor configuration reload.
+if [[ -x "$HOME/.local/bin/awtarchy" && ! -L "$HOME/.local/bin/awtarchy" ]]; then
+    "$HOME/.local/bin/awtarchy" launch --autostart >/dev/null 2>&1 &
+fi
+tips_script="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/awtarchy-tips-tui.sh"
+tips_disabled="${XDG_STATE_HOME:-$HOME/.local/state}/hypr/awtarchy-tips-disabled"
+if [[ -f "$tips_script" && ! -L "$tips_script" && ! -e "$tips_disabled" && ! -L "$tips_disabled" ]] &&
+   command -v foot >/dev/null 2>&1; then
+    foot --app-id awtarchy-tips-tui --title awtarchy-tips-tui bash "$tips_script" --autostart >/dev/null 2>&1 &
+fi

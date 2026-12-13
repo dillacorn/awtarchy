@@ -418,7 +418,26 @@ def vibrance_slot(slot):
     return None
 
 
-def vibrance(directory, action):
+def vibrance_status():
+    snapshot = json.loads(command("umbriel", "effects", "--json"))
+    presets = {p.get("name") for p in snapshot["presets"] if p.get("kind") == "screen"}
+    supported = all(VIBRANCE_PREFIX + str(i) in presets
+                    for i in range(1, len(VIBRANCE_LEVELS)))
+    levels = set(vibrance_slot(slot) for slot in effect_slots(snapshot).values())
+    active = levels - {0, None}
+    available = supported and None not in levels and len(active) <= 1
+    current = next(iter(active), 0) if available else 0
+    return {"supported": supported, "available": available,
+            "enabled": bool(current), "mixed": available and len(levels) > 1,
+            "value": VIBRANCE_LEVELS[current] / 100 if available else None}
+
+
+def vibrance(directory, action, level=None):
+    if action == "set":
+        if type(level) is not int or not 0 <= level < len(VIBRANCE_LEVELS):
+            raise ValueError("Invalid managed vibrance level")
+    elif action not in ("toggle", "up", "down") or level is not None:
+        raise ValueError("Invalid vibrance action")
     def snapshot():
         return json.loads(command("umbriel", "effects", "--json"))
 
@@ -447,7 +466,9 @@ def vibrance(directory, action):
                     raise ValueError("Invalid saved vibrance level")
                 saved = int(data)
         current = next(iter(active), 0)
-        if action == "toggle":
+        if action == "set":
+            target = level
+        elif action == "toggle":
             target = 0 if current else saved
         elif action == "up":
             target = min(len(VIBRANCE_LEVELS)-1, current + 1 if current else saved)
@@ -512,6 +533,13 @@ def main():
         (qr_scan if sys.argv[1] == "qr" else gif_capture)(directory)
     elif len(sys.argv) == 3 and sys.argv[1] == "night-light" and sys.argv[2] in ("up", "down", "toggle"):
         night_light(runtime_directory(), sys.argv[2])
+    elif desktop == "umbriel" and sys.argv[1:] == ["vibrance-status"]:
+        print(json.dumps(vibrance_status()))
+    elif desktop == "umbriel" and len(sys.argv) == 4 and sys.argv[1:3] == ["vibrance", "set"]:
+        levels = {f"{value / 100:.2f}": i for i, value in enumerate(VIBRANCE_LEVELS)}
+        if sys.argv[3] not in levels:
+            raise ValueError("Invalid managed vibrance level")
+        vibrance(runtime_directory(), "set", levels[sys.argv[3]])
     elif desktop == "umbriel" and len(sys.argv) == 3 and sys.argv[1] == "vibrance" and sys.argv[2] in ("up", "down", "toggle"):
         vibrance(runtime_directory(), sys.argv[2])
     else:

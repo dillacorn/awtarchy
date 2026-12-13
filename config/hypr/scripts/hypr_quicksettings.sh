@@ -284,6 +284,8 @@ machine_status() {
         },
         vibrance:{
           value:($vibrance_value | number_or_null),
+          supported:true,
+          available:(($vibrance_value | number_or_null) != null and ($vibrance_enabled == "0" or $vibrance_enabled == "1")),
           enabled:($vibrance_enabled == "1")
         },
         submap:$submap,
@@ -463,8 +465,12 @@ machine_action() {
       ;;
     vibrance)
       value="${1:-}"
-      [[ "$value" =~ ^(toggle|up|down|off)$ ]] || return 2
-      "$VIBRANCE_SCRIPT" "$value"
+      if [[ "$value" == set ]]; then
+        [[ $# -eq 2 && "$2" =~ ^0\.(00|15|25|35|45|55|65|75|85|95)$ ]] || return 2
+      else
+        [[ $# -eq 1 && "$value" =~ ^(toggle|up|down|off)$ ]] || return 2
+      fi
+      "$VIBRANCE_SCRIPT" "$@"
       ;;
     submap)
       value="${1:-}"

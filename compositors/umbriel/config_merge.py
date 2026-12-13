@@ -198,6 +198,19 @@ def merge_config(repo: Path, state: Path, recorded: str | None,
     if base == target:
         return local, "personal settings retained"
     base, local = migrate_modifier_block(base, local, target)
+    # The newly introduced stock default must not override a user's explicit
+    # native tiled-edge policy, including an existing [input] table elsewhere.
+    # Only suppress this exact new stock block when the verified ancestor
+    # lacked the setting; subsequent three-way updates use the normal merge.
+    edge_default = (b"[input]\n"
+                    b"# Resize tiled windows at movable edges without holding a modifier.\n"
+                    b"tiled_edge_resize = true\n\n")
+    base_input = tomllib.loads(base.decode("utf-8")).get("input", {})
+    local_input = tomllib.loads(local.decode("utf-8")).get("input", {})
+    if ("tiled_edge_resize" not in base_input and
+            isinstance(local_input.get("tiled_edge_resize"), bool) and
+            target.count(edge_default) == 1):
+        target = target.replace(edge_default, b"", 1)
     with tempfile.TemporaryDirectory(prefix="umbriel-config-merge-") as tmp:
         files = [Path(tmp) / name for name in ("local", "base", "target")]
         for path, data in zip(files, (local, base, target)):

@@ -94,11 +94,31 @@ for needle in (
     'settingsPanel.resetTransientState();',
     'barAppearanceSettings.resetTransientState();',
     'brightnessHoverPercent = -1;',
+    'vibranceDragPercent = -1;',
     'outputVolumeHoverPercent = -1;',
 ):
     if needle not in block:
         raise SystemExit(1)
 PY
+
+# Icon-only controls preserve a readable hover description and the vibrance
+# expansion choice survives closing and reopening within the shell session.
+contains "$QUICK" 'label: "󰏘"' 'Digital Vibrance is not an icon-only control'
+contains "$QUICK" 'label: ""' 'Reorder is not an icon-only control'
+contains "$QUICK" 'tooltip: root.vibranceExpanded ? "Hide Digital Vibrance" : "Show Digital Vibrance"' \
+    'Digital Vibrance has no hover description'
+contains "$QUICK" 'tooltip: root.layoutEditorOpen ? "Finish reordering" : "Reorder Quick Settings"' \
+    'Reorder has no hover description'
+contains "$QUICK" 'property bool vibranceExpanded: false' \
+    'Digital Vibrance no longer defaults to collapsed'
+not_contains "$QUICK" 'vibranceExpanded = false;' \
+    'Quick Settings resets the user-selected vibrance expansion on reopen'
+not_contains "$QUICK" 'brightnessDisplayCurrent' \
+    'Brightness still exposes redundant hardware-unit text'
+contains "$QUICK" '? root.brightnessDisplayPercent + "%"' \
+    'Brightness does not display its normalized percent'
+contains "$ROOT/config/quickshell/awtarchy/SettingsButton.qml" 'ToolTip.text: root.tooltip' \
+    'Icon buttons have no hover tooltip'
 
 contains "$BAR_SETTINGS" 'function resetTransientState()' \
     'Bar appearance settings cannot reset copy/target transient state when the flyout closes'

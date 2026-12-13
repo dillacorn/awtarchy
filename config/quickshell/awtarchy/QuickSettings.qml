@@ -32,6 +32,8 @@ Singleton {
     property string schedulerAuthPendingPassword: ""
     property int brightnessHoverPercent: -1
     property int brightnessPreviewPercent: -1
+    property bool vibranceExpanded: false
+    property int vibranceDragPercent: -1
     property int outputVolumeHoverPercent: -1
     property bool nightLightScheduleEditorOpen: false
     property string nightLightScheduleStartDraft: "20:00"
@@ -40,6 +42,20 @@ Singleton {
     property string nightLightScheduleError: ""
     property bool settingsOpen: false
     property bool layoutEditorOpen: false
+    property string selectedLayoutSection: ""
+    property string draggedLayoutSection: ""
+    property real layoutDragStartY: 0
+    property real layoutDragViewportY: 0
+    property real layoutDragOffset: 0
+    property var pendingPresetApply: null
+    property bool pendingPresetSave: false
+    readonly property bool layoutBusy: pendingLayoutSave !== null || pendingPresetApply !== null || pendingPresetSave
+    onLayoutEditorOpenChanged: {
+        selectedLayoutSection = "";
+        clearLayoutDrag();
+        if (!layoutEditorOpen)
+            Qt.callLater(() => alignContentToBar());
+    }
     property bool barIconsOpen: false
     property bool barAppearanceOpen: false
     property bool barVisibilityOpen: false
@@ -117,7 +133,7 @@ Singleton {
         && quickSettingsWindow.height > 0
         ? clampHeight(Math.round(quickSettingsWindow.height)) : configuredPanelHeight
     readonly property int settingsModePanelHeight: clampSettingsHeight(38
-        + (layoutEditorOpen ? layoutEditor.implicitHeight : settingsPanel.implicitHeight) + 12)
+        + settingsPanel.implicitHeight + 12)
     readonly property int effectiveTextScale: textScaleOverride >= 0
         ? textScaleOverride : BarState.quickSettingsViewFor(activeMonitorName).textScale
     readonly property int effectiveIconScale: iconScaleOverride >= 0
@@ -139,6 +155,14 @@ Singleton {
     readonly property var barStatus: statusData.bar || ({})
     readonly property var nightLightStatus: statusData.night_light || ({})
     readonly property var vibranceStatus: statusData.vibrance || ({})
+    readonly property var vibranceLevels: [0, 15, 25, 35, 45, 55, 65, 75, 85, 95]
+    readonly property bool vibranceReady: Boolean(vibranceStatus.supported && vibranceStatus.available)
+        && vibranceStatus.value !== null && Number.isFinite(Number(vibranceStatus.value))
+    readonly property int vibrancePercent: vibranceReady && vibranceStatus.enabled
+        ? Math.round(Number(vibranceStatus.value) * 100) : 0
+    readonly property int vibranceDisplayPercent: vibranceDragPercent >= 0
+        ? vibranceDragPercent : vibrancePercent
+    readonly property bool vibranceBusy: actionRunner.running || actionQueue.length > 0 || statusReader.running
     readonly property var schedulerStatus: statusData.sched_ext || ({ schedulers: [] })
     readonly property int brightnessPercent: {
         if (brightnessStatus.current === null || brightnessStatus.current === undefined)
@@ -151,12 +175,6 @@ Singleton {
     }
     readonly property int brightnessDisplayPercent: brightnessPreviewPercent >= 0
         ? brightnessPreviewPercent : brightnessPercent
-    readonly property int brightnessDisplayCurrent: {
-        const maximum = Number(brightnessStatus.max);
-        if (brightnessDisplayPercent < 0 || !Number.isFinite(maximum) || maximum <= 0)
-            return -1;
-        return Math.round(maximum * brightnessDisplayPercent / 100);
-    }
 
     onBottomEdgeLayoutChanged: Qt.callLater(() => alignContentToBar())
     onSettingsModePanelHeightChanged: {
@@ -479,11 +497,87 @@ Singleton {
         layoutHiddenDraft = savedLayout.hidden.slice();
         settingsMessage = success ? "Quick Settings layout saved"
             : "Quick Settings layout write failed; previous layout restored";
-        Qt.callLater(() => alignContentToBar());
+        if (!layoutEditorOpen)
+            Qt.callLater(() => alignContentToBar());
+    }
+
+    function quickSettingsSectionShown(sectionId) {
+        return layoutHiddenDraft.indexOf(sectionId) < 0;
     }
 
     function quickSettingsSectionVisible(sectionId) {
-        return layoutHiddenDraft.indexOf(sectionId) < 0;
+        return layoutEditorOpen || quickSettingsSectionShown(sectionId);
+    }
+
+    function layoutVisualCards() {
+        return settingsColumn.editableCards.filter(card => card.visible)
+            .sort((a, b) => quickSettingsSectionRow(a.layoutSectionId) - quickSettingsSectionRow(b.layoutSectionId));
+    }
+
+    function layoutMoveTarget(sectionId, direction) {
+        const cards = layoutVisualCards();
+        const index = cards.findIndex(card => card.layoutSectionId === sectionId);
+        return index >= 0 && index + direction >= 0 && index + direction < cards.length
+            ? cards[index + direction].layoutSectionId : "";
+    }
+
+    function moveLayoutVisually(sectionId, direction) {
+        const target = layoutMoveTarget(sectionId, direction);
+        if (target)
+            moveQuickSettingsSection(sectionId, layoutOrderDraft.indexOf(target) - layoutOrderDraft.indexOf(sectionId));
+    }
+
+    function clearLayoutDrag() {
+        draggedLayoutSection = "";
+        layoutDragOffset = 0;
+    }
+
+    function updateLayoutDrag(viewportY) {
+        layoutDragViewportY = viewportY;
+        layoutDragOffset = contentFlick.contentY + viewportY - settingsColumn.y - layoutDragStartY;
+    }
+
+    function finishLayoutDrag() {
+        const sectionId = draggedLayoutSection;
+        const y = contentFlick.contentY + layoutDragViewportY - settingsColumn.y;
+        let target = null;
+        let distance = Infinity;
+        for (const card of layoutVisualCards()) {
+            const d = Math.max(card.y - y, y - (card.y + card.height), 0);
+            if (d < distance) {
+                distance = d;
+                target = card;
+            }
+        }
+        clearLayoutDrag();
+        if (target && target.layoutSectionId !== sectionId)
+            moveQuickSettingsSection(sectionId, layoutOrderDraft.indexOf(target.layoutSectionId) - layoutOrderDraft.indexOf(sectionId));
+    }
+
+    function saveLayoutPreset(name) {
+        if (layoutBusy || !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,47}$/.test(name))
+            return;
+        pendingPresetSave = true;
+        settingsMessage = "Saving layout preset...";
+        queueStateCommand(["save-quick-settings-preset", name,
+            JSON.stringify(layoutOrderDraft), JSON.stringify(layoutHiddenDraft)]);
+    }
+
+    function applyLayoutPreset(name, targets) {
+        if (layoutBusy || !Array.isArray(targets) || targets.length === 0)
+            return;
+        const preset = BarState.quickSettingsPresets().find(value => value.name === name);
+        const connected = monitorNames();
+        if (!preset || targets.some(target => connected.indexOf(target) < 0))
+            return;
+        pendingPresetApply = ({ includesActive: targets.indexOf(activeMonitorName) >= 0 });
+        if (pendingPresetApply.includesActive) {
+            pendingLayoutSave = ({ monitor: activeMonitorName, generation: displaySettingsGeneration,
+                order: preset.order.slice(), hidden: preset.hidden.slice() });
+        }
+        settingsMessage = "Applying layout preset...";
+        queueStateCommand(["copy-quick-settings-layout", JSON.stringify(preset.order),
+            JSON.stringify(preset.hidden), ...targets]);
     }
 
     function visibleQuickSettingsSectionOrder() {
@@ -502,7 +596,7 @@ Singleton {
     }
 
     function moveQuickSettingsSection(sectionId, delta) {
-        if (pendingLayoutSave !== null || activeMonitorName.length === 0)
+        if (layoutBusy || activeMonitorName.length === 0)
             return;
         const index = layoutOrderDraft.indexOf(sectionId);
         const target = index + delta;
@@ -513,16 +607,20 @@ Singleton {
         next.splice(target, 0, moved);
         layoutOrderDraft = next;
         persistQuickSettingsLayout();
-        Qt.callLater(() => alignContentToBar());
+        if (!layoutEditorOpen)
+            Qt.callLater(() => alignContentToBar());
     }
 
     function setQuickSettingsSectionVisible(sectionId, visible) {
-        if (pendingLayoutSave !== null || activeMonitorName.length === 0)
+        if (layoutBusy || activeMonitorName.length === 0)
             return;
-        const currentlyVisible = quickSettingsSectionVisible(sectionId);
+        const currentlyVisible = quickSettingsSectionShown(sectionId);
         if (currentlyVisible === visible)
             return;
-        if (!visible && visibleQuickSettingsSectionOrder().length <= 1)
+        const shownCount = layoutEditorOpen
+            ? layoutVisualCards().filter(card => quickSettingsSectionShown(card.layoutSectionId)).length
+            : visibleQuickSettingsSectionOrder().length;
+        if (!visible && shownCount <= 1)
             return;
         const next = layoutHiddenDraft.slice();
         const index = next.indexOf(sectionId);
@@ -532,16 +630,18 @@ Singleton {
             next.push(sectionId);
         layoutHiddenDraft = next;
         persistQuickSettingsLayout();
-        Qt.callLater(() => alignContentToBar());
+        if (!layoutEditorOpen)
+            Qt.callLater(() => alignContentToBar());
     }
 
     function resetQuickSettingsLayoutDraft() {
-        if (pendingLayoutSave !== null || activeMonitorName.length === 0)
+        if (layoutBusy || activeMonitorName.length === 0)
             return;
         layoutOrderDraft = BarState.defaultQuickSettingsSectionOrder.slice();
         layoutHiddenDraft = [];
         resetQuickSettingsLayout();
-        Qt.callLater(() => alignContentToBar());
+        if (!layoutEditorOpen)
+            Qt.callLater(() => alignContentToBar());
     }
 
     function schedulerByName(name) {
@@ -641,6 +741,24 @@ Singleton {
         actionRunner.exec([backend, "--action", ...next.args]);
     }
 
+    function nearestVibranceLevel(percent) {
+        return vibranceLevels.reduce((best, value) =>
+            Math.abs(value - percent) < Math.abs(best - percent) ? value : best, 0);
+    }
+
+    function setVibrancePercent(percent) {
+        if (!vibranceReady || vibranceBusy)
+            return;
+        const next = nearestVibranceLevel(percent);
+        if (next !== vibrancePercent || vibranceStatus.mixed)
+            queueAction(["vibrance", "set", (next / 100).toFixed(2)], "Setting digital vibrance…");
+    }
+
+    function adjustVibrance(delta) {
+        const index = vibranceLevels.indexOf(nearestVibranceLevel(vibrancePercent));
+        setVibrancePercent(vibranceLevels[Math.max(0, Math.min(vibranceLevels.length - 1, index + delta))]);
+    }
+
     function adjustBrightness(delta) {
         const base = brightnessPreviewPercent >= 0 ? brightnessPreviewPercent : brightnessPercent;
         if (base < 0)
@@ -725,6 +843,12 @@ Singleton {
     function openDefaultApplications() {
         Quickshell.execDetached(["bash", defaultAppsLauncher]);
         close();
+    }
+
+    function openAwtarchyManagement() {
+        const launcher = Quickshell.env("HOME") + "/.local/bin/awtarchy";
+        close();
+        Quickshell.execDetached([launcher, "launch"]);
     }
 
     function openAwtarchyTips() {
@@ -1045,6 +1169,7 @@ Singleton {
         schedulerEditorOpen = false;
         schedulerArgsDirty = false;
         nightLightScheduleEditorOpen = false;
+        vibranceDragPercent = -1;
         nightLightScheduleError = "";
         ensurePreparedState(targetScreen);
         prepareWindowOpen(targetScreen);
@@ -1074,6 +1199,7 @@ Singleton {
         settingsMessage = "";
         schedulerEditorOpen = false;
         nightLightScheduleEditorOpen = false;
+        vibranceDragPercent = -1;
         nightLightScheduleError = "";
         if (!schedulerAuthBusy)
             cancelSchedulerAuthorization();
@@ -1316,7 +1442,16 @@ Singleton {
                 root.finishCaptureSave(success);
             else if (finished === "save-quick-settings-layout" || finished === "reset-quick-settings-layout")
                 root.finishLayoutSave(success);
-            else if (!success)
+            else if (finished === "save-quick-settings-preset") {
+                root.pendingPresetSave = false;
+                root.settingsMessage = success ? "Layout preset saved" : "Preset save failed (name may already exist)";
+            } else if (finished === "copy-quick-settings-layout" && root.pendingPresetApply !== null) {
+                const snapshot = root.pendingPresetApply;
+                root.pendingPresetApply = null;
+                if (snapshot.includesActive)
+                    root.finishLayoutSave(success);
+                root.settingsMessage = success ? "Layout preset applied" : "Preset application failed";
+            } else if (!success)
                 root.settingsMessage = "Settings write failed (" + exitCode + ")";
             BarState.refresh();
             if (success)
@@ -1463,6 +1598,13 @@ Singleton {
                         }
 
                         SettingsButton {
+                            label: "" // nf-fa-terminal
+                            tooltip: "Awtarchy Management · SUPER+SHIFT+A (VM: SUPER+ALT+SHIFT+A)"
+                            textSize: root.scaledIcon(12)
+                            onClicked: root.openAwtarchyManagement()
+                        }
+
+                        SettingsButton {
                             label: "?"
                             textSize: root.scaledText(11)
                             onClicked: root.openAwtarchyTips()
@@ -1479,6 +1621,15 @@ Singleton {
                             captureAllowed: root.captureAllowed
                             textSize: root.scaledIcon(12)
                             onClicked: root.toggleCaptureAllowed()
+                        }
+
+                        SettingsButton {
+                            visible: !root.settingsOpen
+                            label: "" // nf-fa-list_ol
+                            tooltip: root.layoutEditorOpen ? "Finish reordering" : "Reorder Quick Settings"
+                            active: root.layoutEditorOpen
+                            textSize: root.scaledIcon(12)
+                            onClicked: root.layoutEditorOpen = !root.layoutEditorOpen
                         }
 
                         SettingsButton {
@@ -1524,8 +1675,7 @@ Singleton {
                     Layout.row: 1
                     Layout.fillWidth: true
                     Layout.preferredHeight: root.settingsOpen
-                        ? (root.layoutEditorOpen ? layoutEditor.implicitHeight : settingsPanel.implicitHeight) + 12
-                        : 0
+                        ? settingsPanel.implicitHeight + 12 : 0
                     visible: root.settingsOpen
                     color: Theme.popupButton
                     border.width: 0
@@ -1535,7 +1685,7 @@ Singleton {
                         id: settingsPanel
                         anchors.fill: parent
                         anchors.margins: 6
-                        visible: !root.layoutEditorOpen
+                        visible: root.settingsOpen
                         surfaceLabel: "Quick Settings"
                         monitorName: root.activeMonitorName
                         panelWidth: root.livePanelWidth
@@ -1565,23 +1715,32 @@ Singleton {
                         onQuickSettingsLayoutResetRequested: root.resetQuickSettingsLayoutDraft()
                         onLayoutEditorRequested: {
                             settingsPanel.resetTransientState();
+                            root.toggleSettings();
                             root.layoutEditorOpen = true;
                         }
                     }
 
-                    QuickSettingsLayoutEditor {
-                        id: layoutEditor
-                        anchors.fill: parent
-                        anchors.margins: 6
-                        visible: root.layoutEditorOpen
-                        monitorName: root.activeMonitorName
-                        order: root.layoutOrderDraft
-                        hidden: root.layoutHiddenDraft
-                        onBackRequested: root.layoutEditorOpen = false
-                        onMoveRequested: (sectionId, delta) => root.moveQuickSettingsSection(sectionId, delta)
-                        onVisibilityRequested: (sectionId, visible) => root.setQuickSettingsSectionVisible(sectionId, visible)
-                        onResetRequested: root.resetQuickSettingsLayoutDraft()
-                    }
+                }
+
+                QuickSettingsLayoutEditor {
+                    id: layoutEditor
+                    Layout.row: 1
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: visible ? implicitHeight : 0
+                    visible: !root.settingsOpen && root.layoutEditorOpen
+                    monitorName: root.activeMonitorName
+                    selectedSection: root.selectedLayoutSection
+                    canMoveUp: root.layoutMoveTarget(selectedSection, -1).length > 0
+                    canMoveDown: root.layoutMoveTarget(selectedSection, 1).length > 0
+                    busy: root.layoutBusy
+                    presets: BarState.quickSettingsPresets()
+                    monitors: root.monitorNames()
+                    message: root.settingsMessage
+                    onBackRequested: root.layoutEditorOpen = false
+                    onMoveRequested: (sectionId, delta) => root.moveLayoutVisually(sectionId, delta)
+                    onResetRequested: root.resetQuickSettingsLayoutDraft()
+                    onSavePresetRequested: name => root.saveLayoutPreset(name)
+                    onApplyPresetRequested: (name, targets) => root.applyLayoutPreset(name, targets)
                 }
 
                 Flickable {
@@ -1600,6 +1759,7 @@ Singleton {
 
                     GridLayout {
                         id: settingsColumn
+                        readonly property var editableCards: Array.from(children).filter(card => card.layoutSectionId !== undefined)
                         columns: 1
                         x: 6
                         y: root.bottomEdgeLayout
@@ -1611,6 +1771,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("brightness")
                             visible: root.quickSettingsSectionVisible("brightness")
+                            readonly property string layoutSectionId: "brightness"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "brightness" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: brightnessContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -1634,10 +1802,17 @@ Singleton {
                                         font.bold: true
                                         elide: Text.ElideRight
                                     }
+                                    SettingsButton {
+                                        visible: Boolean(root.vibranceStatus.supported)
+                                        label: "󰏘" // nf-md-palette
+                                        tooltip: root.vibranceExpanded ? "Hide Digital Vibrance" : "Show Digital Vibrance"
+                                        active: root.vibranceExpanded
+                                        textSize: root.scaledIcon(12)
+                                        onClicked: root.vibranceExpanded = !root.vibranceExpanded
+                                    }
                                     Text {
                                         text: root.brightnessDisplayPercent >= 0
-                                            ? root.brightnessDisplayPercent + "%  (" + root.brightnessDisplayCurrent
-                                                + "/" + root.brightnessStatus.max + ")"
+                                            ? root.brightnessDisplayPercent + "%"
                                             : "Unavailable"
                                         color: root.brightnessDisplayPercent >= 0 ? Theme.foreground : Theme.muted
                                         font.family: Theme.fontFamily
@@ -1750,11 +1925,101 @@ Singleton {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "SUPER+ALT+- decrease 5%  ·  SUPER+ALT+= increase 5%  ·  scroll does not change this slider"
+                                    text: "SUPER+ALT+- / SUPER+ALT+=  ·  ±5%"
+                                    visible: BarState.standardShortcutMode
                                     color: Theme.muted
                                     font.family: Theme.fontFamily
                                     font.pixelSize: root.scaledText(8)
                                     wrapMode: Text.Wrap
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    visible: root.vibranceExpanded && Boolean(root.vibranceStatus.supported)
+                                    spacing: 6
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 1
+                                        color: Theme.muted
+                                        opacity: 0.5
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "Digital Vibrance · All displays"
+                                            color: Theme.foreground
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: root.scaledText(11)
+                                        }
+                                        Text {
+                                            text: !root.vibranceReady ? "Unavailable"
+                                                : root.vibranceStatus.mixed && root.vibranceDragPercent < 0 ? "Mixed"
+                                                : root.vibranceDisplayPercent + "%"
+                                            color: Theme.foreground
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: root.scaledText(10)
+                                        }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        SettingsButton {
+                                            label: "−"
+                                            available: root.vibranceReady && !root.vibranceBusy
+                                            textSize: root.scaledText(10)
+                                            onClicked: root.adjustVibrance(-1)
+                                        }
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 24
+                                            color: Theme.active
+                                            opacity: root.vibranceReady ? 1 : 0.5
+                                            Rectangle {
+                                                width: parent.width * Math.max(0, Math.min(95, root.vibranceDisplayPercent)) / 95
+                                                height: parent.height
+                                                color: Theme.focus
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                enabled: root.vibranceReady && !root.vibranceBusy
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                preventStealing: true
+                                                function preview(x) {
+                                                    root.vibranceDragPercent = root.nearestVibranceLevel(95 * Math.max(0, Math.min(1, x / Math.max(1, width))));
+                                                }
+                                                onPressed: mouse => preview(mouse.x)
+                                                onPositionChanged: mouse => { if (pressed) preview(mouse.x); }
+                                                onReleased: mouse => {
+                                                    preview(mouse.x);
+                                                    root.setVibrancePercent(root.vibranceDragPercent);
+                                                    root.vibranceDragPercent = -1;
+                                                }
+                                                onCanceled: root.vibranceDragPercent = -1
+                                            }
+                                        }
+                                        SettingsButton {
+                                            label: "+"
+                                            available: root.vibranceReady && !root.vibranceBusy
+                                            textSize: root.scaledText(10)
+                                            onClicked: root.adjustVibrance(1)
+                                        }
+                                        SettingsButton {
+                                            label: root.vibranceStatus.enabled ? "On" : "Off"
+                                            active: Boolean(root.vibranceStatus.enabled)
+                                            available: root.vibranceReady && !root.vibranceBusy
+                                            textSize: root.scaledText(9)
+                                            onClicked: root.queueAction(["vibrance", "toggle"], "Toggling digital vibrance…")
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "SUPER+ALT+[ decrease  ·  SUPER+ALT+] increase  ·  CTRL+SUPER+ALT+V toggle"
+                                        visible: BarState.standardShortcutMode
+                                        color: Theme.muted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.scaledText(8)
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
                             }
                         }
@@ -1762,6 +2027,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("output-volume")
                             visible: root.quickSettingsSectionVisible("output-volume")
+                            readonly property string layoutSectionId: "output-volume"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "output-volume" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: outputVolumeContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -1908,6 +2181,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("bar")
                             visible: root.quickSettingsSectionVisible("bar")
+                            readonly property string layoutSectionId: "bar"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "bar" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: barContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -2104,9 +2385,17 @@ Singleton {
 
                         RowLayout {
                             id: nightLightVibranceRow
-                            readonly property real cardHeight: Math.max(nightContent.implicitHeight, vibranceContent.implicitHeight) + 16
+                            readonly property real cardHeight: nightContent.implicitHeight + 16
                             Layout.row: root.quickSettingsSectionRow("display-effects")
                             visible: root.quickSettingsSectionVisible("display-effects")
+                            readonly property string layoutSectionId: "display-effects"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "display-effects" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             spacing: 8
 
@@ -2331,63 +2620,19 @@ Singleton {
                                 }
                             }
 
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: nightLightVibranceRow.cardHeight
-                                color: Theme.popupButton
-                                border.width: 1
-                                border.color: Theme.active
-
-                                ColumnLayout {
-                                    id: vibranceContent
-                                    anchors.fill: parent
-                                    anchors.margins: 8
-                                    spacing: 6
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "Vibrance · "
-                                            + (root.vibranceStatus.value === null
-                                                || root.vibranceStatus.value === undefined
-                                                ? "N/A" : Number(root.vibranceStatus.value).toFixed(2))
-                                        color: Theme.foreground
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.scaledText(11)
-                                        font.bold: true
-                                        elide: Text.ElideRight
-                                    }
-                                    RowLayout {
-                                        SettingsButton {
-                                            label: "−"
-                                            textSize: root.scaledText(10)
-                                            onClicked: root.queueAction(["vibrance", "down"], "Reducing vibrance…")
-                                        }
-                                        SettingsButton {
-                                            label: root.vibranceStatus.enabled ? "On" : "Off"
-                                            active: Boolean(root.vibranceStatus.enabled)
-                                            textSize: root.scaledText(9)
-                                            onClicked: root.queueAction(["vibrance", "toggle"], "Toggling vibrance…")
-                                        }
-                                        SettingsButton {
-                                            label: "+"
-                                            textSize: root.scaledText(10)
-                                            onClicked: root.queueAction(["vibrance", "up"], "Increasing vibrance…")
-                                        }
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "SUPER+ALT+[ decrease  ·  SUPER+ALT+] increase  ·  CTRL+SUPER+ALT+V toggle"
-                                        color: Theme.muted
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: root.scaledText(8)
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
                         }
 
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("submap")
                             visible: root.quickSettingsSectionVisible("submap")
+                            readonly property string layoutSectionId: "submap"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "submap" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: submapContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -2434,6 +2679,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("wallpaper")
                             visible: root.quickSettingsSectionVisible("wallpaper")
+                            readonly property string layoutSectionId: "wallpaper"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "wallpaper" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: wallpaperContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -2481,6 +2734,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("awtarchy")
                             visible: root.quickSettingsSectionVisible("awtarchy")
+                            readonly property string layoutSectionId: "awtarchy"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "awtarchy" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: awtarchyContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -2758,6 +3019,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("smtty")
                             visible: root.quickSettingsSectionVisible("smtty")
+                            readonly property string layoutSectionId: "smtty"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "smtty" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: smttyContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -2801,6 +3070,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("scheduler")
                             visible: root.quickSettingsSectionVisible("scheduler")
+                            readonly property string layoutSectionId: "scheduler"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "scheduler" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: schedulerContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -3073,6 +3350,14 @@ Singleton {
                         Rectangle {
                             Layout.row: root.quickSettingsSectionRow("numlock")
                             visible: root.quickSettingsSectionVisible("numlock")
+                            readonly property string layoutSectionId: "numlock"
+                            enabled: !root.layoutEditorOpen
+                            opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                            scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                            z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                            transform: Translate { y: root.draggedLayoutSection === "numlock" ? root.layoutDragOffset : 0 }
+                            Behavior on scale { NumberAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                             Layout.fillWidth: true
                             Layout.preferredHeight: numlockContent.implicitHeight + 16
                             color: Theme.popupButton
@@ -3121,6 +3406,14 @@ Singleton {
               ColumnLayout {
                   Layout.row: root.quickSettingsSectionRow("title-bars")
                   visible: root.quickSettingsSectionVisible("title-bars")
+                  readonly property string layoutSectionId: "title-bars"
+                  enabled: !root.layoutEditorOpen
+                  opacity: root.layoutEditorOpen && !root.quickSettingsSectionShown(layoutSectionId) ? 0.38 : 1
+                  scale: root.draggedLayoutSection === layoutSectionId ? 0.985 : 1
+                  z: root.draggedLayoutSection === layoutSectionId ? 3 : 0
+                  transform: Translate { y: root.draggedLayoutSection === "title-bars" ? root.layoutDragOffset : 0 }
+                  Behavior on scale { NumberAnimation { duration: 120 } }
+                  Behavior on opacity { NumberAnimation { duration: 120 } }
                   Layout.fillWidth: true
                   spacing: 8
 
@@ -3143,6 +3436,91 @@ Singleton {
                   active: root.secondaryCardsActive
                   textScale: root.effectiveTextScale
                   iconScale: root.effectiveIconScale
+              }
+          }
+
+          Item {
+              id: layoutOverlay
+              x: settingsColumn.x
+              y: settingsColumn.y
+              width: settingsColumn.width
+              height: settingsColumn.height
+              z: 5
+              visible: root.layoutEditorOpen
+
+              Repeater {
+                  model: settingsColumn.editableCards
+                  delegate: Rectangle {
+                      id: sectionOverlay
+                      required property var modelData
+                      readonly property string sectionId: modelData.layoutSectionId
+                      readonly property bool shown: root.quickSettingsSectionShown(sectionId)
+                      visible: modelData.visible
+                      x: modelData.x
+                      y: modelData.y
+                      width: modelData.width
+                      height: modelData.height
+                      color: "transparent"
+                      border.width: root.selectedLayoutSection === sectionId ? 2 : 1
+                      border.color: root.selectedLayoutSection === sectionId ? Theme.focus : Theme.muted
+                      MouseArea {
+                          anchors.fill: parent
+                          enabled: !root.layoutBusy
+                          preventStealing: true
+                          cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                          onPressed: mouse => {
+                              root.selectedLayoutSection = sectionOverlay.sectionId;
+                              root.layoutDragStartY = mapToItem(layoutOverlay, mouse.x, mouse.y).y;
+                              root.layoutDragViewportY = mapToItem(contentFlick, mouse.x, mouse.y).y;
+                          }
+                          onPositionChanged: mouse => {
+                              if (!pressed)
+                                  return;
+                              const viewportY = mapToItem(contentFlick, mouse.x, mouse.y).y;
+                              const offset = contentFlick.contentY + viewportY - settingsColumn.y - root.layoutDragStartY;
+                              if (root.draggedLayoutSection.length === 0 && Math.abs(offset) >= 6)
+                                  root.draggedLayoutSection = sectionOverlay.sectionId;
+                              if (root.draggedLayoutSection === sectionOverlay.sectionId)
+                                  root.updateLayoutDrag(viewportY);
+                          }
+                          onReleased: mouse => {
+                              if (root.draggedLayoutSection === sectionOverlay.sectionId) {
+                                  root.updateLayoutDrag(mapToItem(contentFlick, mouse.x, mouse.y).y);
+                                  root.finishLayoutDrag();
+                              }
+                          }
+                          onCanceled: root.clearLayoutDrag()
+                      }
+                      SettingsButton {
+                          anchors.right: parent.right
+                          anchors.top: parent.top
+                          anchors.margins: 4
+                          label: sectionOverlay.shown ? "" : ""
+                          active: sectionOverlay.shown
+                          available: !root.layoutBusy && (!sectionOverlay.shown
+                              || root.layoutVisualCards().filter(card => root.quickSettingsSectionShown(card.layoutSectionId)).length > 1)
+                          textSize: root.scaledIcon(11)
+                          onClicked: {
+                              root.selectedLayoutSection = sectionOverlay.sectionId;
+                              root.setQuickSettingsSectionVisible(sectionOverlay.sectionId, !sectionOverlay.shown);
+                          }
+                      }
+                  }
+              }
+          }
+
+          Timer {
+              interval: 25
+              repeat: true
+              running: root.layoutEditorOpen && root.draggedLayoutSection.length > 0
+              onTriggered: {
+                  const y = root.layoutDragViewportY;
+                  const step = y < 35 ? -12 : y > contentFlick.height - 35 ? 12 : 0;
+                  if (step !== 0) {
+                      contentFlick.contentY = Math.max(0, Math.min(contentFlick.contentHeight - contentFlick.height,
+                          contentFlick.contentY + step));
+                      root.updateLayoutDrag(y);
+                  }
               }
           }
 

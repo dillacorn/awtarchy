@@ -32,7 +32,6 @@ need jq
 need sha1sum
 need timeout
 need sed
-need grep
 
 cleanup_list_producer() {
     local attempt producer_pid="${LIST_PRODUCER_PID:-}"
@@ -64,21 +63,21 @@ arm_list_producer_cleanup() {
     trap 'cleanup_list_producer; exit 143' TERM
 }
 
-strip_id_line() {
-    sed -E 's/^[0-9]+\t//'
-}
-
 is_binary_row() {
     local row="${1:-}"
-    grep -qiE '(\[image\]|\[binary\]|\[\[[[:space:]]*(binary|image)[[:space:]]+data)' <<<"$row"
+    # Same case-insensitive classification without spawning grep for each row.
+    [[ ${row,,} =~ (\[image\]|\[binary\]|\[\[[[:space:]]*(binary|image)[[:space:]]+data) ]]
 }
 
 make_thumb() {
-    local raw="$1" key png tmp
+    local raw="$1" key="${2:-}" png tmp
 
     command -v magick >/dev/null 2>&1 || return 1
 
-    key="$(printf '%s' "$raw" | sha1sum | awk '{print $1}')"
+    if [[ -z "$key" ]]; then
+        key="$(printf '%s' "$raw" | sha1sum | awk '{print $1}')"
+    fi
+    [[ "$key" =~ ^[0-9a-f]{40}$ ]] || return 2
     png="${THUMB_DIR}/${key}.png"
     [[ -s "$png" ]] && { printf '%s\n' "$png"; return 0; }
 
@@ -100,7 +99,7 @@ make_thumb() {
 }
 
 list_items() {
-    local raw label index=0 list_status=0
+    local raw label id binary key digest thumb index=0 list_status=0
 
     : >"$RAW_FILE"
     arm_list_producer_cleanup
@@ -113,14 +112,29 @@ list_items() {
 
     while (( index < LIST_LIMIT )) \
             && IFS= read -r raw <&"$LIST_PRODUCER_FD"; do
+        id="${raw%%$'\t'*}"
+        [[ "$raw" == *$'\t'* && "$id" =~ ^[0-9]+$ ]] || continue
         printf '%s\n' "$raw" >>"$RAW_FILE"
-        label="$(printf '%s' "$raw" | strip_id_line)"
+        label="${raw#*$'\t'}"
+        binary=false
+        digest=-
+        thumb=""
+        if is_binary_row "$raw"; then
+            binary=true
+            digest="$(printf '%s' "$raw" | sha1sum | awk '{print $1}')"
+            if [[ -s "$THUMB_DIR/$digest.png" ]]; then
+                thumb="$THUMB_DIR/$digest.png"
+            fi
+        fi
+        key="id:$id:$digest"
 
         jq -cn \
             --argjson index "$index" \
+            --arg key "$key" \
             --arg label "$label" \
-            --argjson binary "$(is_binary_row "$raw" && printf true || printf false)" \
-            '{index:$index,label:$label,thumb:"",binary:$binary}'
+            --arg thumb "$thumb" \
+            --argjson binary "$binary" \
+            '{index:$index,key:$key,label:$label,thumb:$thumb,binary:$binary}'
 
         ((index += 1)) || true
     done
@@ -139,60 +153,69 @@ list_items() {
     return "$list_status"
 }
 
+# Native cliphist IDs survive changes to positional history indexes. The
+# optional cache digest is not clipboard content. Older index callers remain
+# supported against their captured raw list.
+resolve_item() {
+    local token="${1:-}"
+    ITEM_RAW=""
+    ITEM_THUMB_KEY=""
+    ITEM_BINARY=false
+
+    if [[ "$token" =~ ^id:([0-9]+):([0-9a-f]{40}|-)$ ]]; then
+        ITEM_RAW="${BASH_REMATCH[1]}"
+        if [[ "${BASH_REMATCH[2]}" != - ]]; then
+            ITEM_BINARY=true
+            ITEM_THUMB_KEY="${BASH_REMATCH[2]}"
+        fi
+        return 0
+    fi
+
+    [[ "$token" =~ ^[0-9]+$ ]] || return 2
+    [[ -r "$RAW_FILE" ]] || return 1
+    ITEM_RAW="$(sed -n "$((token + 1))p" "$RAW_FILE")"
+    [[ -n "$ITEM_RAW" ]] || return 1
+    if is_binary_row "$ITEM_RAW"; then
+        ITEM_BINARY=true
+    fi
+    ITEM_THUMB_KEY="$(printf '%s' "$ITEM_RAW" | sha1sum | awk '{print $1}')"
+}
+
 decode_item() {
-    local index="${1:-}"
-    local raw
-
-    [[ "$index" =~ ^[0-9]+$ ]] || exit 2
-    [[ -r "$RAW_FILE" ]] || exit 1
-
-    raw="$(sed -n "$((index + 1))p" "$RAW_FILE")"
-    [[ -n "$raw" ]] || exit 1
-    is_binary_row "$raw" && exit 3
-
-    cliphist decode <<<"$raw"
+    resolve_item "${1:-}" || return $?
+    [[ "$ITEM_BINARY" == false ]] || return 3
+    cliphist decode <<<"$ITEM_RAW"
 }
 
 thumbnail_item() {
-    local index="${1:-}"
-    local raw
-
-    [[ "$index" =~ ^[0-9]+$ ]] || exit 2
-    [[ -r "$RAW_FILE" ]] || exit 1
-
-    raw="$(sed -n "$((index + 1))p" "$RAW_FILE")"
-    [[ -n "$raw" ]] || exit 1
-    is_binary_row "$raw" || exit 3
-
-    make_thumb "$raw"
+    resolve_item "${1:-}" || return $?
+    [[ "$ITEM_BINARY" == true ]] || return 3
+    make_thumb "$ITEM_RAW" "$ITEM_THUMB_KEY"
 }
 
-select_item() {
-    local index="${1:-}"
-    local raw
-
-    [[ "$index" =~ ^[0-9]+$ ]] || exit 2
-    [[ -r "$RAW_FILE" ]] || exit 1
-
-    raw="$(sed -n "$((index + 1))p" "$RAW_FILE")"
-    [[ -n "$raw" ]] || exit 1
-
-    cliphist decode <<<"$raw" | wl-copy -n
-}
+select_item() (
+    local decoded decoded_write decoded_read
+    resolve_item "${1:-}" || return $?
+    # An expired ID must not clear the current clipboard. Buffer in an
+    # unlinked, private runtime file so no payload remains on disk after exit.
+    umask 077
+    decoded="$(mktemp "$RUNTIME_DIR/clipboard-decode.XXXXXXXX")"
+    trap 'rm -f -- "$decoded"' EXIT
+    exec {decoded_write}>"$decoded"
+    exec {decoded_read}<"$decoded"
+    rm -f -- "$decoded"
+    trap - EXIT
+    cliphist decode <<<"$ITEM_RAW" >&"$decoded_write" {decoded_write}>&- {decoded_read}<&- || return $?
+    exec {decoded_write}>&-
+    wl-copy -n <&"$decoded_read" {decoded_read}<&-
+)
 
 delete_item() {
-    local index="${1:-}"
-    local raw key
-
-    [[ "$index" =~ ^[0-9]+$ ]] || exit 2
-    [[ -r "$RAW_FILE" ]] || exit 1
-
-    raw="$(sed -n "$((index + 1))p" "$RAW_FILE")"
-    [[ -n "$raw" ]] || exit 1
-
-    cliphist delete <<<"$raw"
-    key="$(printf '%s' "$raw" | sha1sum | awk '{print $1}')"
-    rm -f -- "${THUMB_DIR}/${key}.png" "${THUMB_DIR}/${key}.tmp"
+    resolve_item "${1:-}" || return $?
+    cliphist delete <<<"$ITEM_RAW"
+    if [[ -n "$ITEM_THUMB_KEY" ]]; then
+        rm -f -- "${THUMB_DIR}/${ITEM_THUMB_KEY}.png" "${THUMB_DIR}/${ITEM_THUMB_KEY}.tmp"
+    fi
 }
 
 case "${1:-list}" in
@@ -202,7 +225,7 @@ case "${1:-list}" in
     select) select_item "${2:-}" ;;
     delete) delete_item "${2:-}" ;;
     *)
-        printf 'usage: %s [list|decode INDEX|thumb INDEX|select INDEX|delete INDEX]\n' "$0" >&2
+        printf 'usage: %s [list|decode ITEM|thumb ITEM|select ITEM|delete ITEM]\n' "$0" >&2
         exit 2
         ;;
 esac

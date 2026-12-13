@@ -24,6 +24,7 @@ Item {
     property var otherMonitorNames: []
     property var quickSettingsOrder: []
     property var quickSettingsHidden: []
+    property bool stockLayoutConfirm: false
     property bool copyOpen: false
     property var copyTargets: ({})
     property int copySelectionRevision: 0
@@ -73,7 +74,7 @@ Item {
             "brightness": "Brightness",
             "output-volume": "Max Volume",
             "bar": "Bar",
-            "display-effects": "Night + Vibrance",
+            "display-effects": "Night Light",
             "submap": "Submap",
             "wallpaper": "Wallpaper",
             "awtarchy": "Awtarchy",
@@ -139,6 +140,7 @@ Item {
     }
 
     function resetTransientState() {
+        stockLayoutConfirm = false;
         resetCopySelection();
         displayScaleSection.resetTransientState();
     }
@@ -542,8 +544,32 @@ Item {
 
                 SettingsButton {
                     label: "Stock Layout"
+                    visible: !root.stockLayoutConfirm
                     textSize: 8
-                    onClicked: root.quickSettingsLayoutResetRequested()
+                    onClicked: root.stockLayoutConfirm = true
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: root.stockLayoutConfirm
+                Text {
+                    Layout.fillWidth: true
+                    text: "Restore stock order and visibility?"
+                    color: Theme.foreground
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 10
+                }
+                SettingsButton {
+                    label: "Yes"
+                    onClicked: {
+                        root.stockLayoutConfirm = false;
+                        root.quickSettingsLayoutResetRequested();
+                    }
+                }
+                SettingsButton {
+                    label: "No"
+                    onClicked: root.stockLayoutConfirm = false
                 }
             }
 

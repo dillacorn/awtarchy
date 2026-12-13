@@ -96,6 +96,7 @@ display state takes priority. These source checks do not prove live behavior.
 | Super+W/Shift+W/Ctrl+W/Alt+W wallpaper picker/random variants | Awtwall via packaged-binary preference | Awtwall via packaged-binary preference |
 | Window focus/move arrows + hjkl; numbered workspaces, transfers, display moves | Native Sway (including Ctrl+Shift+brackets) | Native Umbriel (including Ctrl+Shift+brackets) |
 | Alt/Super+Ctrl window resize; Alt+Y/O/U/I; Super equivalents in noalt | Native shrink/grow 30 px | Divider-direction-aware Dwindle helper; native fractional floating resize |
+| Modifier-free tiled edge resize (Hyprland resize_on_border) | Native tiled divider resize differs; unchanged | Native input.tiled_edge_resize enabled by stock policy; personal overrides preserved; physical runtime verification pending |
 | Alt+Shift+R / Super+Shift+R flip focused split | `split toggle`; explicit reload moved to Super+Alt+Shift+R | `layout-toggle-split` |
 | Alt+R / Super+R Hyprland `swapsplit` | Native swap of two immediate tiled siblings; non-binary and ambiguous cases unchanged | Native directional swap only when exactly two ordinary visible Dwindle tiles prove the split; nested topology not exposed; ambiguous cases unchanged |
 | Alt+Tab, floating/fullscreen, scratchpad, pinned, window switching | Native or Sway-only helper, geometry differences | Native or Umbriel helper, geometry differences |

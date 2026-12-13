@@ -117,8 +117,8 @@ mapfile -t payload <"$marker"
 HYPRLAND_INSTANCE_SIGNATURE=new-session
 resume_deferred_hyprland_update
 [[ ! -e $marker ]] || fail "private resume marker was not consumed"
-grep -Fq 'awtarchy gitea update --tag v4.1.3' "$TMP/foot-invocations" ||
-  fail "Gitea resume switched providers"
+grep -Fq 'awtarchy forgejo update --tag v4.1.3' "$TMP/foot-invocations" ||
+  fail "Forgejo resume switched providers"
 
 # A legacy marker with saved credentials is ambiguous; preserve it.
 printf 'v4.1.3\nold-session\n' >"$marker"

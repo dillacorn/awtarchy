@@ -50,7 +50,13 @@ case "${1:-}" in
     printf '199\tolder clipboard entry\n'
     ;;
   decode)
-    sed -E 's/^[0-9]+\t//'
+    IFS= read -r input
+    case "$input" in
+      200) printf '%s' 'newest clipboard entry' ;;
+      199) printf '%s' 'older clipboard entry' ;;
+      999) exit 25 ;;
+      *) sed -E 's/^[0-9]+\t//' <<<"$input" ;;
+    esac
     ;;
   delete)
     [[ -n "${AWTARCHY_CLIPBOARD_DELETE_FILE:-}" ]] || exit 24
@@ -65,7 +71,20 @@ EOF
 cat >"${TMPD}/bin/wl-copy" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-cat >/dev/null
+# The copy owner may fork and live for the lifetime of the selection.
+# It must receive the payload only on stdin, not inherit extra temp FDs.
+for fd in /proc/$$/fd/*; do
+  target="$(readlink "$fd" || true)"
+  if [[ "$target" == *clipboard-decode.*"(deleted)" && "$fd" != */0 ]]; then
+    printf 'clipboard decode buffer descriptor leaked to wl-copy\n' >&2
+    exit 26
+  fi
+done
+if [[ -n "${AWTARCHY_CLIPBOARD_COPY_FILE:-}" ]]; then
+  cat >"$AWTARCHY_CLIPBOARD_COPY_FILE"
+else
+  cat >/dev/null
+fi
 EOF
 
 chmod 0755 "${TMPD}/bin/cliphist" "${TMPD}/bin/wl-copy"
@@ -90,7 +109,7 @@ kill -0 "$LIST_PID" 2>/dev/null \
 
 first_line="$(head -n 1 "$output")"
 jq -e \
-  '.index == 0 and .label == "newest clipboard entry" and .binary == false and .thumb == ""' \
+  '.index == 0 and .key == "id:200:-" and .label == "newest clipboard entry" and .binary == false and .thumb == ""' \
   <<<"$first_line" >/dev/null \
   || fail 'first progressive clipboard record was malformed or out of order'
 
@@ -134,6 +153,33 @@ invalid_delete_status=$?
 set -e
 [[ "$invalid_delete_status" -ne 0 ]] \
   || fail 'clipboard delete accepted an index outside the captured list'
+
+# Positional raw history can change while retained rows remain visible.
+# Native ID actions must still choose/delete the exact record, and a missing
+# ID must not replace the current clipboard.
+raw_file="${TMPD}/runtime/awtarchy-quickshell/clipboard.raw"
+printf '%s\n' $'999\tunrelated entry' >"$raw_file"
+copy_capture="${TMPD}/copied.txt"
+env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" \
+  AWTARCHY_CLIPBOARD_COPY_FILE="$copy_capture" "$BACKEND" select id:200:-
+[[ "$(<"$copy_capture")" == 'newest clipboard entry' ]] \
+  || fail 'stable selection used a changed positional row'
+if env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" \
+    AWTARCHY_CLIPBOARD_COPY_FILE="$copy_capture" "$BACKEND" select id:999:-; then
+  fail 'expired stable ID was accepted'
+fi
+[[ "$(<"$copy_capture")" == 'newest clipboard entry' ]] \
+  || fail 'failed stable selection cleared the clipboard'
+env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" \
+  AWTARCHY_CLIPBOARD_DELETE_FILE="$delete_capture" "$BACKEND" delete id:199:-
+[[ "$(<"$delete_capture")" == 199 ]] || fail 'stable delete used a changed positional row'
+if env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" \
+    AWTARCHY_CLIPBOARD_DELETE_FILE="$delete_capture" "$BACKEND" delete 'id:200:../bad'; then
+  fail 'malformed stable identifier was accepted'
+fi
+[[ "$(<"$delete_capture")" == 199 ]] || fail 'invalid identity invoked deletion'
+[[ -z "$(find "${TMPD}/runtime" -name 'clipboard-decode.*' -print -quit)" ]] \
+  || fail 'decoded clipboard data was left in a named runtime file'
 
 failure_output="${TMPD}/failure.jsonl"
 failure_error="${TMPD}/failure.stderr"

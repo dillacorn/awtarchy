@@ -99,12 +99,107 @@ its command-version state retains that branch on ordinary `awtarchy` menu entry.
 This is separate from the managed-config Git-testing state. Explicit stable
 refresh, update, reset and review retain the normal main/release behavior.
 
+## Awtarchy Management desktop access
+
+Press `SUPER+SHIFT+A` (VM mode: `SUPER+ALT+SHIFT+A`), use the terminal
+icon in Quick Settings, or select **Awtarchy Management** in the application
+launcher. Each opens a new centered Foot terminal; none toggles an existing
+window closed. Running `awtarchy` in your terminal remains unchanged.
+
+Management opens at login by default. Change **Management on login** in its
+menu, or run `awtarchy autostart disable` / `awtarchy autostart enable`.
+Login startup displays the menu without automatic update checks, mirror repairs
+or managed-file changes. Help retains its separate **Tips on Login** preference.
+
+## Kernel Management
+
+Open `awtarchy` → **Kernel Management**, or run `awtarchy kernels`.
+Use `awtarchy kernels status` for read-only running/installed kernel and bootloader information.
+
+- Arch Linux: Arch, Arch LTS, CachyOS and CachyOS EACv2.
+- CachyOS: CachyOS and CachyOS EACv2.
+
+The menu explains required manual steps before installation and after the package
+transaction. It performs a full pacman upgrade with matching ordinary-kernel
+headers and supported existing NVIDIA module families, not a partial upgrade.
+Existing kernels are not removal targets. Package hooks may regenerate or reorder
+boot entries. Awtarchy identifies the current bootloader where runtime evidence
+is available, recognizes the existing Limine and systemd-boot-manager tools and
+common GRUB regeneration hooks, and checks conventional kernel/EFI path
+references after ordinary installation. It leaves existing boot automation in
+charge and provides specific manual guidance if a reference cannot be confirmed.
+rEFInd, custom paths, unreadable partitions and ambiguous loaders require
+manual review. A matching reference does not prove bootability: verify the active
+boot menu, initramfs, fallback entry and signatures before rebooting.
+Unknown or incompatible module plans stop without installing.
+
+On Arch, [configure CachyOS repositories](https://wiki.cachyos.org/features/optimized_repos/)
+explicitly if needed; this may affect other packages. Awtarchy does not enroll
+repository keys or add repositories automatically.
+
+EACv2 uses the official [CachyOS setup guide](https://wiki.cachyos.org/configuration/easy_anti_cheat/)
+and packaged `eac-setup`, with separate approval before it changes boot trust.
+A short read-only preflight reports UEFI, TPM 2.0, IOMMU firmware-table
+presence, detected bootloader and readable Secure Boot/Setup Mode state.
+It lists actionable blockers before offering any package changes, with CPU-vendor
+specific TPM/IOMMU guidance and example Gigabyte/AORUS AMD firmware terminology
+where detected. Missing TPM/IOMMU requirements get only the relevant numbered
+firmware steps, including Security Device Support when TPM is missing, followed
+by save and reboot. Firmware menu names vary by model and revision; do not clear
+or switch a provisioned TPM without checking recovery keys. The official tool
+remains authoritative for the remaining setup and firmware requirements.
+Keep recovery keys and a normal fallback boot available.
+The signed kernel does not support ordinary DKMS modules. No EAC headers are
+installed by the helper. GRUB support is experimental; encrypted GRUB /boot
+and Steam Deck are unsupported upstream. Do not re-sign vendor-signed images.
+After setup, follow its firmware instructions and reboot your normal kernel.
+Awtarchy opens an independent floating continuation terminal at login for
+initial setup started through Kernel Management: enable Secure Boot, approve a
+one-time EAC boot, then approve official verification. Once the EAC kernel
+is reached, ordinary kernel logins are quiet, including after package updates.
+On EAC boots, completed checks (including warning-only outcomes) are remembered
+locally; changed signed packages or boot parameters require verification again.
+Warnings are not a clean pass or a guarantee of game compatibility. Failed
+checks remain retryable on EAC. Declining postpones the current step; no
+automatic sudo or reboot occurs. The Management login preference is independent.
+Manual continuation/reverification is available through `awtarchy eac-continue`; the official
+fallback commands remain `sudo eac-setup boot` and `sudo eac-status`.
+A successful package transaction is not evidence of a bootable or EAC-ready
+system. Arch use of the CachyOS-specific setup tool is not upstream-validated.
+
+## Libinput / Maccel Manager
+
+Open `awtarchy` → **Libinput / Maccel Manager**, or run `awtarchy mouse`.
+The manager displays the running kernel, Maccel module state, and live mouse
+settings for Hyprland, Umbriel or Sway. `awtarchy mouse status` is read-only.
+
+Convert a current or saved Maccel profile (or enter settings manually).
+Choose the installed compositors and approve the native profile; no copying
+or manual config editing is needed. Exact changes are available on request.
+Original files are backed up before changes; rejected validation or live
+readback rolls back the manager's edits. Native flat/adaptive speed editing
+is also available.
+
+- Hyprland and Umbriel support sampled native acceleration curves.
+- Sway supports flat/adaptive speed only; custom curves are skipped.
+- Curves approximate Maccel's scalar movement; Y/X ratio, rotation and
+  unbounded acceleration cannot be reproduced safely. Raw-input games may
+  ignore compositor acceleration.
+- At login and when opening the manager, Maccel-loaded sessions select flat
+  input at zero speed (Hyprland also uses its raw-input baseline). Sessions
+  without Maccel restore the last saved native profile, including on EACv2.
+  Profiles are saved per compositor; recognizable manual edits are retained.
+  Only the managed mouse fields are switched, not packages or kernel modules.
+  If a runtime or device-specific override prevents verification, the manager
+  reports the problem. Loading/unloading Maccel mid-session requires reopening
+  the manager or logging in again.
+
 ## Optional private development source
 
 GitHub remains the default for every installation, including installations with
 saved private credentials. No private account or service is required. Configure an
 independently hosted private Forgejo repository with the same project identity, then
-choose the **Update source (GitHub/Forgejo/Gitea)** row in the Awtarchy maintenance menu
+choose the **Update source (GitHub/Forgejo)** row in the Awtarchy maintenance menu
 or use `awtarchy source select forgejo` / `awtarchy source select github`.
 The per-user selection persists across launches and is not part of managed dotfiles.
 The selected provider supplies the maintenance command's main branch and the
@@ -136,9 +231,9 @@ awtarchy forgejo git update --branch main
 `awtarchy forgejo` also supports `reset`, `git reset`, and `self-update`.
 These commands require configured private credentials and refuse public fallback.
 An explicit `awtarchy github` or `awtarchy forgejo` prefix overrides the saved
-selection for one invocation. Legacy `gitea` command spelling and saved
-provider identifiers remain supported; the configured HTTPS origin determines
-the server. A provider change retains credentials and is
+selection for one invocation. Only the `forgejo` private-source command is
+supported. Existing saved preferences and credentials remain readable; the
+configured HTTPS origin determines the server. A provider change retains credentials and is
 blocked while an update, compositor operation, or Git-testing recovery is pending.
 With private credentials configured, updater refresh and branch runtime selection
 reject older code that might silently select the private provider from the credential file.

@@ -15,8 +15,17 @@ function parseRecord(line) {
             || typeof value.binary !== "boolean")
         return null;
 
+    var key = String(value.index);
+    if (value.key !== undefined) {
+        if (typeof value.key !== "string"
+                || !/^id:[0-9]+:(?:[0-9a-f]{40}|-)$/.test(value.key)
+                || (value.key.endsWith(":-") === value.binary))
+            return null;
+        key = value.key;
+    }
     return {
         index: value.index,
+        key: key,
         label: value.label,
         thumb: typeof value.thumb === "string" ? value.thumb : "",
         binary: value.binary
@@ -29,53 +38,70 @@ function appendRecord(entries, line) {
     return record ? current.concat([record]) : current.slice();
 }
 
+function recordKey(entry) {
+    return String(entry.key === undefined ? entry.index : entry.key);
+}
+
+function stableKey(key) {
+    return /^id:[0-9]+:(?:[0-9a-f]{40}|-)$/.test(String(key));
+}
+
+// Commit metadata in one coherent snapshot. Reuse unchanged objects and the
+// array itself, so reopening an unchanged history does not churn delegates.
+function reconcileSnapshot(previous, incoming) {
+    var current = Array.isArray(previous) ? previous : [];
+    var next = Array.isArray(incoming) ? incoming : [];
+    var byKey = Object.create(null);
+    current.forEach(function(entry) { byKey[recordKey(entry)] = entry; });
+    var merged = next.map(function(entry) {
+        var old = byKey[recordKey(entry)];
+        if (!old || old.label !== entry.label || old.binary !== entry.binary)
+            return entry;
+        var thumb = entry.thumb || (stableKey(recordKey(entry)) ? old.thumb : "");
+        if (old.index === entry.index && old.thumb === thumb)
+            return old;
+        return Object.assign({}, entry, { thumb: thumb });
+    });
+    if (merged.length === current.length
+            && merged.every(function(entry, index) { return entry === current[index]; }))
+        return current;
+    return merged;
+}
+
 function updateThumbnail(entries, index, path) {
     var current = Array.isArray(entries) ? entries : [];
-    var requestedIndex = Number(index);
+    var requestedIndex = String(index);
     var thumbnailPath = String(path || "").trim();
 
     return current.map(function(entry) {
-        if (!entry || entry.index !== requestedIndex || thumbnailPath.length === 0)
+        if (!entry || recordKey(entry) !== requestedIndex || thumbnailPath.length === 0)
             return entry;
-        return {
-            index: entry.index,
-            label: entry.label,
-            thumb: thumbnailPath,
-            binary: entry.binary
-        };
+        return Object.assign({}, entry, { thumb: thumbnailPath });
     });
 }
 
 function removeRecord(entries, index) {
     var current = Array.isArray(entries) ? entries : [];
-    var requestedIndex = Number(index);
-
-    if (!isFinite(requestedIndex)
-            || Math.floor(requestedIndex) !== requestedIndex
-            || requestedIndex < 0)
+    var requestedIndex = String(index);
+    if (!stableKey(requestedIndex) && !/^[0-9]+$/.test(requestedIndex))
         return current.slice();
 
     return current.filter(function(entry) {
-        return !entry || entry.index !== requestedIndex;
+        return !entry || recordKey(entry) !== requestedIndex;
     });
 }
 
 function enqueueThumbnail(queue, known, index) {
     var nextQueue = Array.isArray(queue) ? queue.slice() : [];
     var nextKnown = Object.assign({}, known || {});
-    var requestedIndex = Number(index);
-
-    if (!isFinite(requestedIndex)
-            || Math.floor(requestedIndex) !== requestedIndex
-            || requestedIndex < 0)
+    var key = String(index);
+    if (!stableKey(key) && !/^[0-9]+$/.test(key))
         return { queue: nextQueue, known: nextKnown };
-
-    var key = String(requestedIndex);
     if (nextKnown[key] === true)
         return { queue: nextQueue, known: nextKnown };
 
     nextKnown[key] = true;
-    nextQueue.push(requestedIndex);
+    nextQueue.push(index);
     return { queue: nextQueue, known: nextKnown };
 }
 
@@ -109,6 +135,9 @@ function finishListLoad(restartPending, windowVisible) {
 if (typeof module !== "undefined") {
     module.exports = {
         parseRecord: parseRecord,
+        stableKey: stableKey,
+        recordKey: recordKey,
+        reconcileSnapshot: reconcileSnapshot,
         appendRecord: appendRecord,
         updateThumbnail: updateThumbnail,
         removeRecord: removeRecord,

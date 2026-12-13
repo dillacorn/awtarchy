@@ -153,6 +153,10 @@ curve = "0.4,0.1,0.2,1.0"
 # theme = "Bibata-Modern-Ice"
 # size = 24
 
+[input]
+# Resize tiled windows at movable edges without holding a modifier.
+tiled_edge_resize = true
+
 [input.mouse]
 # Match Awtarchy Hyprland/Sway: no libinput acceleration or speed offset.
 accel_profile = "flat"
@@ -363,6 +367,7 @@ shader = "vibrance-9.glsl"
 "Super+E" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch file-manager"
 "Super+Shift+E" = "spawn foot yazi"
 "Super+B" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch browser"
+"Super+Shift+A" = { action = "spawn ~/.local/bin/awtarchy launch", repeat = false }
 "Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
 "Super+W" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py wallpicker"
 "Super+Shift+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-current"
@@ -587,6 +592,7 @@ shader = "vibrance-9.glsl"
 "submap[noalt],Super+Equal" = "zoom-in"
 "submap[noalt],Super+Minus" = "zoom-out"
 "submap[noalt],Super+BackSpace" = { action = "zoom-reset", repeat = false }
+"submap[noalt],Super+Shift+A" = { action = "spawn ~/.local/bin/awtarchy launch", repeat = false }
 "submap[noalt],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
 "submap[noalt],Super+Alt+W" = "spawn bash ~/.config/umbriel/awtarchy/scripts/awtwall.sh --random-all-different"
 "submap[noalt],Super+Alt+G" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py smtty"
@@ -727,6 +733,7 @@ shader = "vibrance-9.glsl"
 "submap[vm],Super+Alt+F12" = { action = "spawn python3 ~/.config/umbriel/awtarchy/scripts/game-cursor-lock.py toggle", repeat = false, allow_when_inhibited = true }
 "submap[vm],Super+Alt+F" = "window-toggle-floating"
 "submap[vm],Super+Alt+P" = "spawn bash ~/.config/umbriel/awtarchy/scripts/ipc.sh launcher toggle"
+"submap[vm],Super+Alt+Shift+A" = { action = "spawn ~/.local/bin/awtarchy launch", repeat = false }
 "submap[vm],Super+Alt+A" = "spawn python3 ~/.config/umbriel/awtarchy/scripts/toggle-utility.py default-apps"
 "submap[vm],Super+Alt+C" = "spawn foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'"
 "submap[vm],Super+Alt+Return" = "spawn python3 ~/.config/awtarchy/scripts/default_applications.py launch terminal"
@@ -789,6 +796,12 @@ default_position = { x = 0, y = 0, anchor = "center" }
 # title instead of floating every Foot terminal; never affect normal shells.
 [[window_rule]]
 match.title = "^btop$"
+default_floating = true
+default_floating_size = { width = 0.80, height = 0.85 }
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^(awtarchy-management)$"
 default_floating = true
 default_floating_size = { width = 0.80, height = 0.85 }
 default_position = { x = 0, y = 0, anchor = "center" }

@@ -115,7 +115,31 @@ assert.deepStrictEqual(helper.finishListLoad(true, false), {
   keepLoading: false
 }, "closed clipboard restarted a stale list process");
 
-console.log("PASS: progressive clipboard model preserves stable rows, in-place deletion, wildcard matching, and restart ordering.");
+const stableImageKey = "id:299:" + "a".repeat(40);
+const stableTextKey = "id:300:-";
+const stableImage = helper.parseRecord(JSON.stringify({index:1,key:stableImageKey,label:"image",thumb:"",binary:true}));
+const stableText = helper.parseRecord(JSON.stringify({index:0,key:stableTextKey,label:"text",thumb:"",binary:false}));
+assert.ok(stableImage && stableText, "native clipboard identity was rejected");
+assert.strictEqual(helper.parseRecord(JSON.stringify({index:0,key:"id:300:bad",label:"bad",thumb:"",binary:false})), null);
+assert.strictEqual(helper.parseRecord(JSON.stringify({index:0,key:"id:300:-",label:"bad",thumb:"",binary:true})), null);
+const snapshot = [stableText, stableImage];
+assert.strictEqual(helper.reconcileSnapshot(snapshot, snapshot.map(entry => Object.assign({}, entry))), snapshot,
+  "unchanged warm refresh replaced the visible model");
+const thumbSnapshot = helper.updateThumbnail(snapshot, stableImageKey, "/tmp/image.png");
+const newText = helper.parseRecord(JSON.stringify({index:0,key:"id:301:-",label:"new",thumb:"",binary:false}));
+const shifted = helper.reconcileSnapshot(thumbSnapshot, [
+  newText, Object.assign({}, stableText, {index:1}), Object.assign({}, stableImage, {index:2})
+]);
+assert.deepStrictEqual(shifted.map(entry => entry.key), ["id:301:-", stableTextKey, stableImageKey],
+  "inserting a new copy changed existing native identities");
+assert.strictEqual(shifted[2].thumb, "/tmp/image.png", "thumbnail was lost after positional indexes shifted");
+assert.strictEqual(shifted[1].thumb, "", "thumbnail attached to a different clipboard entry");
+assert.deepStrictEqual(helper.removeRecord(shifted, stableTextKey).map(entry => entry.key), ["id:301:-", stableImageKey]);
+const stableQueue = helper.enqueueThumbnail([], {}, stableImageKey);
+assert.deepStrictEqual(helper.enqueueThumbnail(stableQueue.queue, stableQueue.known, stableImageKey).queue, [stableImageKey]);
+assert.deepStrictEqual(helper.reconcileSnapshot(snapshot, []), [], "confirmed empty history retained stale rows");
+
+console.log("PASS: progressive clipboard model preserves native identities, snapshots, in-place deletion, wildcard matching, and restart ordering.");
 NODE
 
 require_source 'import "ClipboardLoadState.js" as ClipboardLoadState' \
@@ -128,8 +152,14 @@ require_source 'property var incomingEntries: []' \
   'Clipboard refresh has no retained-row staging model'
 require_source 'incomingEntries = [];' \
   'Clipboard refresh does not reset the incoming model'
-require_source 'entries = nextEntries;' \
-  'Clipboard does not swap fresh rows into the visible model progressively'
+require_source 'ClipboardLoadState.reconcileSnapshot(entries, incomingEntries)' \
+  'Clipboard does not reconcile the visible model without replacing unchanged rows'
+require_source 'if (retainingSnapshot)' \
+  'Warm clipboard refresh still progressively discards retained rows'
+require_source 'clipboardPublishBatch.start();' \
+  'Cold clipboard refresh does not coalesce later records'
+require_source 'id: clipboardPublishBatch' \
+  'Clipboard has no frame-batched progressive publisher'
 require_source 'id: clipboardListRefresh' \
   'Clipboard refresh is not deferred until after the popup maps'
 require_source 'interval: 120' \
@@ -142,13 +172,13 @@ require_source 'ClipboardLoadState.globMatch(' \
   'Clipboard wildcard searches do not use the tested glob matcher'
 require_source 'query.indexOf("*") >= 0' \
   'Clipboard search does not switch to glob semantics when a wildcard is present'
-require_source '[root.backend, "thumb", String(root.activeThumbnailIndex)]' \
+require_source '[root.backend, "thumb", root.activeThumbnailKey]' \
   'Clipboard menu does not request thumbnails through the lazy backend action'
 require_source 'reuseItems: true' \
   'Clipboard list does not recycle delegates while scrolling'
 require_source 'cacheBuffer: 0' \
   'Clipboard list eagerly instantiates rows outside the visible viewport'
-require_source 'objectProp: "index"' \
+require_source 'objectProp: "key"' \
   'Clipboard list has no stable key for in-place thumbnail updates'
 require_source 'visible: root.listLoading && root.entries.length === 0' \
   'Clipboard menu has no initial loading state'
@@ -158,10 +188,18 @@ require_source 'visible: !root.listLoading && root.entries.length === 0' \
   'Clipboard menu has no empty-history state'
 require_source 'text: "No clipboard matches"' \
   'Clipboard menu leaves an empty search result blank'
-require_source 'Behavior on opacity {' \
-  'Progressively loaded clipboard rows do not animate into view'
-require_source 'duration: Math.min(Math.max(row.index, 0), 12) * 18' \
-  'Clipboard row animation can still receive a negative recycled delegate index'
+require_source 'height: binaryRow' \
+  'Binary clipboard rows do not reserve their final geometry'
+require_source 'Layout.preferredWidth: row.binaryRow ? row.thumbnailSize : 0' \
+  'Thumbnail arrival still shifts the row text horizontally'
+require_source 'ListView.onReused: queueThumbnailIfNeeded()' \
+  'Recycled clipboard delegates do not request needed thumbnails'
+require_source '|| (legacySnapshotValid && !listLoading));' \
+  'Legacy positional records may act on a changing raw list'
+require_source 'legacySnapshotValid = exitCode === 0;' \
+  'Failed refresh can leave stale legacy positional records actionable'
+require_source '|| (wasStopping && clipboardWindow.visible && clipboardListRefresh.running);' \
+  'Cancelled refresh can flash an empty state during rapid reopen'
 require_source 'id: clipboardContent' \
   'Clipboard list and status/detail surfaces do not share one layout cell container'
 require_source 'id: clipboardStatus' \
@@ -170,13 +208,13 @@ require_source 'id: clipboardDetail' \
   'Clipboard detail surface is not inside the shared clipboard content container'
 require_source 'function deleteEntry(entry)' \
   'Clipboard menu has no per-entry delete action'
-require_source 'deletingEntryIndex = entry.index;' \
+require_source 'deletingEntryKey = entry.key;' \
   'Clipboard delete action does not remember the stable backend row index'
 require_source 'deleteViewportY = clipboardList.contentY;' \
   'Clipboard delete action does not capture the current viewport'
-require_source 'deleteProcess.exec([backend, "delete", String(entry.index)]);' \
+require_source 'deleteProcess.exec([backend, "delete", entry.key]);' \
   'Clipboard delete action does not target the stable backend row index'
-require_source 'ClipboardLoadState.removeRecord(entries, deletedIndex)' \
+require_source 'ClipboardLoadState.removeRecord(entries, deletedKey)' \
   'Successful clipboard deletion does not remove only the deleted live row'
 require_source 'clipboardList.contentY = Math.max(minY, Math.min(maxY, savedY));' \
   'Clipboard deletion does not restore the prior viewport after the model update'
@@ -221,12 +259,20 @@ if 'entries = [];' in start_load.group('body'):
 if 'incomingEntries = [];' not in start_load.group('body'):
     raise SystemExit('FAIL: clipboard refresh does not reset the incoming staging model')
 
-print('PASS: deletion preserves the live viewport and reopening retains rows until fresh history arrives.')
+delegate = text.split("delegate: Rectangle {", 1)[1].split("id: clipboardScrollBar", 1)[0]
+assert "Behavior on opacity" not in delegate and "opacity: 0" not in delegate, \
+    "Clipboard rows still flash or stagger independently"
+assert "ClipboardLoadState.removeRecord(incomingEntries, deletedKey)" in finish.group("body"), \
+    "An in-flight snapshot can resurrect a deleted row"
+assert "deletedDuringRefresh[record.key] === true" in text, \
+    "An incoming record can resurrect a deleted row"
+assert "listLoading = true;\n        panelPresented = true;" in open_block.group("body"), \
+    "Clipboard can briefly show an empty state before the initial refresh begins"
+print('PASS: stable viewport, coherent warm snapshots, immediate cold loading, and no per-row fades.')
 PY
 
-# Real-session diagnostics exposed both failures this section guards: recycled
-# delegates produced negative animation durations, and list/status/detail items
-# competed for one outer GridLayout cell.
+# Keep the list, status and detail surfaces in one layout cell. The new
+# presentation deliberately removes per-delegate opacity animations.
 if grep -A5 -F 'id: clipboardList' "$QML" | grep -Fq 'Layout.row:'; then
   fail 'Clipboard ListView still participates directly in the outer GridLayout'
 fi

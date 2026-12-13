@@ -176,6 +176,15 @@ for name, actual in (("Sway", sway), ("Umbriel", umbriel)):
                                              added - extra[name][mode],
                                              extra[name][mode] - added)
 
+# Management launches are deliberately new windows, never toggle utilities.
+for mode, chord in (("default", "Super+Shift+A"), ("noalt", "Super+Shift+A"),
+                    ("vm", "Super+Alt+Shift+A")):
+    for config in (hypr, sway, umbriel):
+        action = config[mode][normalize(chord)]
+        assert action.endswith("~/.local/bin/awtarchy launch"), (mode, action)
+        assert "toggle" not in action and "kill" not in action
+assert normalize("Super+Shift+A") not in hypr["mouse"]
+
 # A matching chord is insufficient: explicitly test the shared terminal
 # action, notification dismissal and launcher rather than just their presence.
 terminal_chords = {

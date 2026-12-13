@@ -45,9 +45,9 @@ selected_update_provider() {
 
 source_menu_label() {
   if private_source_enabled; then
-    printf '%s\n' 'Update source (Forgejo/Gitea) - switch to GitHub'
+    printf '%s\n' 'Update source (Forgejo) - switch to GitHub'
   else
-    printf '%s\n' 'Update source (GitHub) - switch to Forgejo/Gitea'
+    printf '%s\n' 'Update source (GitHub) - switch to Forgejo'
   fi
 }
 
@@ -55,12 +55,12 @@ toggle_update_provider() {
   local selected next current_label next_label answer=""
   selected="$(selected_update_provider)" || return 1
   case "$selected" in
-    github) next=gitea; current_label=GitHub; next_label=Forgejo/Gitea ;;
-    gitea) next=github; current_label=Forgejo/Gitea; next_label=GitHub ;;
+    github) next=gitea; current_label=GitHub; next_label=Forgejo ;;
+    gitea) next=github; current_label=Forgejo; next_label=GitHub ;;
     *) return 1 ;;
   esac
   if [[ $next == gitea ]] && ! private_source_configured; then
-    log "Configure Forgejo/Gitea first: awtarchy source forgejo <https-origin> <username>"
+    log "Configure Forgejo first: awtarchy source forgejo <https-origin> <username>"
     return 1
   fi
   printf 'Are you sure you want to switch the update source from %s to %s? [y/N] ' "$current_label" "$next_label" >&2
@@ -75,6 +75,7 @@ toggle_update_provider() {
     log "Update source changed while awaiting confirmation; retry from the menu."
     return 1
   fi
+  [[ $next != gitea ]] || next=forgejo
   private_source select "$next" || return 1
 }
 
@@ -228,7 +229,7 @@ resume_deferred_hyprland_update() {
         provider_args=(github)
       fi
       ;;
-    gitea) provider_args=(gitea) ;;
+    gitea) provider_args=(forgejo) ;;
     *) return 0 ;;
   esac
   tag="${marker_lines[0]}"
@@ -958,7 +959,7 @@ self_update() {
     rm -rf -- "$tmp"
     die "Explicit provider routing would be lost; installed updater preserved."
   fi
-  # Do not silently lose a persistent Forgejo/Gitea preference on downgrade.
+  # Do not silently lose a persistent Forgejo preference on downgrade.
   local preferred
   preferred="$(selected_update_provider)" || {
     rm -rf -- "$tmp"
@@ -1003,7 +1004,7 @@ ensure_latest_updater() {
   if [[ $installed != "$remote" ]] || installed_development_branch >/dev/null; then
     self_update "$remote"
     if [[ ${SOURCE_OVERRIDE:-} == gitea ]]; then
-      exec "${TARGET_HOME}/.local/bin/awtarchy" gitea "$@"
+      exec "${TARGET_HOME}/.local/bin/awtarchy" forgejo "$@"
     elif [[ ${SOURCE_OVERRIDE:-} == github ]] &&
          grep -Fxq -- '# AWTARCHY_PERSISTENT_SOURCE_V1' "${TARGET_HOME}/.local/bin/awtarchy"; then
       exec "${TARGET_HOME}/.local/bin/awtarchy" github "$@"
@@ -1208,7 +1209,7 @@ print_version_status() {
 
 require_runtime() {
   [[ -f $RUNTIME ]] || die "Installed runtime is missing: ${RUNTIME}. Run awtarchy-install.sh once to repair it."
-  require_gitea_capability "$RUNTIME" || die "Refresh the installed runtime from a compatible Forgejo/Gitea revision."
+  require_gitea_capability "$RUNTIME" || die "Refresh the installed runtime from a compatible Forgejo revision."
 }
 
 run_runtime() {
@@ -1262,7 +1263,7 @@ run_git_revision_runtime() {
   fi
   if ! require_gitea_capability "$testing_runtime"; then
     rm -rf -- "$tmp"
-    die "Selected testing revision lacks the explicit Forgejo/Gitea source guard."
+    die "Selected testing revision lacks the explicit Forgejo source guard."
   fi
   if ! bash -n "$testing_runtime"; then
     rm -rf -- "$tmp"
@@ -1693,6 +1694,1480 @@ confirm_nvidia_recovery_without_hardware() {
       [[ "$choice" == 0 ]]
       ;;
   esac
+}
+
+# Keep the implementation in the existing launcher so older updaters can
+# install it. Python source uses fd 3; stdin remains the interactive terminal.
+run_mouse_manager() {
+  (( EUID != 0 )) || { log "Run the mouse manager as the desktop user."; return 1; }
+  have python3 || { log "Python 3 is required for the mouse manager."; return 1; }
+  python3 /dev/fd/3 "$@" 3<<'PY_MOUSE_MANAGER'
+#!/usr/bin/env python3
+"""Opt-in native pointer profiles for the three Awtarchy compositors.
+
+Maccel v0.5.6/v0.6.0 driver formulas and signed 32.32 parameter storage:
+https://github.com/Gnarus-G/maccel/tree/v0.5.6/driver
+https://github.com/Gnarus-G/maccel/blob/v0.5.6/crates/core/src/persist.rs
+libinput custom points are output speeds, not sensitivity multipliers.
+"""
+from __future__ import annotations
+
+import argparse
+import difflib
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+
+COMPOSITORS = ("hyprland", "umbriel", "sway")
+COMMON = ("SENS_MULT", "INPUT_DPI", "YX_RATIO", "ANGLE_ROTATION")
+MODES = ("linear", "natural", "synchronous", "no-accel")
+PARAMS = {
+    "linear": ("ACCEL", "OFFSET", "OUTPUT_CAP"),
+    "natural": ("DECAY_RATE", "OFFSET", "LIMIT"),
+    "synchronous": ("GAMMA", "SMOOTH", "MOTIVITY", "SYNC_SPEED"),
+    "no-accel": (),
+}
+MODULE = Path("/sys/module/maccel")
+RESETS = Path("/var/opt/maccel/resets")
+RELATIVE = {
+    "hyprland": Path("hypr/hyprland.lua"),
+    "umbriel": Path("umbriel/awtarchy/config/config.toml"),
+    "sway": Path("sway/awtarchy/config/config"),
+}
+ENTRY = {
+    "hyprland": RELATIVE["hyprland"],
+    "umbriel": Path("umbriel/config.toml"),
+    "sway": Path("sway/config"),
+}
+
+
+def command(*args, env=None, timeout=25):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=env)
+    if result.returncode:
+        raise ValueError(f"{args[0]} failed: {result.stderr.strip()[:500] or result.stdout.strip()[:500]}")
+    return result.stdout.strip()
+
+
+def number(value):
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite mouse parameter")
+    return value
+
+
+def fmt(value):
+    return f"{value:.8f}".rstrip("0").rstrip(".") or "0"
+
+
+def module_loaded():
+    return MODULE.is_dir()
+
+
+def current():
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").casefold()
+    return desktop if desktop in COMPOSITORS else None
+
+
+def owned_file(path):
+    # Only user-owned regular files; never follow a symlink or edit a shared file.
+    if path.resolve() != path.absolute():
+        raise ValueError(f"Symlinked path; not editing {path}")
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+        raise ValueError(f"Not a private user-owned regular file: {path}")
+    return info
+
+
+def read_parameter(name, saved):
+    if saved:
+        path = RESETS / f"set_last_{name}_value.sh"
+        if path.is_symlink():
+            raise ValueError(f"Unsafe saved parameter {name}")
+        if not path.exists():
+            raise FileNotFoundError(name)
+        if not path.is_file() or path.stat().st_size > 512:
+            raise ValueError(f"Unsafe saved parameter {name}")
+        pattern = rf"echo (-?\d+) > /sys/module/maccel/parameters/{name};"
+        match = re.fullmatch(pattern, path.read_text().strip())
+        if not match:
+            raise ValueError(f"Unrecognized saved parameter {name}; never executing reset scripts")
+        raw = int(match.group(1))
+    else:
+        raw = int((MODULE / "parameters" / name).read_text().strip())
+    if not -(2**63) <= raw < 2**63:
+        raise ValueError(f"Invalid fixed-point value: {name}")
+    return raw if name == "MODE" else raw / 2**32
+
+
+def import_profile(saved, complete_missing=False):
+    version = command("maccel", "--version")
+    if not re.fullmatch(r"maccel(?:-cli)? (?:0\.5\.6|0\.6\.0)", version):
+        raise ValueError(f"Unverified Maccel storage version: {version}; use manual entry")
+    try:
+        mode_index = read_parameter("MODE", saved)
+        if not 0 <= mode_index < len(MODES):
+            raise ValueError("Unknown Maccel mode")
+        mode = MODES[mode_index]
+    except FileNotFoundError:
+        if not saved or not complete_missing:
+            raise
+        print("Mode was not saved by Maccel. Enter its previous value.")
+        mode = choose_mode()
+    profile = {}
+    for name in COMMON + PARAMS[mode]:
+        try:
+            profile[name] = read_parameter(name, saved)
+        except FileNotFoundError:
+            if not saved or not complete_missing:
+                raise
+            profile[name] = number(input(f"Saved {name} missing; enter previous value: "))
+    return mode, profile
+
+
+def curve(mode, values):
+    """Sample bounded scalar Maccel output speed, preserving the high-speed cap."""
+    p = {name: number(values[name]) for name in COMMON + PARAMS[mode]}
+    dpi = p["INPUT_DPI"]
+    if not 0 < dpi <= 100000:
+        raise ValueError("Input DPI must be positive and at most 100000")
+    norm = 1000 / dpi
+    base = p["SENS_MULT"] * norm
+    if not 0.01 <= base <= 8:
+        raise ValueError("Base native multiplier outside supported range 0.01–8")
+    if p["YX_RATIO"] <= 0:
+        raise ValueError("Y/X ratio must be positive")
+    cap = 1.0
+    limit_speed = 0.0
+    gain = lambda speed: 1.0
+    if mode == "linear":
+        accel, offset, cap = (p[k] for k in PARAMS[mode])
+        if accel < 0 or offset < 0 or cap < 0:
+            raise ValueError("Negative linear acceleration, offset or cap is unsupported")
+        if accel == 0 or cap == 1:
+            cap = 1.0
+        elif cap == 0:
+            raise ValueError("Uncapped linear acceleration cannot be safely converted; enter a positive output cap")
+        else:
+            change = abs(cap - 1)
+            ratio = change / accel
+            limit_speed = (2 * offset + ratio + math.sqrt(ratio**2 + 4 * offset * ratio)) / 2
+            def gain(speed):
+                if speed <= offset:
+                    return 1.0
+                delta = min(change, accel * (speed - offset)**2 / speed)
+                return 1 + math.copysign(delta, cap - 1)
+    elif mode == "natural":
+        decay, offset, cap = (p[k] for k in PARAMS[mode])
+        if decay <= 0 or offset < 0 or cap < 1:
+            raise ValueError("Natural mode requires positive decay, nonnegative offset, and limit >= 1")
+        if cap > 1:
+            k = decay / (cap - 1)
+            limit_speed = offset + 8 / k
+            def gain(speed):
+                if speed <= offset:
+                    return 1.0
+                x = speed - offset
+                return 1 + (cap - 1) * (x + math.expm1(-k*x)/k) / speed
+    elif mode == "synchronous":
+        gamma, smooth, cap, sync = (p[k] for k in PARAMS[mode])
+        if gamma <= 0 or not 0 <= smooth <= 1 or cap <= 1 or sync <= 0:
+            raise ValueError("Invalid synchronous parameters")
+        log_cap = math.log(cap)
+        sharp = 16 if smooth == 0 else 0.5 / smooth
+        limit_speed = sync * math.exp(log_cap / gamma) * (1 if sharp >= 16 else 4)
+        def gain(speed):
+            if speed <= 0:
+                return 1/cap
+            z = gamma / log_cap * math.log(speed/sync)
+            if sharp >= 16:
+                shaped = max(-1, min(1, z))
+            else:
+                # Avoid overflow in the power before tanh saturates.
+                powered = 0 if z == 0 else math.exp(min(40, sharp*math.log(abs(z))))
+                shaped = math.copysign(math.tanh(powered)**(1/sharp), z)
+            return math.exp(shaped*log_cap)
+    elif mode != "no-accel":
+        raise ValueError("Unknown acceleration mode")
+    min_gain = min(1, cap, 1/cap if mode == "synchronous" else 1)
+    if not 0.01 <= base * min_gain or base * max(1, cap) > 8:
+        raise ValueError("Resulting native gain outside supported range 0.01–8")
+    if limit_speed == 0:
+        return 1.0, [0.0, base], base, cap
+    raw_limit = limit_speed / norm
+    if not math.isfinite(raw_limit) or raw_limit > 1000:
+        raise ValueError("Curve transition too far outside supported input-speed range")
+    # libinput permits at most 64 uniformly spaced points. Include two points
+    # in the terminal linear region so extrapolation does not amplify the jump.
+    step = max(0.1, math.ceil(raw_limit / 60 * 10) / 10)
+    if mode == "linear":
+        step = max(1.0, step)
+    n = max(2, math.ceil(raw_limit / step) + 1)
+    if n + 1 > 64:
+        raise ValueError("Curve exceeds libinput point limit")
+    points = [base * i * step * gain(i * step * norm) for i in range(n)]
+    # For bounded linear this is exactly the cap; natural/synchronous get a
+    # continuous asymptotic tail approximation beyond the sampled interval.
+    points.append(points[-1] + base * cap * step)
+    if any(not math.isfinite(v) or not 0 <= v <= 10000 for v in points):
+        raise ValueError("Curve outside libinput limits")
+    return step, points, base, cap
+
+
+def custom_profile(step, points):
+    return "custom " + " ".join(fmt(v) for v in [step, *points])
+
+
+def native_values(name):
+    if name == "umbriel":
+        value = json.loads(command("umbriel", "config", "get", "input.mouse", "--json"))
+        return value["value"], bool(value.get("override"))
+    if name == "hyprland":
+        result = {}
+        for key, field in (("accel_profile", "str"), ("sensitivity", "float"), ("force_no_accel", "int")):
+            result[key] = json.loads(command("hyprctl", "-j", "getoption", "input:" + key))[field]
+        return result, False
+    if name == "sway":
+        devices = json.loads(command("swaymsg", "-r", "-t", "get_inputs"))
+        return [{"name": d["name"], "accel_profile": d["libinput"].get("accel_profile"),
+                 "sensitivity": d["libinput"].get("accel_speed")}
+                for d in devices if d.get("type") == "pointer" and "libinput" in d], False
+    raise ValueError("No supported active compositor")
+
+
+def describe(setting):
+    profile, speed, *_ = setting
+    if profile.startswith("custom "):
+        return f"Custom curve ({len(profile.split()) - 2} points)"
+    return f"{profile.capitalize()}, speed {fmt(speed)}"
+
+
+def status(root):
+    kernel = os.uname().release
+    name = current()
+    loaded = module_loaded()
+    print(f"Kernel: {kernel}" + (" (EACv2)" if kernel.endswith("-cachyos-eac") else ""))
+    print(f"Compositor: {name or 'unknown'}")
+    print("Input engine: " + ("Maccel (loaded)" if loaded else "Native libinput"))
+    if not loaded:
+        print("Maccel: " + ("installed, not loaded" if shutil.which("maccel") else "not installed or unavailable"))
+    if loaded:
+        try:
+            mode, p = import_profile(False)
+            print(f"Maccel profile: {mode}; DPI {fmt(p['INPUT_DPI'])}; multiplier {fmt(p['SENS_MULT'])}")
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            print("Maccel settings could not be read.")
+    if not name:
+        return
+    try:
+        value, override = native_values(name)
+        entries = value if isinstance(value, list) else [value]
+        for entry in entries:
+            live = (str(entry.get("accel_profile") or "unknown"), number(entry["sensitivity"]))
+            print(f"{entry.get('name', 'Live native input')}: {describe(live)}")
+        if loaded and not live_matches(name, baseline_for(name)):
+            print("Warning: native input is not at the Maccel baseline.")
+        if override:
+            print("A compositor runtime override is active.")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+        print(f"Live settings unavailable: {error}")
+    try:
+        path = target(root, name)
+        _, record = read_record(root, name)
+        saved = record["native"] if record else read_setting(name, path.read_text())
+        print("Saved native profile: " + describe(saved))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"Saved profile unavailable: {error}")
+    print("Profiles switch automatically at login. Raw-input games may ignore native acceleration.")
+
+
+def target(root, name):
+    path, entry = root / RELATIVE[name], root / ENTRY[name]
+    owned_file(path)
+    owned_file(entry)
+    if name == "umbriel":
+        includes = tomllib.loads(entry.read_text()).get("include", {}).get("files", [])
+        if "awtarchy/config/config.toml" not in includes:
+            raise ValueError("Active Umbriel entrypoint does not include the managed input config")
+    elif name == "sway":
+        if not re.search(r"(?m)^\s*include\s+awtarchy/config/config\s*$", entry.read_text()):
+            raise ValueError("Active Sway entrypoint does not include the managed input config")
+    return path
+
+
+def replace_one(body, pattern, replacement):
+    result, count = re.subn(pattern, lambda _: replacement, body, flags=re.M)
+    if count != 1:
+        raise ValueError("Expected exactly one recognizable mouse setting; no changes made")
+    return result
+
+
+def render(name, body, profile, speed, baseline=False):
+    if profile not in ("flat", "adaptive") and not re.fullmatch(r"custom [0-9. ]+", profile):
+        raise ValueError("Invalid native profile")
+    if not -1 <= number(speed) <= 1:
+        raise ValueError("Native sensitivity must be between -1 and 1")
+    if name == "sway":
+        if profile.startswith("custom "):
+            raise ValueError("Sway does not support custom libinput curves")
+        match = re.search(r"(?m)^input type:pointer\s*\{\s*\n(?:[^\n]*\n)*?^\}", body)
+        if not match:
+            raise ValueError("Unrecognized Sway pointer block")
+        block = replace_one(match.group(), r"^\s*accel_profile[ \t]+(?:flat|adaptive)[ \t]*$", f"    accel_profile {profile}")
+        block = replace_one(block, r"^\s*pointer_accel[ \t]+[-+0-9.]+[ \t]*$", f"    pointer_accel {fmt(speed)}")
+        return body[:match.start()] + block + body[match.end():]
+    if name == "hyprland":
+        # Match the existing global literal fields; refuse ambiguous multiple
+        # active definitions instead of modifying a device-specific override.
+        body = replace_one(body, r'^[ \t]*accel_profile\s*=\s*"[^"\n]*",\s*$', f'        accel_profile = "{profile}",')
+        body = replace_one(body, r"^[ \t]*sensitivity\s*=\s*[-+0-9.]+,\s*$", f"        sensitivity = {fmt(speed)},")
+        body = replace_one(body, r"^[ \t]*force_no_accel\s*=\s*(?:0|1|true|false),\s*$", f"        force_no_accel = {1 if baseline else 0},")
+        return body.replace("        -- No acceleration (1:1 raw input)\n", "        -- Pointer acceleration (Libinput / Maccel Manager)\n", 1)
+    if name != "umbriel":
+        raise ValueError("Unsupported compositor")
+    original = tomllib.loads(body)
+    if not isinstance(original.get("input", {}).get("mouse"), dict):
+        raise ValueError("Missing Umbriel input.mouse section")
+    match = re.search(r"(?m)^\[input\.mouse\][ \t]*(?:#[^\n]*)?\n(?:(?!^\[)[\s\S])*", body)
+    if not match:
+        raise ValueError("Unrecognized Umbriel mouse section")
+    block = match.group()
+    if profile.startswith("custom "):
+        words = profile.split()
+        rows = [" ".join(words[:2])] + [" ".join(words[i:i+8]) for i in range(2, len(words), 8)]
+        value = '"""\\\n    ' + ' \\\n    '.join(rows) + '"""'
+    else:
+        value = json.dumps(profile)
+    block = replace_one(block, r'^[ \t]*accel_profile[ \t]*=[ \t]*(?:"""[\s\S]*?"""|"[^"\n]*")[ \t]*$', "accel_profile = " + value)
+    block = replace_one(block, r"^[ \t]*sensitivity[ \t]*=[ \t]*[-+0-9.]+[ \t]*$", "sensitivity = " + fmt(speed))
+    result = body[:match.start()] + block + body[match.end():]
+    result = result.replace("# Match Awtarchy Hyprland/Sway: no libinput acceleration or speed offset.",
+                            "# Pointer acceleration (Libinput / Maccel Manager)", 1)
+    original["input"]["mouse"].update(accel_profile=profile, sensitivity=speed)
+    if tomllib.loads(result) != original:
+        raise ValueError("Umbriel transformation changed unrelated configuration")
+    return result
+
+
+def validate(root, name, replacement):
+    # Validate a shadow copy first; never let an invalid candidate hit the
+    # watched live configuration. Preserve the relative include structure.
+    with tempfile.TemporaryDirectory(prefix="awtarchy-mouse-") as temp:
+        staged = Path(temp)
+        directory = RELATIVE[name].parts[0]
+        shutil.copytree(root / directory, staged / directory, symlinks=True)
+        (staged / RELATIVE[name]).write_text(replacement)
+        env = dict(os.environ, XDG_CONFIG_HOME=str(staged))
+        if name == "umbriel":
+            command("umbriel", "config", "validate", env=env)
+        elif name == "hyprland":
+            command("Hyprland", "--verify-config", "-c", str(staged / ENTRY[name]), env=env)
+        else:
+            command("sway", "-C", "-c", str(staged / ENTRY[name]), env=env)
+
+
+def live_matches(name, setting):
+    profile, speed, force = setting
+    value, override = native_values(name)
+    entries = value if isinstance(value, list) else [value]
+    return not override and bool(entries) and all(
+        str(d.get("accel_profile", "")).split() == profile.split()
+        and abs(float(d["sensitivity"])-speed) < 1e-6
+        and (name != "hyprland" or int(d["force_no_accel"]) == int(force))
+        for d in entries
+    )
+
+
+def reload_compositor(name):
+    if name == "umbriel":
+        command("umbriel", "msg", "config-reload")
+    elif name == "hyprland":
+        command("hyprctl", "reload")
+        errors = command("hyprctl", "configerrors")
+        if errors and not re.fullmatch(r"no (?:config )?errors[.!]?", errors, re.I):
+            raise ValueError("Hyprland reported config errors: " + errors[:400])
+    else:
+        result = json.loads(command("swaymsg", "-r", "reload"))
+        if not result or not all(item.get("success") for item in result):
+            raise ValueError("Sway rejected reload")
+
+
+def reload_and_verify(name, profile, speed, force):
+    reload_compositor(name)
+    for _ in range(5):
+        if live_matches(name, (profile, speed, force)):
+            return
+        time.sleep(0.2)
+    raise ValueError("Effective native settings differ (device or runtime override possible)")
+
+
+def atomic_write(path, data, mode):
+    fd, temp = tempfile.mkstemp(prefix=".awtarchy-mouse-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fchmod(file.fileno(), stat.S_IMODE(mode))
+            os.fsync(file.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def select_targets(root, profile, preferred=None):
+    available = []
+    for name in COMPOSITORS:
+        if name == "sway" and profile.startswith("custom "):
+            if (root / ENTRY[name]).exists():
+                print("Sway skipped: custom curves are unsupported; use native flat/adaptive separately.")
+            continue
+        try:
+            target(root, name)
+            available.append(name)
+        except (OSError, ValueError) as error:
+            if (root / ENTRY[name]).exists():
+                print(f"{name} unavailable: {error}")
+    if not available:
+        raise ValueError("No compatible managed compositor configuration found")
+    active = current()
+    default = preferred if preferred in available else None
+    for index, name in enumerate(available, 1):
+        print(f"  {index}. {name}" + (" (current)" if name == active else ""))
+    print("  a. All compatible installed compositors")
+    prompt = (f"Save to [Enter: {default}, number(s), a: all, q: cancel]: "
+              if default else "Target number(s), comma-separated, or a [Enter/q cancels]: ")
+    choice = input(prompt).strip().lower()
+    if not choice:
+        return [default] if default else []
+    if choice == "q":
+        return []
+    if choice == "a":
+        return available
+    selected = choice.split(",")
+    if all(x.strip().isdigit() and 1 <= int(x) <= len(available) for x in selected):
+        return [available[i-1] for i in sorted(set(map(int, selected)))]
+    raise ValueError("Invalid target")
+
+
+def baseline_for(name):
+    return ("flat", 0.0, name == "hyprland")
+
+
+def profile_spec(name, profile, speed, force=False):
+    if not isinstance(profile, str) or not isinstance(force, bool):
+        raise ValueError("Invalid saved mouse profile")
+    profile = " ".join(profile.split())
+    speed = number(speed)
+    if not -1 <= speed <= 1:
+        raise ValueError("Native speed must be between -1 and 1")
+    if profile not in ("flat", "adaptive"):
+        if name == "sway" or not re.fullmatch(r"custom [0-9. ]+", profile):
+            raise ValueError("Unsupported native profile")
+        values = [number(v) for v in profile.split()[1:]]
+        if not 3 <= len(values) <= 65 or values[0] <= 0 or any(v < 0 for v in values):
+            raise ValueError("Invalid native curve")
+    return (profile, speed, force if name == "hyprland" else False)
+
+
+def read_setting(name, body):
+    def one(pattern, source):
+        matches = re.findall(pattern, source, re.M)
+        if len(matches) != 1:
+            raise ValueError("Expected one recognizable native mouse setting")
+        return matches[0]
+    if name == "umbriel":
+        mouse = tomllib.loads(body)["input"]["mouse"]
+        return profile_spec(name, mouse["accel_profile"], mouse["sensitivity"])
+    if name == "hyprland":
+        profile = one(r'^[ \t]*accel_profile\s*=\s*"([^"\n]*)",\s*$', body)
+        speed = one(r"^[ \t]*sensitivity\s*=\s*([-+0-9.]+),\s*$", body)
+        force = one(r"^[ \t]*force_no_accel\s*=\s*(0|1|true|false),\s*$", body)
+        return profile_spec(name, profile, speed, force in ("1", "true"))
+    block = one(r"(^input type:pointer\s*\{\s*\n(?:[^\n]*\n)*?^\})", body)
+    return profile_spec(name, one(r"^\s*accel_profile[ \t]+(flat|adaptive)[ \t]*$", block),
+                        one(r"^\s*pointer_accel[ \t]+([-+0-9.]+)[ \t]*$", block))
+
+
+def state_dir():
+    directory = (Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) /
+                 "awtarchy/mouse-manager").absolute()
+    if directory.resolve() != directory:
+        raise ValueError("Symlinked mouse manager state directory")
+    if directory.exists():
+        info = directory.stat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise ValueError("Unsafe mouse manager state directory")
+    return directory
+
+
+def record_path(name):
+    return state_dir() / (name + ".json")
+
+
+def snapshot(path, missing=False):
+    if missing and not path.exists() and not path.is_symlink():
+        return None
+    info = owned_file(path)
+    if missing and info.st_size > 16384:
+        raise ValueError("Oversized mouse profile state")
+    return path.read_bytes()
+
+
+def read_record(root, name):
+    raw = snapshot(record_path(name), missing=True)
+    if raw is None:
+        return None, None
+    record = json.loads(raw)
+    if not isinstance(record, dict) or record.get("version") != 1 or record.get("config") != str(root / RELATIVE[name]):
+        raise ValueError("Mouse profile state belongs to another configuration")
+    for key in ("native", "applied"):
+        values = record[key]
+        if not isinstance(values, list) or len(values) != 3:
+            raise ValueError("Invalid saved mouse profile")
+        record[key] = profile_spec(name, *values)
+    # Editor metadata is optional, version-1 compatible, and never controls
+    # automatic application. Ignore stale/malformed metadata rather than
+    # preventing login or replacing the authoritative stored native curve.
+    if "editor" in record:
+        try:
+            if profile_spec(name, *editor_result(record["editor"])) != record["native"]:
+                raise ValueError("Stale editor metadata")
+        except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
+            record.pop("editor", None)
+    return raw, record
+
+
+def plan_profile(root, name, requested, loaded, editor=None):
+    path = target(root, name)
+    mode = owned_file(path).st_mode
+    old = path.read_bytes()
+    old_record, record = read_record(root, name)
+    baseline = baseline_for(name)
+    if requested is None and not loaded and record is None:
+        return None
+    actual = read_setting(name, old.decode())
+    if requested is not None:
+        native = requested
+    elif record and actual in (record["applied"], baseline):
+        native = record["native"]
+    else:
+        # Retain recognizable manual edits rather than overwriting them with
+        # stale state. Preserve the previous curve before selecting flat.
+        native = actual
+    effective = baseline if loaded else native
+    if requested is None and record is None and actual == effective:
+        return None
+    new = old if actual == effective else render(name, old.decode(), *effective).encode()
+    data = {"version": 1, "config": str(path), "native": native, "applied": effective}
+    if editor is not None:
+        if profile_spec(name, *editor_result(editor)) != native:
+            raise ValueError("Editor draft does not match the native profile")
+        data["editor"] = editor
+    elif record and native == record["native"] and "editor" in record:
+        data["editor"] = record["editor"]
+    encoded = (json.dumps(data, indent=2) + "\n").encode()
+    return {"name": name, "path": path, "mode": mode, "old": old, "new": new,
+            "record_path": record_path(name), "old_record": old_record, "new_record": encoded,
+            "native": native, "effective": effective}
+
+
+def apply(root, names, profile=None, speed=0, automatic=False, editor=None):
+    if not names:
+        return
+    loaded = module_loaded()
+    plans = []
+    for name in names:
+        requested = None if automatic else profile_spec(name, profile, speed)
+        plan = plan_profile(root, name, requested, loaded, editor)
+        if plan is not None:
+            plans.append(plan)
+    if not plans:
+        return
+    changes = [p for p in plans if p["old"] != p["new"] or p["old_record"] != p["new_record"]]
+    active = current()
+    if not automatic:
+        print("\nNative profile to save:")
+        for p in plans:
+            print(f"  {p['name']}: {describe(p['native'])}" +
+                  (" (Maccel remains active; flat input)" if loaded else ""))
+        # An explicit editor Save followed by choosing only the active
+        # compositor is an intentional save flow. Other targets and the
+        # non-editor interface retain explicit affirmative confirmation.
+        enter_applies = editor is not None and len(names) == 1 and names[0] == active
+        prompt = ("Save and apply? [Enter/y: apply, n/q: cancel, d: changes] "
+                  if enter_applies else "Save and apply? [y/N, d=show exact changes] ")
+        while True:
+            answer = input(prompt).strip().lower()
+            if not answer and enter_applies:
+                answer = "y"
+            if answer == "d":
+                for p in plans:
+                    print("".join(difflib.unified_diff(p["old"].decode().splitlines(True),
+                          p["new"].decode().splitlines(True), fromfile=str(p["path"]),
+                          tofile=str(p["path"]) + " (proposed)")), end="")
+                    print("Saved native profile: " + repr(p["native"]))
+                continue
+            if answer != "y":
+                print("Cancelled; no changes made.")
+                return
+            break
+    if not changes:
+        if not automatic:
+            print("Selected profiles already saved.")
+        return
+    for p in changes:
+        if p["old"] != p["new"]:
+            validate(root, p["name"], p["new"].decode())
+        if not automatic and p["native"] != p["effective"]:
+            validate(root, p["name"], render(p["name"], p["old"].decode(), *p["native"]))
+    state = state_dir()
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state_dir()
+    lock = os.open(state / "apply.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(lock)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise ValueError("Unsafe mouse manager lock")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for p in changes:
+            if snapshot(p["path"]) != p["old"] or snapshot(p["record_path"], missing=True) != p["old_record"]:
+                raise ValueError(f"Configuration changed during preview: {p['name']}")
+        if module_loaded() != loaded:
+            raise ValueError("Maccel state changed; no changes made. Reopen the manager.")
+        backups = Path(tempfile.mkdtemp(prefix="backup-", dir=state))
+        manifest = {p["name"]: {"file": str(p["path"]), "mode": stat.S_IMODE(p["mode"])}
+                    for p in changes}
+        atomic_write(backups / "manifest.json", json.dumps(manifest, indent=2).encode(), 0o600)
+        for p in changes:
+            atomic_write(backups / (p["name"] + ".original"), p["old"], 0o600)
+            if p["old_record"] is not None:
+                atomic_write(backups / (p["name"] + ".profile"), p["old_record"], 0o600)
+        written = []
+        try:
+            for p in changes:
+                if module_loaded() != loaded:
+                    raise ValueError("Maccel state changed during apply")
+                if snapshot(p["path"]) != p["old"] or snapshot(p["record_path"], missing=True) != p["old_record"]:
+                    raise ValueError(f"Concurrent edit: {p['name']}")
+                written.append(p)
+                # Save the native profile before selecting the temporary flat
+                # baseline. A subsequent login can recover after interruption.
+                atomic_write(p["record_path"], p["new_record"], 0o600)
+                if p["old"] != p["new"]:
+                    atomic_write(p["path"], p["new"], p["mode"])
+            for p in written:
+                if p["name"] == active:
+                    reload_and_verify(active, *p["effective"])
+            if module_loaded() != loaded:
+                raise ValueError("Maccel state changed during readback")
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, KeyboardInterrupt):
+            for p in reversed(written):
+                for path, old, new, mode in (
+                    (p["path"], p["old"], p["new"], p["mode"]),
+                    (p["record_path"], p["old_record"], p["new_record"], 0o600),
+                ):
+                    try:
+                        actual = snapshot(path, missing=old is None)
+                        if actual == new and actual != old:
+                            if old is None:
+                                path.unlink()
+                            else:
+                                atomic_write(path, old, mode)
+                        elif actual != old:
+                            print(f"Concurrent change preserved: {path}; backup: {backups}")
+                    except (OSError, ValueError) as error:
+                        print(f"Rollback failed: {path}: {error}; backup: {backups}")
+            try:
+                if active in [p["name"] for p in written]:
+                    reload_compositor(active)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                print(f"Rollback reload not confirmed: {error}")
+            raise
+        print("Mouse profile " + ("switched for this kernel." if automatic else "saved."))
+        print(f"Backup: {backups}")
+    finally:
+        os.close(lock)
+
+
+def login(root):
+    name = current()
+    if name is None:
+        return
+    # No managed file means no permission to modify an unrelated session.
+    if not (root / RELATIVE[name]).exists():
+        return
+    apply(root, [name], automatic=True)
+    _, record = read_record(root, name)
+    expected = baseline_for(name) if module_loaded() else (record["native"] if record else None)
+    if expected is not None and not live_matches(name, expected):
+        raise ValueError("Active mouse profile could not be confirmed; inspect device/runtime overrides")
+
+
+def choose_mode():
+    print("Maccel modes: " + ", ".join(MODES))
+    mode = input("Mode: ").strip().lower()
+    if mode not in MODES:
+        raise ValueError("Unknown Maccel mode")
+    return mode
+
+
+def manual():
+    mode = choose_mode()
+    values = {}
+    for key in COMMON + PARAMS[mode]:
+        values[key] = number(input(key + ": "))
+    return mode, values
+
+
+
+# Original terminal UI; uses the existing conversion model and transaction.
+# Drafts never change compositor state except during an explicit timed preview.
+# The graph plots libinput's actual
+# piecewise-linear output-speed curve divided by input speed.
+EDITOR_MODES = ("flat", "adaptive", "linear", "natural", "synchronous", "no-accel", "jump")
+EDITOR_LABELS = {
+    "flat": "Flat (native)", "adaptive": "Adaptive (native)",
+    "linear": "Linear", "natural": "Natural", "synchronous": "Synchronous",
+    "no-accel": "Constant sensitivity", "jump": "Jump", "saved": "Saved curve",
+}
+FIELD_INFO = {
+    "INPUT_DPI": ("Hardware DPI", 100),
+    "SENS_MULT": ("Base sensitivity", .05),
+    "ACCEL": ("Acceleration", .05),
+    "OFFSET": ("Threshold (normalized)", .5),
+    "OUTPUT_CAP": ("Output cap", .05),
+    "DECAY_RATE": ("Decay rate", .05),
+    "LIMIT": ("Output cap", .05),
+    "GAMMA": ("Gamma", .1),
+    "SMOOTH": ("Smoothness", .05),
+    "MOTIVITY": ("Motivity / cap", .05),
+    "SYNC_SPEED": ("Sync speed (normalized)", .5),
+    "JUMP_SPEED": ("Threshold (counts/ms)", .5),
+    "SPEED": ("Native speed", .1),
+    "GAIN_SCALE": ("Gain multiplier", .05),
+    "VELOCITY_SCALE": ("Threshold multiplier", .05),
+}
+
+
+def editor_defaults(mode, previous=None):
+    common = {"INPUT_DPI": 1000., "SENS_MULT": 1., "YX_RATIO": 1., "ANGLE_ROTATION": 0.}
+    if previous:
+        common.update({k: previous["values"][k] for k in COMMON if k in previous["values"]})
+    specific = {
+        "flat": {"SPEED": 0.}, "adaptive": {"SPEED": 0.},
+        "linear": {"ACCEL": .1, "OFFSET": 5., "OUTPUT_CAP": 1.5},
+        "natural": {"DECAY_RATE": .5, "OFFSET": 5., "LIMIT": 1.5},
+        "synchronous": {"GAMMA": 1., "SMOOTH": .1, "MOTIVITY": 1.5, "SYNC_SPEED": 10.},
+        "no-accel": {}, "jump": {"JUMP_SPEED": 20., "OUTPUT_CAP": 1.5},
+    }
+    return {"mode": mode, "values": dict(common, **specific[mode])}
+
+
+def editor_fields(draft):
+    mode = draft["mode"]
+    if mode in ("flat", "adaptive"):
+        return ("SPEED",)
+    if mode == "saved":
+        return ("INPUT_DPI", "GAIN_SCALE", "VELOCITY_SCALE")
+    if mode == "jump":
+        return ("INPUT_DPI", "SENS_MULT", "JUMP_SPEED", "OUTPUT_CAP")
+    return ("INPUT_DPI", "SENS_MULT") + PARAMS[mode]
+
+
+def editor_result(draft):
+    mode, p = draft["mode"], draft["values"]
+    if mode in ("flat", "adaptive"):
+        speed = number(p["SPEED"])
+        if not -1 <= speed <= 1:
+            raise ValueError("Native speed must be between -1 and 1")
+        return mode, speed
+    dpi = number(p["INPUT_DPI"])
+    if not 0 < dpi <= 100000:
+        raise ValueError("Hardware DPI must be positive and at most 100000")
+    if mode == "saved":
+        source, speed, _ = profile_spec("hyprland", draft["source"], draft["speed"])
+        if not source.startswith("custom "):
+            raise ValueError("Saved curve is not custom")
+        gain, velocity = number(p["GAIN_SCALE"]), number(p["VELOCITY_SCALE"])
+        if not .01 <= gain <= 100 or not .01 <= velocity <= 100:
+            raise ValueError("Curve multipliers must be between 0.01 and 100")
+        if gain == velocity == 1:
+            return source, speed
+        step, *points = map(float, source.split()[1:])
+        step *= velocity
+        points = [v * velocity * gain for v in points]
+        if (not .000001 <= step <= 1000 or max(points) > 10000
+                or points[0] != 0 or min(points[i]/(i*step) for i in range(1, len(points))) < .01
+                or max(points[i]/(i*step) for i in range(1, len(points))) > 8
+                or not .01 <= (points[-1]-points[-2])/step <= 8):
+            raise ValueError("Scaled curve outside safe gain or point limits")
+        return custom_profile(step, points), speed
+    if mode == "jump":
+        base = number(p["SENS_MULT"]) * 1000 / dpi
+        threshold, cap = number(p["JUMP_SPEED"]), number(p["OUTPUT_CAP"])
+        if not .1 <= threshold <= 1000 or not 1 <= cap or not .01 <= base <= base*cap <= 8:
+            raise ValueError("Jump requires threshold 0.1-1000, cap >= 1 and gain 0.01-8")
+        step = max(.1, math.ceil(threshold / 60 * 10) / 10)
+        n = math.ceil(threshold / step) + 2
+        points = [i * step * base * (cap if i * step + 1e-9 >= threshold else 1)
+                  for i in range(n + 1)]
+        if len(points) > 64 or max(points) > 10000:
+            raise ValueError("Jump exceeds native curve limits")
+    else:
+        step, points, _, _ = curve(mode, p)
+    return custom_profile(step, points), 0.
+
+
+def gain_at(step, points, speed):
+    if speed == 0:
+        return points[1] / step if points[0] == 0 else None
+    i = min(int(speed / step), len(points) - 2)
+    fraction = speed / step - i
+    return (points[i] + fraction * (points[i+1] - points[i])) / speed
+
+
+def editor_graph(profile, dpi, width, height):
+    step, *points = map(float, profile.split()[1:])
+    xmax = max(32., step * (len(points)-1) * 1.15)
+    tail = (points[-1] - points[-2]) / step
+    gains = [gain_at(step, points, step*i) for i in range(1, len(points))]
+    ymax = max(.01, tail, *gains) * 1.1
+    grid = [[" " for _ in range(width)] for _ in range(height)]
+    previous = None
+    for x in range(width):
+        gain = gain_at(step, points, xmax*x/(width-1))
+        if gain is None:
+            continue
+        y = max(0, min(height-1, round((height-1)*(1-gain/ymax))))
+        for row in range(min(y, previous if previous is not None else y),
+                         max(y, previous if previous is not None else y)+1):
+            grid[row][x] = "*"
+        previous = y
+    rows = [f"{ymax*(1-i/(height-1)):6.2f} |" + "".join(row) for i, row in enumerate(grid)]
+    rows.append("       +" + "-"*width)
+    rows.append("        0" + " " * max(1, width-len(fmt(xmax))-2) + fmt(xmax))
+    if points[0] == 0:
+        summary = (f"Estimated DPI: first {gains[0]*dpi:.0f} | "
+                   f"max {max(tail, *gains)*dpi:.0f} | tail {tail*dpi:.0f}")
+    else:
+        summary = "Nonzero initial output: no bounded low-speed DPI estimate."
+    return rows, summary
+
+
+def draft_from_saved(root, name):
+    path = target(root, name)
+    actual = read_setting(name, path.read_text())
+    _, record = read_record(root, name)
+    if record and actual in (record["applied"], baseline_for(name)):
+        actual = record["native"]
+        if record.get("editor"):
+            return record["editor"]
+    profile, speed, _ = actual
+    if profile.startswith("custom "):
+        # Old records did not retain generating parameters. Recover an equivalent
+        # Maccel draft only when the currently readable source reproduces the
+        # exact saved native curve; never infer parameters from an approximation.
+        if speed == 0 and shutil.which("maccel"):
+            try:
+                mode, values = import_profile(not module_loaded())
+                candidate = {"mode": mode, "values": values}
+                if editor_result(candidate) == (profile, speed):
+                    return candidate
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, subprocess.TimeoutExpired):
+                pass
+        # Otherwise keep the exact shape and expose reversible scaling.
+        return {"mode": "saved", "source": profile, "speed": speed,
+                "values": {"INPUT_DPI": 1000., "GAIN_SCALE": 1., "VELOCITY_SCALE": 1.}}
+    draft = editor_defaults(profile)
+    draft["values"]["SPEED"] = speed
+    return draft
+
+
+
+class PreviewRollbackError(ValueError):
+    """Do not allow saving over an unconfirmed temporary override."""
+
+
+def preview_transaction(read, write, unset, expected, desired, cancelled, wait, announce):
+    """Own only the leaf overrides we create; never change the config file."""
+    for key, value in expected.items():
+        if read(key) != (value, False):
+            raise ValueError("Mouse settings differ from the file or already have runtime overrides")
+    attempted = []
+    try:
+        for key, value in desired.items():
+            if cancelled():
+                return
+            if value == expected[key]:
+                continue
+            if module_loaded():
+                raise ValueError("Maccel became active; preview cancelled")
+            if read(key) != (expected[key], False):
+                raise ValueError("Mouse settings changed before preview")
+            # Include failed/ambiguous IPC writes in the restoration check.
+            attempted.append(key)
+            write(key, value)
+            if read(key) != (value, True):
+                raise ValueError("Preview setting was not acknowledged")
+        for key, value in desired.items():
+            if read(key) != (value, key in attempted):
+                raise ValueError("Mouse settings changed during preview setup")
+        if not cancelled():
+            announce("Pointer preview active for 8 seconds. Esc restores now.")
+            wait()
+    finally:
+        failures = []
+        for key in reversed(attempted):
+            try:
+                value, override = read(key)
+                if override and value == desired[key]:
+                    unset(key)
+                elif override:
+                    failures.append(key + ": another override preserved")
+                    continue
+                if read(key) != (expected[key], False):
+                    failures.append(key + ": original value not confirmed")
+            except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+                failures.append(key + ": " + str(error))
+        if failures:
+            raise PreviewRollbackError("Preview restoration not confirmed: " + "; ".join(failures))
+
+
+def preview_umbriel(root, result, cancelled, wait, announce):
+    if current() != "umbriel" or module_loaded():
+        raise ValueError("Pointer preview requires Umbriel with Maccel inactive")
+    path = target(root, "umbriel")
+    previous = read_setting("umbriel", path.read_text())
+    profile, speed, _ = profile_spec("umbriel", *result)
+    if profile.startswith("custom "):
+        step, *points = map(float, profile.split()[1:])
+        gains = [points[i]/(i*step) for i in range(1, len(points))]
+        gains.append((points[-1]-points[-2])/step)
+        if points[0] != 0 or min(gains) < .00999999 or max(gains) > 8.00000001:
+            raise ValueError("Preview requires a bounded, positive native gain")
+    # Bind all IPC calls to the same user-owned compositor socket. Never
+    # restore an override into a replacement session after a compositor restart.
+    socket_name = os.environ.get("UMBRIEL_SOCKET")
+    if not socket_name:
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        display = os.environ.get("WAYLAND_DISPLAY")
+        if not runtime or not display or "/" in display:
+            raise ValueError("Umbriel session socket unavailable")
+        socket_name = str(Path(runtime) / ("umbriel-" + display + ".sock"))
+    sock = Path(socket_name)
+    info = sock.lstat()
+    if not sock.is_absolute() or not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError("Unsafe Umbriel session socket")
+    env = dict(os.environ, UMBRIEL_SOCKET=str(sock))
+
+    def ipc(*args):
+        live = sock.lstat()
+        if (live.st_dev, live.st_ino, live.st_uid) != (info.st_dev, info.st_ino, info.st_uid):
+            raise ValueError("Umbriel session socket changed")
+        return command("umbriel", "config", *args, env=env, timeout=5)
+
+    def read(key):
+        reply = json.loads(ipc("get", "input.mouse." + key, "--json"))
+        value = reply["value"]
+        if key == "accel_profile":
+            if not isinstance(value, str):
+                raise ValueError("Invalid acceleration profile response")
+            value = " ".join(value.split())
+        else:
+            value = number(value)
+        if not isinstance(reply["override"], bool):
+            raise ValueError("Invalid override response")
+        return value, reply["override"]
+
+    def write(key, value):
+        ipc("set", "input.mouse." + key, json.dumps(value))
+
+    def unset(key):
+        ipc("unset", "input.mouse." + key)
+
+    # Reuse the existing profile-transaction lock, preventing a concurrent
+    # manager save/login from racing our temporary runtime-only override.
+    state = state_dir()
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state_dir()
+    lock = os.open(state / "apply.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        lock_info = os.fstat(lock)
+        if not stat.S_ISREG(lock_info.st_mode) or lock_info.st_uid != os.getuid() or lock_info.st_nlink != 1:
+            raise ValueError("Unsafe mouse manager lock")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if module_loaded() or read_setting("umbriel", target(root, "umbriel").read_text()) != previous:
+            raise ValueError("Mouse settings changed; reopen editor")
+        if json.loads(ipc("get", "input.mouse", "--json"))["override"]:
+            raise ValueError("An existing mouse override is active; preview unavailable")
+        expected = dict(accel_profile=previous[0], sensitivity=previous[1])
+        desired = dict(accel_profile=profile, sensitivity=speed)
+        preview_transaction(read, write, unset, expected, desired, cancelled, wait, announce)
+    finally:
+        os.close(lock)
+
+
+def timed_preview(screen, root, result):
+    """Detached, bounded worker restores even if the editor terminal closes."""
+    import curses
+    import select
+    import socket
+    parent, worker = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    try:
+        pid = os.fork()
+    except OSError:
+        parent.close()
+        worker.close()
+        raise
+    if pid == 0:
+        parent.close()
+        try:
+            os.setsid()
+            def send(kind, message):
+                try:
+                    worker.sendall(json.dumps([kind, message]).encode())
+                except OSError:
+                    pass
+            def cancelled():
+                return bool(select.select([worker], [], [], 0)[0])
+            def wait():
+                deadline = time.monotonic() + 8
+                while not module_loaded():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or select.select([worker], [], [], min(.2, remaining))[0]:
+                        break
+            try:
+                preview_umbriel(root, result, cancelled, wait, lambda msg: send("active", msg))
+                send("done", "Preview ended; original mouse settings restored.")
+            except PreviewRollbackError as error:
+                send("fatal", str(error))
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, subprocess.TimeoutExpired) as error:
+                send("done", "Preview unavailable: " + str(error))
+        finally:
+            worker.close()
+            os._exit(0)
+    worker.close()
+    message = "Preparing pointer preview…"
+    completed = False
+    fatal = False
+    cancel_sent = False
+    try:
+        screen.timeout(100)
+        while not completed:
+            h, w = screen.getmaxyx()
+            try:
+                screen.move(max(0, h-5), 0)
+                screen.clrtoeol()
+                screen.addnstr(max(0, h-5), 0, message, max(0, w-1))
+                screen.refresh()
+            except curses.error:
+                pass
+            if select.select([parent], [], [], 0)[0]:
+                try:
+                    packet = parent.recv(16384)
+                except OSError as error:
+                    raise PreviewRollbackError("Preview restoration acknowledgment lost") from error
+                if not packet:
+                    raise PreviewRollbackError("Preview worker ended without a restoration acknowledgment")
+                kind, message = json.loads(packet)
+                if kind in ("done", "fatal"):
+                    completed = True
+                    fatal = kind == "fatal"
+                    break
+            try:
+                key = screen.get_wch()
+            except curses.error:
+                continue
+            if key in ("\x1b", "q", "p", "\x03") and not cancel_sent:
+                try:
+                    # EOF is the cancellation signal. An unread data packet can
+                    # reset a SOCK_SEQPACKET connection on close and discard the
+                    # worker's final restoration acknowledgment.
+                    parent.shutdown(socket.SHUT_WR)
+                except OSError:
+                    # Completion may already be queued; still require its acknowledgment.
+                    pass
+                cancel_sent = True
+                message = "Restoring previous pointer settings…"
+    finally:
+        parent.close()
+        # EOF tells the independent worker to restore before it terminates.
+        try:
+            os.waitpid(pid, 0)
+        finally:
+            screen.timeout(-1)
+    if fatal:
+        raise PreviewRollbackError(message)
+    return message
+
+
+def editor_screen(screen, draft, custom=True, preview_root=None):
+    import curses
+    modes = list(EDITOR_MODES if custom else ("flat", "adaptive"))
+    if draft["mode"] == "saved":
+        modes.append("saved")
+    drafts = {draft["mode"]: draft}
+    selected = 0
+    editing = None
+    notice = ""
+    curses.mousemask(curses.ALL_MOUSE_EVENTS)
+    curses.mouseinterval(150)
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+
+    def put(y, x, text, attr=0):
+        h, w = screen.getmaxyx()
+        if 0 <= y < h and 0 <= x < w-1:
+            try:
+                screen.addnstr(y, x, text, w-x-1, attr)
+            except curses.error:
+                pass
+
+    while True:
+        h, w = screen.getmaxyx()
+        screen.erase()
+        put(0, 0, "Native libinput acceleration editor", curses.A_BOLD)
+        if h < 21 or w < 60:
+            put(2, 0, "Resize terminal to at least 60 x 21. Esc cancels.")
+            screen.refresh()
+            if screen.get_wch() in ("\x1b", "q", "\x03"):
+                return None
+            continue
+        fields = editor_fields(draft)
+        field_start = h-len(fields)-5
+        mode_row = field_start-1
+        result = None
+        error = ""
+        try:
+            result = editor_result(draft)
+            if result[0].startswith("custom "):
+                plot, summary = editor_graph(result[0], draft["values"]["INPUT_DPI"],
+                                             min(w-10, 100), mode_row-5)
+                put(1, 0, "Gain (output / input) vs input speed (counts/ms)")
+                for i, row in enumerate(plot):
+                    put(2+i, 0, row)
+                put(mode_row-1, 0, summary)
+            else:
+                put(3, 0, "Device-specific native profile; exact curve unavailable.")
+                put(4, 0, "Adjust the native speed below.")
+        except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            result, error = None, str(exc)
+            put(3, 0, "Invalid draft: " + error)
+        put(mode_row, 0, "Mode: " + EDITOR_LABELS[draft["mode"]], curses.A_REVERSE if selected == 0 else 0)
+        put(mode_row, w-10, "[<] [>]")
+        for i, key in enumerate(fields, 1):
+            value = editing if selected == i and editing is not None else fmt(draft["values"][key])
+            put(field_start+i-1, 0, f"{FIELD_INFO[key][0]:26} {value}",
+                curses.A_REVERSE if selected == i else 0)
+            put(field_start+i-1, w-10, "[-] [+]")
+        values = draft["values"]
+        note = ("Maccel active: editing saved native profile only." if module_loaded()
+                else "Draft only; pointer changes after save approval.")
+        if draft["mode"] == "saved":
+            note = "Legacy curve: DPI is an estimate; set your actual hardware DPI."
+        elif values.get("YX_RATIO", 1) != 1 or values.get("ANGLE_ROTATION", 0) != 0:
+            note = "Native curves cannot reproduce Y/X ratio or sensor rotation."
+        put(h-5, 0, notice or note)
+        put(h-4, 0, "Raw-input games may ignore native acceleration.")
+        put(h-3, 0, "Up/Down select | Left/Right adjust | Enter type value")
+        can_preview = preview_root is not None and current() == "umbriel" and not module_loaded()
+        put(h-2, 0, "[s] Save profile  [Esc] Cancel" + ("    [p] Preview" if can_preview else ""), curses.A_BOLD)
+        if editing is not None:
+            put(h-1, 0, "Type a number; Enter accepts, Esc cancels field.")
+        screen.refresh()
+        key = screen.get_wch()
+        notice = ""
+        if editing is not None:
+            if key in ("\x1b",):
+                editing = None
+            elif key in ("\n", "\r", curses.KEY_ENTER):
+                try:
+                    draft["values"][fields[selected-1]] = number(editing)
+                    editing = None
+                except ValueError:
+                    notice = "Enter a finite number."
+            elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
+                editing = editing[:-1]
+            elif isinstance(key, str) and key in "0123456789.-+eE" and len(editing) < 24:
+                editing += key
+            elif key == "\x03":
+                return None
+            continue
+        if key == curses.KEY_MOUSE:
+            try:
+                _, x, y, _, buttons = curses.getmouse()
+            except curses.error:
+                continue
+            if buttons & getattr(curses, "BUTTON4_PRESSED", 0):
+                key = curses.KEY_UP
+            elif buttons & getattr(curses, "BUTTON5_PRESSED", 0):
+                key = curses.KEY_DOWN
+            elif buttons & curses.BUTTON1_CLICKED:
+                if mode_row <= y < field_start+len(fields):
+                    selected = y-mode_row
+                    if x >= w-6:
+                        key = curses.KEY_RIGHT
+                    elif x >= w-10:
+                        key = curses.KEY_LEFT
+                    else:
+                        continue
+                elif y == h-2:
+                    if 0 <= x < 16:
+                        key = "s"
+                    elif 18 <= x < 30:
+                        key = "\x1b"
+                    elif 34 <= x < 45 and can_preview:
+                        key = "p"
+                    else:
+                        continue
+                else:
+                    continue
+            else:
+                continue
+        if key in ("\x1b", "q", "\x03"):
+            return None
+        if key == "p" and can_preview:
+            if result is not None:
+                notice = timed_preview(screen, preview_root, result)
+            else:
+                notice = "Correct the invalid draft before previewing."
+        elif key == "s":
+            if result is not None:
+                return draft
+            notice = "Correct the invalid draft before saving."
+        elif key in (curses.KEY_UP, curses.KEY_BTAB):
+            selected = (selected-1) % (len(fields)+1)
+        elif key in (curses.KEY_DOWN, "\t"):
+            selected = (selected+1) % (len(fields)+1)
+        elif key in ("\n", "\r", curses.KEY_ENTER) and selected:
+            editing = ""
+        elif key in (curses.KEY_LEFT, "-", curses.KEY_RIGHT, "+", "=", "\n", "\r", curses.KEY_ENTER):
+            direction = -1 if key in (curses.KEY_LEFT, "-") else 1
+            if selected == 0:
+                mode = modes[(modes.index(draft["mode"])+direction) % len(modes)]
+                if mode not in drafts:
+                    drafts[mode] = editor_defaults(mode, draft)
+                draft = drafts[mode]
+            else:
+                field = fields[selected-1]
+                draft["values"][field] = round(draft["values"][field] + direction*FIELD_INFO[field][1], 8)
+
+
+def edit_native(draft, custom=True, preview_root=None):
+    import curses
+    try:
+        return curses.wrapper(editor_screen, draft, custom, preview_root)
+    except curses.error as error:
+        raise ValueError(f"Terminal editor unavailable: {error}") from error
+
+
+def save_editor(root, draft, preferred=None):
+    profile, speed = editor_result(draft)
+    targets = select_targets(root, profile, preferred=current() if preferred is None else preferred)
+    apply(root, targets, profile, speed, editor=draft)
+
+
+def native_editor(root):
+    available = []
+    for name in COMPOSITORS:
+        try:
+            target(root, name)
+            available.append(name)
+        except (OSError, ValueError):
+            continue
+    if not available:
+        raise ValueError("No compatible managed compositor configuration found")
+    default = current() if current() in available else available[0]
+    if len(available) > 1:
+        print("Open native profile:")
+        for i, name in enumerate(available, 1):
+            print(f"  {i}. {name}" + (" (current)" if name == current() else ""))
+        choice = input(f"Profile to edit [Enter: {default}, q: cancel]: ").strip().lower()
+        if choice == "q":
+            return
+        if choice:
+            if not choice.isdigit() or not 1 <= int(choice) <= len(available):
+                raise ValueError("Invalid profile selection")
+            default = available[int(choice)-1]
+    draft = edit_native(draft_from_saved(root, default), custom=default != "sway",
+                        preview_root=root if default == "umbriel" else None)
+    if draft is not None:
+        save_editor(root, draft, preferred=default)
+
+
+def convert(root):
+    print("1. Import " + ("current" if module_loaded() else "saved") + " Maccel profile")
+    print("2. Enter Maccel settings manually")
+    source = input("Source [Enter cancels]: ").strip()
+    if not source:
+        return
+    if source == "1":
+        loaded = module_loaded()
+        mode, p = import_profile(not loaded, complete_missing=not loaded)
+    elif source == "2":
+        mode, p = manual()
+    else:
+        raise ValueError("Invalid source")
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        draft = edit_native({"mode": mode, "values": p}, preview_root=root)
+        if draft is not None:
+            save_editor(root, draft)
+        return
+    step, points, base, cap = curve(mode, p)
+    profile = custom_profile(step, points)
+    print(f"\n{mode.capitalize()} profile: {fmt(p['INPUT_DPI'])} DPI")
+    print(f"Base: {base*p['INPUT_DPI']:.0f} DPI | Maximum: {base*cap*p['INPUT_DPI']:.0f} DPI")
+    if p["YX_RATIO"] != 1 or p["ANGLE_ROTATION"] != 0:
+        print("Native curves cannot reproduce Y/X ratio or sensor rotation.")
+    print("The native profile is saved automatically after approval; no copying needed.")
+    apply(root, select_targets(root, profile), profile, 0)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("status", "convert", "native", "login"))
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        parser.error("Run as the desktop user, never root")
+    root = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")).absolute()
+    try:
+        if args.action == "status":
+            status(root)
+        elif args.action == "convert":
+            convert(root)
+        elif args.action == "login":
+            login(root)
+        elif sys.stdin.isatty() and sys.stdout.isatty():
+            native_editor(root)
+        else:
+            profile = input("Native profile [flat/adaptive; Enter cancels]: ").strip()
+            if not profile:
+                return 0
+            if profile not in ("flat", "adaptive"):
+                raise ValueError("Choose flat or adaptive")
+            speed = number(input("Native speed (-1 to 1): "))
+            apply(root, select_targets(root, profile), profile, speed)
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError, subprocess.TimeoutExpired) as error:
+        print(f"Mouse manager: {error}")
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\nCancelled.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PY_MOUSE_MANAGER
+}
+
+mouse_login_apply() {
+  local desktop="${XDG_CURRENT_DESKTOP:-}"
+  case "${desktop,,}" in
+    hyprland|umbriel|sway) ;;
+    *) return 0 ;;
+  esac
+  local output
+  if ! output="$(run_mouse_manager login 2>&1)"; then
+    printf '%s\n' "$output" >&2
+    if have notify-send; then
+      notify-send "Awtarchy mouse profile" "Could not confirm automatic profile selection. Open Libinput / Maccel Manager." || true
+    fi
+    return 1
+  fi
+  if [[ -n "$output" ]]; then printf '%s\n' "$output"; fi
+}
+
+mouse_management_menu() {
+  [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] ||
+    { log "Libinput / Maccel Manager requires an interactive terminal."; return 1; }
+  local choice title engine
+  local -a items
+  mouse_login_apply || pause_menu
+  while true; do
+    engine="Native libinput"
+    items=("Mouse status" "Convert Maccel profile" "Configure native mouse")
+    if [[ -d /sys/module/maccel ]]; then
+      engine="Maccel"
+      if have maccel; then items+=("Open Maccel"); fi
+    fi
+    items+=("Back")
+    printf -v title 'Libinput / Maccel Manager\n%s | %s | %s' \
+      "${XDG_CURRENT_DESKTOP:-Unknown compositor}" "$(uname -r)" "$engine"
+    menu_choose choice mouse "$title" 0 "${items[@]}" || return 0
+    clear_screen
+    case "${items[choice]}" in
+      "Mouse status") run_mouse_manager status || true ;;
+      "Convert Maccel profile") run_mouse_manager convert || true ;;
+      "Configure native mouse") run_mouse_manager native || true ;;
+      "Open Maccel") maccel || true ;;
+      *) return 0 ;;
+    esac
+    pause_menu
+  done
+}
+
+kernel_distro() {
+  local id
+  id="$(sed -n 's/^ID=//p' /etc/os-release | head -n 1)"
+  id="${id//\"/}"
+  case "$id" in arch|cachyos) printf '%s\n' "$id" ;; *) return 1 ;; esac
+}
+
+run_kernel_manager() {
+  [[ -f "$PACKAGE_RECONCILER" && ! -L "$PACKAGE_RECONCILER" && -O "$PACKAGE_RECONCILER" ]] ||
+    { log "Installed kernel manager unavailable. Refresh Awtarchy from the intended revision."; return 1; }
+  AWTARCHY_RUNTIME="$RUNTIME" bash "$PACKAGE_RECONCILER" "$@"
+}
+
+kernel_management_menu() {
+  local distro choice pkg version i rc
+  local -a packages=() labels=()
+  [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] ||
+    { log "Kernel Management requires an interactive terminal."; return 1; }
+  distro="$(kernel_distro)" || { log "Kernel management supports Arch Linux and CachyOS."; return 1; }
+  while true; do
+    packages=()
+    labels=()
+    if [[ "$distro" == arch ]]; then
+      packages+=(linux linux-lts)
+      labels+=("Arch Linux" "Arch Linux LTS")
+    fi
+    packages+=(linux-cachyos linux-cachyos-eac)
+    labels+=("CachyOS" "CachyOS EACv2 (guided Secure Boot setup)")
+    for i in "${!packages[@]}"; do
+      pkg="${packages[i]}"
+      version="$(pacman -Q "$pkg" 2>/dev/null || true)"
+      if [[ -n "$version" ]]; then
+        labels[i]+=" [installed: ${version#* }]"
+      fi
+    done
+    labels+=("Kernel status / boot guidance" "Back")
+    menu_choose choice kernels "Kernel Management ($distro)" 0 "${labels[@]}" || return 0
+    clear_screen
+    rc=0
+    if (( choice < ${#packages[@]} )); then
+      run_kernel_manager --kernel-install "${packages[choice]}" || rc=$?
+    elif (( choice == ${#packages[@]} )); then
+      run_kernel_manager --kernel-status || rc=$?
+    else
+      return 0
+    fi
+    (( rc == 0 )) || printf '\nKernel action stopped (status %s). Read the guidance above before retrying.\n' "$rc"
+    pause_menu
+  done
 }
 
 nvidia_recovery_menu() {
@@ -7360,13 +8835,314 @@ ai_cli() {
   esac
 }
 
+# Management windows are launch-only. Never use a toggle utility here:
+# another terminal may be waiting for an important package transaction.
+management_autostart_state() {
+  local marker="$STATE_HOME/awtarchy/management-autostart-disabled"
+  if [[ -L "$marker" || ( -e "$marker" && ( ! -f "$marker" || ! -O "$marker" ) ) ]]; then
+    printf '%s\n' Unavailable
+  elif [[ -e "$marker" ]]; then
+    printf '%s\n' Disabled
+  else
+    printf '%s\n' Enabled
+  fi
+}
+
+management_autostart() {
+  local action="${1:-status}" dir="$STATE_HOME/awtarchy" marker
+  marker="$dir/management-autostart-disabled"
+  case "$action" in
+    status) management_autostart_state; return ;;
+    enable|disable) ;;
+    *) die "Usage: awtarchy autostart [status|enable|disable]" ;;
+  esac
+  [[ $EUID -ne 0 && "$dir" == /* ]] || { log "Change login preferences as the desktop user."; return 1; }
+  [[ ! -L "$dir" ]] || { log "Unsafe login preference directory; unchanged."; return 1; }
+  mkdir -p -- "$dir" || return 1
+  [[ -d "$dir" && -O "$dir" && ! -L "$dir" ]] || return 1
+  [[ "$(management_autostart_state)" != Unavailable ]] || { log "Unsafe login preference; unchanged."; return 1; }
+  if [[ "$action" == enable ]]; then
+    [[ ! -e "$marker" ]] || rm -- "$marker" || return 1
+    [[ "$(management_autostart_state)" == Enabled ]] || return 1
+  else
+    if [[ ! -e "$marker" ]]; then
+      (umask 077; set -o noclobber; : >"$marker") || return 1
+    fi
+    [[ "$(management_autostart_state)" == Disabled ]] || return 1
+  fi
+  log "Management on login: $(management_autostart_state)"
+}
+
+# EAC continuation is independent of the optional Management login window.
+# A saved result is only a local onboarding receipt, not a security attestation.
+eac_secure_boot() {
+  local value="" path=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+  if [[ ${1:-} == privileged ]]; then
+    value="$(sudo -- /usr/bin/od -An -tu1 -j4 -N1 "$path" | tr -d '[:space:]')" || return 1
+  else
+    value="$(od -An -tu1 -j4 -N1 "$path" 2>/dev/null | tr -d '[:space:]')" || return 1
+  fi
+  case "$value" in
+    0) printf '%s\n' disabled ;;
+    1) printf '%s\n' enabled ;;
+    *) return 1 ;;
+  esac
+}
+
+eac_running_kernel() {
+  [[ "$(uname -r)" == *-cachyos-eac ]]
+}
+
+eac_package_fingerprint() {
+  local inventory
+  inventory="$(pacman -Q linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key cachyos-settings 2>/dev/null)" || return 1
+  printf '%s\n' "$inventory" | sha256sum | cut -d ' ' -f1
+}
+
+eac_boot_fingerprint() {
+  { uname -r; cat /proc/cmdline; } | sha256sum | cut -d ' ' -f1
+}
+
+# Login prompts on ordinary kernels are only for setup explicitly started
+# through Kernel Management. An installed EAC package alone is not consent.
+eac_onboarding_pending() {
+  local dir="$STATE_HOME/awtarchy" marker="$STATE_HOME/awtarchy/eac-setup-pending"
+  [[ "$dir" == /* && -d "$dir" && -O "$dir" && ! -L "$dir" &&
+     -f "$marker" && -O "$marker" && ! -L "$marker" &&
+     "$(stat -c '%h' -- "$marker" 2>/dev/null)" == 1 &&
+     "$(stat -c '%s' -- "$marker" 2>/dev/null)" == 11 ]] || return 1
+  [[ "$(cat -- "$marker")" == pending-v1 ]]
+}
+
+eac_receipt_safe() {
+  local dir="$STATE_HOME/awtarchy" marker="$STATE_HOME/awtarchy/eac-verified"
+  [[ "$dir" == /* && -d "$dir" && -O "$dir" && ! -L "$dir" &&
+     -f "$marker" && -O "$marker" && ! -L "$marker" &&
+     "$(stat -c '%h' -- "$marker" 2>/dev/null)" == 1 &&
+     "$(stat -c '%s' -- "$marker" 2>/dev/null)" -le 256 ]]
+}
+
+eac_receipt_current() {
+  local packages boot
+  local -a lines=()
+  eac_receipt_safe || return 1
+  packages="$(eac_package_fingerprint)" || return 1
+  [[ "$packages" =~ ^[a-f0-9]{64}$ ]] || return 1
+  mapfile -t lines <"$STATE_HOME/awtarchy/eac-verified" || return 1
+  [[ "${lines[0]:-}" == "$packages" &&
+     "${lines[1]:-}" =~ ^[a-f0-9]{64}$ ]] || return 1
+  # Two lines are the historical clean-pass receipt. A warning receipt only
+  # acknowledges a completed check; it never certifies EAC compatibility.
+  if (( ${#lines[@]} != 2 )); then
+    [[ ${#lines[@]} == 3 && "${lines[2]}" == warnings ]] || return 1
+  fi
+  if eac_running_kernel; then
+    boot="$(eac_boot_fingerprint)" || return 1
+    [[ "${lines[1]}" == "$boot" ]] || return 1
+  fi
+}
+
+eac_record_verification() {
+  local dir="$STATE_HOME/awtarchy" marker packages boot pending outcome="${1:-clean}"
+  [[ "$outcome" == clean || "$outcome" == warnings ]] || return 1
+  marker="$dir/eac-verified"
+  [[ "$dir" == /* && ! -L "$dir" ]] || return 1
+  packages="$(eac_package_fingerprint)" && boot="$(eac_boot_fingerprint)" || return 1
+  [[ "$packages" =~ ^[a-f0-9]{64}$ && "$boot" =~ ^[a-f0-9]{64}$ ]] || return 1
+  mkdir -p -- "$dir" || return 1
+  [[ -d "$dir" && -O "$dir" && ! -L "$dir" ]] || return 1
+  if [[ -e "$marker" || -L "$marker" ]]; then
+    eac_receipt_safe || return 1
+  fi
+  pending="$(umask 077; mktemp "$dir/.eac-verified.XXXXXXXX")" || return 1
+  if ! { printf '%s\n%s\n' "$packages" "$boot" &&
+         { [[ "$outcome" == clean ]] || printf '%s\n' warnings; }; } >"$pending" ||
+     ! mv -Tf -- "$pending" "$marker"; then
+    rm -f -- "$pending"
+    return 1
+  fi
+}
+
+eac_login_stage() {
+  local secure mode="${2:-login}"
+  pacman -Q linux-cachyos-eac >/dev/null 2>&1 || { printf '%s\n' none; return; }
+  if [[ "$mode" == login ]] && ! eac_running_kernel && ! eac_onboarding_pending; then
+    printf '%s\n' none
+    return
+  fi
+  secure="${1:-}"
+  [[ -n "$secure" ]] || secure="$(eac_secure_boot || true)"
+  case "$secure" in
+    disabled) printf '%s\n' firmware ;;
+    enabled)
+      if [[ "$mode" == login ]] && ! eac_onboarding_pending && eac_receipt_current; then
+        printf '%s\n' none
+      elif eac_running_kernel; then
+        printf '%s\n' verify
+      else
+        printf '%s\n' boot
+      fi ;;
+    *) printf '%s\n' unknown ;;
+  esac
+}
+
+eac_official_tool_ready() {
+  local path="$1" mode
+  case "$path" in /usr/bin/eac-setup|/usr/bin/eac-status) ;; *) return 1 ;; esac
+  [[ -f "$path" && -x "$path" && ! -L "$path" &&
+     "$(stat -c '%u' -- "$path" 2>/dev/null)" == 0 ]] || return 1
+  mode="$(stat -c '%a' -- "$path" 2>/dev/null)" || return 1
+  [[ "$mode" =~ ^[0-7]{3,4}$ ]] && (( (8#$mode & 0022) == 0 )) || return 1
+  [[ "$(pacman -Qoq "$path" 2>/dev/null)" == cachyos-settings ]]
+}
+
+eac_confirm() {
+  local answer=""
+  printf '%s [y/N] ' "$1"
+  read -r answer || return 1
+  [[ "${answer,,}" == y || "${answer,,}" == yes ]]
+}
+
+eac_wait() {
+  printf '\nPress Enter to close.'
+  read -r _ || true
+}
+
+eac_continuation_failed() {
+  printf '%s\n' "$1"
+  printf 'Guide: https://wiki.cachyos.org/configuration/easy_anti_cheat/#troubleshooting\n'
+  eac_wait
+  return 1
+}
+
+eac_continue() {
+  local stage secure output="" rc=0 mode="${1:-manual}" outcome=clean
+  stage="$(eac_login_stage "" "$mode")"
+  # Reaching the EAC kernel completes the initial boot handoff. Failed or
+  # declined checks can still be retried on EAC, without nagging normal boots.
+  if eac_running_kernel && eac_onboarding_pending; then
+    rm -- "$STATE_HOME/awtarchy/eac-setup-pending" || return 1
+  fi
+  [[ "$stage" != none ]] || return 0
+  printf 'Awtarchy | EACv2 Setup\n\nEACv2 kernel installed.\n'
+  if [[ "$stage" == unknown ]]; then
+    printf 'Secure Boot status could not be read.\n'
+    eac_confirm "Verify Secure Boot status now (sudo)?" || return 0
+    secure="$(eac_secure_boot privileged)" ||
+      { eac_continuation_failed "Could not verify Secure Boot. No reboot or setup changes made."; return 1; }
+    stage="$(eac_login_stage "$secure" "$mode")"
+  fi
+  case "$stage" in
+    none) return 0 ;;
+    firmware)
+      # An observed disabled boot invalidates an earlier completion receipt.
+      if eac_receipt_safe; then rm -- "$STATE_HOME/awtarchy/eac-verified" || return 1; fi
+      printf '\nSecure Boot is disabled. Enable Secure Boot in BIOS/UEFI to play EACv2-protected games.\n'
+      printf 'Keep your enrolled keys; do not restore factory keys. Save your work first.\n'
+      eac_confirm "Reboot into firmware settings now?" || return 0
+      if ! sudo -- /usr/bin/systemctl reboot --firmware-setup; then
+        eac_continuation_failed "Could not request firmware setup. Restart manually and enter BIOS/UEFI." || return 1
+      fi ;;
+    boot|verify)
+      if [[ "$stage" == boot ]]; then
+        printf '\nSecure Boot enabled. Normal kernel running.\n'
+        printf 'The official tool checks the boot files and restarts into EACv2 once. Save your work first.\n'
+        eac_confirm "Verify boot files and reboot into EACv2 now?" || return 0
+      else
+        printf '\nSecure Boot enabled. EACv2 kernel running.\n'
+        eac_confirm "Verify EACv2 support now?" || return 0
+      fi
+      eac_official_tool_ready /usr/bin/eac-status ||
+        { eac_continuation_failed "Packaged eac-status unavailable or unsafe. Return to Kernel Management."; return 1; }
+      printf '\nRunning official EAC verification...\n'
+      output="$(sudo -- /usr/bin/eac-status)" || rc=$?
+      printf '%s\n' "$output"
+      if [[ "$rc" != 0 ]] || grep -Fq '[FAIL]' <<<"$output"; then
+        eac_continuation_failed "EAC verification did not pass. No automatic reboot or setup changes made." || return 1
+      fi
+      if [[ "$stage" == boot ]]; then
+        if ! grep -Fq 'The boot files are ready' <<<"$output"; then
+          eac_continuation_failed "Boot-file readiness was not confirmed. No reboot attempted." || return 1
+        fi
+        eac_official_tool_ready /usr/bin/eac-setup ||
+          { eac_continuation_failed "Packaged eac-setup unavailable or unsafe."; return 1; }
+        if ! sudo -- /usr/bin/eac-setup boot; then
+          eac_continuation_failed "The official EAC boot request failed." || return 1
+        fi
+      else
+        # Upstream returns zero for clean checks, warnings and boot-file-only
+        # checks. Recognize only the documented full-check outcomes.
+        if grep -Fq '[WARN]' <<<"$output"; then
+          if ! grep -Fq 'No check failed, but Easy Anti-Cheat may not accept the warnings above.' <<<"$output"; then
+            eac_continuation_failed "EAC readiness remains unconfirmed. Review the official result above." || return 1
+          fi
+          outcome=warnings
+        elif ! grep -Fq 'All checks passed. This boot meets the requirements of Easy Anti-Cheat Linux v2.' <<<"$output"; then
+          eac_continuation_failed "EAC readiness remains unconfirmed. Review the official result above." || return 1
+        fi
+        if ! eac_record_verification "$outcome"; then
+          eac_continuation_failed "Official checks completed, but the local completion receipt could not be saved." || return 1
+        fi
+        if [[ "$outcome" == warnings ]]; then
+          printf '\nEACv2 checks completed with warnings; game compatibility remains unconfirmed.\n'
+          printf 'To check again: awtarchy eac-continue\n'
+        else
+          printf '\nEACv2 ready: official system checks passed.\n'
+        fi
+        eac_wait
+      fi ;;
+    *) return 1 ;;
+  esac
+}
+
+eac_login_launch() (
+  local command="$TARGET_HOME/.local/bin/awtarchy" dir="${XDG_RUNTIME_DIR:-}" lock fd
+  [[ $EUID -ne 0 && -n ${WAYLAND_DISPLAY:-} && "$dir" == /* &&
+     -d "$dir" && -O "$dir" && ! -L "$dir" ]] || return 0
+  have pacman && have foot && have flock || return 0
+  [[ "$(eac_login_stage)" != none ]] || return 0
+  lock="$dir/awtarchy-eac-login.lock"
+  [[ ! -L "$lock" && ( ! -e "$lock" || ( -f "$lock" && -O "$lock" ) ) ]] || return 0
+  (umask 077; set -o noclobber; : >"$lock") 2>/dev/null || [[ -f "$lock" && -O "$lock" && ! -L "$lock" ]] || return 0
+  [[ "$(stat -c '%h' -- "$lock" 2>/dev/null)" == 1 ]] || return 0
+  exec {fd}>>"$lock" || return 0
+  flock -n "$fd" || return 0
+  [[ "$(eac_login_stage)" != none ]] || return 0
+  # Reuse Management's native floating geometry on all three compositors.
+  # A separate terminal title/action and lock keep this flow independent.
+  foot --app-id=awtarchy-management --title "Awtarchy | EACv2 Setup" "$command" eac-continue --login
+)
+
+management_launch() {
+  local command="$TARGET_HOME/.local/bin/awtarchy" login=0
+  if (( $# )); then
+    [[ $# == 1 && "$1" == --autostart ]] || die "Usage: awtarchy launch [--autostart]"
+    login=1
+  fi
+  [[ $EUID -ne 0 && -x "$command" && -f "$command" && ! -L "$command" && -O "$command" ]] ||
+    { log "Installed Awtarchy command unavailable or unsafe."; return 1; }
+  if (( login )); then
+    eac_login_launch &
+    mouse_login_apply &
+    [[ "$(management_autostart_state)" == Enabled ]] || return 0
+  fi
+  have foot || { log "Foot is required to launch Awtarchy Management."; return 1; }
+  if (( login )); then
+    # A login window presents the menu without network checks, mirror repairs
+    # or managed-file writes. Explicit actions still run the usual safeguards.
+    foot --app-id=awtarchy-management --title "Awtarchy Management" env AWTARCHY_LOGIN_MENU=1 "$command"
+  else
+    foot --app-id=awtarchy-management --title "Awtarchy Management" "$command"
+  fi
+}
+
 maintenance_menu() {
   [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] || die "The Awtarchy menu requires an interactive terminal."
 
   local choice rc update_rc source_rc
   compositor_offer_once
   while true; do
-    menu_choose choice maintenance "Awtarchy Maintenance" 0 --groups "0:Updates and maintenance|6:Utilities|10:Management" \
+    menu_choose choice maintenance "Awtarchy Management (SUPER+SHIFT+A)" 0 --groups "0:Updates and maintenance|6:Utilities|10:Management" \
       "Refresh Awtarchy updater from main" \
       "Update configs (choose preserve or clean-slate)" \
       "Reset configs (clean-slate managed files)" \
@@ -7379,7 +9155,10 @@ maintenance_menu() {
       "Version information" \
       "Manage compositors" \
       "AI Management" \
+      "Kernel Management" \
+      "Libinput / Maccel Manager" \
       "$(source_menu_label)" \
+      "Management on login: $(management_autostart_state)" \
       "Exit" || exit 0
 
     case "$choice" in
@@ -7471,12 +9250,25 @@ maintenance_menu() {
         [[ -z ${rc:-} ]] || return "$rc"
         ;;
       12)
+        kernel_management_menu || pause_menu
+        ;;
+      13)
+        mouse_management_menu || pause_menu
+        ;;
+      14)
         source_rc=0
         toggle_update_provider || source_rc=$?
         case "$source_rc" in
           0) exec "${TARGET_HOME}/.local/bin/awtarchy" ;;
           2) : ;; # Declined or EOF: redraw without refresh or pause.
           *) pause_menu ;;
+        esac
+        ;;
+      15)
+        case "$(management_autostart_state)" in
+          Enabled) management_autostart disable || pause_menu ;;
+          Disabled) management_autostart enable || pause_menu ;;
+          *) log "Login preference unavailable; unchanged."; pause_menu ;;
         esac
         ;;
       *) exit 0 ;;
@@ -7489,9 +9281,14 @@ usage() {
   cat <<'EOF'
 Usage:
   awtarchy
+  awtarchy launch [--autostart]
+  awtarchy autostart [status|enable|disable]
+  awtarchy eac-continue
   awtarchy update [--tag <tag>] [update options]
   awtarchy reset [--tag <tag>] [update options]
   awtarchy packages [--review]
+  awtarchy kernels [status]
+  awtarchy mouse [status]
   awtarchy mic-suppression [status|enable [mono|stereo]|mono|stereo|disable|restart]
   awtarchy sunshine-autostart [status|enable|disable]
   awtarchy nvidia-rollback [--pick | --list | --version <driver-version>]
@@ -7534,6 +9331,13 @@ Usage:
   awtarchy forgejo version|check-update|packages|compositor
   awtarchy help
 
+SUPER+SHIFT+A (VM mode: SUPER+ALT+SHIFT+A) opens Awtarchy Management
+in a new Foot terminal. Quick Settings and the app launcher use the same
+launch-only action. Close each window normally; the shortcut never closes
+an active maintenance process. Management opens at login by default.
+Use the Management on login menu row or awtarchy autostart disable to opt out.
+Awtarchy Tips has its own independent login preference.
+
 Stable refreshes use the current `main` branch head. An explicitly installed
 unreleased branch remains installed on normal menu entry until a stable refresh.
 GitHub is the default. The maintenance menu's Update source row (after
@@ -7541,7 +9345,7 @@ explicit confirmation) or awtarchy source select github|forgejo saves the prefer
 maintenance and subsequent menu launches. Configure private credentials with
 awtarchy source forgejo first. Explicit github/forgejo prefixes override the
 preference for one command. The private source never falls back to GitHub.
-The legacy gitea command spelling and saved preference remain compatible.
+Existing saved private-source preferences and credentials remain compatible.
 Switching to GitHub retains credentials; awtarchy source github removes them.
 Managed configs update only from the latest published release or an exact
 published release selected with --tag.
@@ -7574,7 +9378,10 @@ main() {
   unset AWTARCHY_REQUIRE_GITEA
   SOURCE_OVERRIDE=""
   local provider=github
-  if [[ ${1:-} == forgejo || ${1:-} == gitea || ${1:-} == github ]]; then
+  if [[ ${1:-} == gitea ]]; then
+    die "Retired source command. Use awtarchy forgejo."
+  fi
+  if [[ ${1:-} == forgejo || ${1:-} == github ]]; then
     # Retain the legacy internal routing value across older stable runtimes.
     SOURCE_OVERRIDE="$1"
     [[ $SOURCE_OVERRIDE != forgejo ]] || SOURCE_OVERRIDE=gitea
@@ -7582,7 +9389,7 @@ main() {
     shift
     case "${1:-}" in
       update|reset|review|git|self-update|version|check-update|packages|compositor|nvidia-rollback|update-reset-backup) ;;
-      *) die "Usage: awtarchy $provider {update|reset|review|git|self-update|version|check-update|packages|compositor|nvidia-rollback|update-reset-backup} [options]" ;;
+      *) die "Usage: awtarchy ${provider/gitea/forgejo} {update|reset|review|git|self-update|version|check-update|packages|compositor|nvidia-rollback|update-reset-backup} [options]" ;;
     esac
   else
     case "${1:-}" in
@@ -7594,11 +9401,11 @@ main() {
     export AWTARCHY_REQUIRE_GITEA=1
     local origin
     if origin="$(private_source origin)"; then
-      printf 'Update source: Forgejo/Gitea (%s)\n' "$origin"
+      printf 'Update source: Forgejo (%s)\n' "$origin"
     elif [[ -z ${1:-} ]]; then
-      printf 'WARN: Selected Forgejo/Gitea source unavailable; opening the installed menu without public fallback.\n' >&2
+      printf 'WARN: Selected Forgejo source unavailable; opening the installed menu without public fallback.\n' >&2
     else
-      die "Explicit Forgejo/Gitea command requires a valid configured private source; GitHub will not be used."
+      die "Explicit Forgejo command requires a valid configured private source; GitHub will not be used."
     fi
   else
     case "${1:-}" in
@@ -7621,13 +9428,13 @@ main() {
           local selected
           selected="$(selected_update_provider)" || die "Cannot read saved update-source selection."
           if [[ $selected == gitea ]]; then
-            printf 'Forgejo/Gitea (selected)\n'
+            printf 'Forgejo (selected)\n'
           else
             printf 'GitHub (default)\n'
           fi
           if private_source_configured; then
             local configured_source
-            configured_source="$(private_source status)" || configured_source="Forgejo/Gitea credentials invalid or unavailable"
+            configured_source="$(private_source status)" || configured_source="Forgejo credentials invalid or unavailable"
             printf 'Optional private source: %s\n' "$configured_source"
           fi
           ;;
@@ -7635,7 +9442,7 @@ main() {
           (( $# == 2 )) || die "Usage: awtarchy source select github|forgejo"
           case "$2" in
             github) private_source select github ;;
-            forgejo|gitea) private_source select gitea ;;
+            forgejo) private_source select forgejo ;;
             *) die "Choose github or forgejo." ;;
           esac
           ;;
@@ -7643,11 +9450,11 @@ main() {
           (( $# == 1 )) || die "Usage: awtarchy source github"
           private_source github
           ;;
-        forgejo|gitea)
+        forgejo)
           (( $# == 3 )) || die "Usage: awtarchy source forgejo <https-origin> <username>"
-          private_source gitea "$2" "$3"
+          private_source forgejo "$2" "$3"
           ;;
-        *) die "Usage: awtarchy source [status|select github|select gitea|github|gitea <https-origin> <username>]" ;;
+        *) die "Usage: awtarchy source [status|select github|select forgejo|github|forgejo <https-origin> <username>]" ;;
       esac
       return $?
       ;;
@@ -7677,6 +9484,37 @@ main() {
       fi
       return 0
       ;;
+    launch)
+      shift
+      management_launch "$@"
+      ;;
+    eac-continue)
+      if (( EUID == 0 )) || [[ ! -t 0 || ! -t 1 ]]; then
+        die "EAC continuation requires an interactive desktop-user terminal."
+      fi
+      case "$#:${2:-}" in
+        1:) eac_continue manual ;;
+        2:--login) eac_continue login ;;
+        *) die "Usage: awtarchy eac-continue" ;;
+      esac
+      return $?
+      ;;
+    autostart)
+      shift
+      (( $# <= 1 )) || die "Usage: awtarchy autostart [status|enable|disable]"
+      management_autostart "$@"
+      ;;
+    mouse)
+      shift
+      if (( $# == 0 )); then
+        mouse_management_menu
+      elif (( $# == 1 )) && [[ "$1" == status ]]; then
+        run_mouse_manager status
+      else
+        die "Usage: awtarchy mouse [status]; changes require the interactive menu."
+      fi
+      return $?
+      ;;
     help|-h|--help)
       usage
       return 0
@@ -7699,6 +9537,16 @@ main() {
       fi
       shift
       run_package_reconciler "$@"
+      ;;
+    kernels)
+      shift
+      if (( $# == 0 )); then
+        kernel_management_menu
+      elif (( $# == 1 )) && [[ "$1" == status ]]; then
+        run_kernel_manager --kernel-status
+      else
+        die "Usage: awtarchy kernels [status]; installs require the interactive menu."
+      fi
       ;;
     compositor)
       shift
@@ -7809,9 +9657,12 @@ main() {
       die "Installation is handled by awtarchy-install.sh, not the awtarchy maintenance command."
       ;;
     "")
-      refresh_menu_updater_if_available
-      check_package_mirrors_once
-      menu_managed_file_health
+      if [[ ${AWTARCHY_LOGIN_MENU:-0} != 1 ]]; then
+        refresh_menu_updater_if_available
+        check_package_mirrors_once
+        menu_managed_file_health
+      fi
+      unset AWTARCHY_LOGIN_MENU
       maintenance_menu
       ;;
     *)

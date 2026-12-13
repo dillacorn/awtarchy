@@ -68,19 +68,27 @@ contains "$QUICK_SETTINGS" 'onQuickSettingsLayoutResetRequested: root.resetQuick
   'Quick Settings inline Stock Layout does not use the established reset path'
 
 contains "$LAYOUT_EDITOR" 'signal moveRequested(string sectionId, int delta)' \
-  'layout editor does not expose section reordering'
-contains "$LAYOUT_EDITOR" 'signal visibilityRequested(string sectionId, bool visible)' \
-  'layout editor does not expose per-section visibility controls'
-contains "$LAYOUT_EDITOR" 'id: layoutFlick' \
-  'layout editor does not expose a bounded Flickable for its section list'
-contains "$LAYOUT_EDITOR" 'ListScrollBar {' \
-  'layout editor does not attach the shared visible scrollbar'
-contains "$LAYOUT_EDITOR" 'id: layoutScrollBar' \
-  'layout editor scrollbar has no stable id'
-contains "$LAYOUT_EDITOR" 'flickable: layoutFlick' \
-  'layout editor scrollbar is not bound to the section-list Flickable'
-contains "$LAYOUT_EDITOR" 'anchors.rightMargin: layoutScrollBar.visible ? layoutScrollBar.width : 0' \
-  'layout editor does not reserve row width while the scrollbar is visible'
+  'layout toolbar does not expose selected-section reordering'
+contains "$QUICK_SETTINGS" 'id: layoutOverlay' \
+  'direct editing does not overlay the actual Quick Settings cards'
+contains "$QUICK_SETTINGS" 'model: settingsColumn.editableCards' \
+  'direct editing is not attached to the actual card objects'
+contains "$QUICK_SETTINGS" 'root.finishLayoutDrag()' \
+  'drag release does not persist the selected card position'
+contains "$QUICK_SETTINGS" 'root.setQuickSettingsSectionVisible(sectionOverlay.sectionId, !sectionOverlay.shown)' \
+  'direct edit eye toggle does not use the established visibility writer'
+contains "$LAYOUT_EDITOR" 'root.moveRequested(root.selectedSection, -1)' \
+  'layout toolbar lacks the fixed selected-section up control'
+contains "$LAYOUT_EDITOR" 'root.moveRequested(root.selectedSection, 1)' \
+  'layout toolbar lacks the fixed selected-section down control'
+contains "$LAYOUT_EDITOR" 'root.confirmReset = false; root.resetRequested();' \
+  'stock layout reset does not require confirmation in the toolbar'
+contains "$BAR_STATE" 'function quickSettingsPresets()' \
+  'BarState does not expose normalized named presets'
+contains "$QUICK_SETTINGS" '"save-quick-settings-preset"' \
+  'named preset save is not wired to the state writer'
+contains "$QUICK_SETTINGS" '"copy-quick-settings-layout", JSON.stringify(preset.order)' \
+  'preset application does not use layout-only copying'
 
 if grep -Fq 'quickSettingsSectionRow("power-mode")' "$QUICK_SETTINGS"; then
   fail 'inert Power Mode compatibility host is still exposed as a customizable section'
@@ -159,6 +167,18 @@ fi
 cmp -s "$STATE_FILE" "$TMP/before-invalid.json" \
   || fail 'rejected Quick Settings layout modified persistent state'
 
+run_state save-quick-settings-preset 'Gaming layout' "$CUSTOM_ORDER" "$HIDDEN"
+jq -e --argjson order "$CUSTOM_ORDER" --argjson hidden "$HIDDEN" '
+    .quick_settings_layout_presets["Gaming layout"] == {order:$order, hidden:$hidden, save_version:1}
+    and .quick_settings_views["DP-1"].width == 900
+    and .unrelated.preserve == "yes"
+' "$STATE_FILE" >/dev/null || fail 'preset save changed unrelated state or lost layout'
+if run_state save-quick-settings-preset 'Gaming layout' "$DEFAULT_ORDER" '[]' >/dev/null 2>&1; then
+    fail 'duplicate named layout silently replaced existing preset'
+fi
+if run_state save-quick-settings-preset '../bad' "$DEFAULT_ORDER" '[]' >/dev/null 2>&1; then
+    fail 'invalid preset name accepted'
+fi
 run_state reset-quick-settings-layout DP-1
 jq -e '
   (.quick_settings_layouts["DP-1"] | not)

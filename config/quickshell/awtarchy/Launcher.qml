@@ -1226,6 +1226,14 @@ Singleton {
                         }
 
                         Text {
+                            text: BarState.launcherShortcutHint
+                            visible: search.text.length === 0 && text.length > 0 && parent.width >= 270
+                            color: Theme.muted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 8
+                        }
+
+                        Text {
                             readonly property int matches: appList.count
                             text: matches + "/" + root.visibleApps().length
                             color: Theme.muted

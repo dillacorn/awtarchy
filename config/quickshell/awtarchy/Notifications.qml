@@ -1176,6 +1176,14 @@ Singleton {
                             elide: Text.ElideRight
                         }
 
+                        Text {
+                            text: "SUPER+N"
+                            visible: BarState.standardShortcutMode && parent.width >= 400
+                            color: Theme.muted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 8
+                        }
+
                         Rectangle {
                             Layout.preferredWidth: 72
                             Layout.preferredHeight: 26
@@ -1342,13 +1350,11 @@ Singleton {
                         anchors.margins: 6
                         spacing: 5
 
-                        Text {
+                        Rectangle {
                             Layout.fillWidth: true
-                            text: "Global behavior"
-                            color: Theme.foreground
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 10
-                            font.bold: true
+                            Layout.preferredHeight: 1
+                            color: Theme.muted
+                            opacity: 0.35
                         }
 
                         RowLayout {
@@ -1362,6 +1368,13 @@ Singleton {
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 elide: Text.ElideRight
+                            }
+
+                            Text {
+                                text: "1–20"
+                                color: Theme.muted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 9
                             }
 
                             Rectangle {
@@ -1393,12 +1406,6 @@ Singleton {
                                 }
                             }
 
-                            Text {
-                                text: "1–20"
-                                color: Theme.muted
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 9
-                            }
                         }
 
                         RowLayout {
@@ -1453,7 +1460,7 @@ Singleton {
                         Flow {
                             Layout.fillWidth: true
                             Layout.preferredHeight: childrenRect.height
-                            spacing: 5
+                            spacing: 4
 
                             Repeater {
                                 model: [
@@ -1471,6 +1478,7 @@ Singleton {
                                     label: modelData.label
                                     active: root.effectivePopupPosition === modelData.value
                                     textSize: 9
+                                    horizontalPadding: 12
                                     onClicked: root.popupPositionDraft = modelData.value
                                 }
                             }

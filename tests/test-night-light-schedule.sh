@@ -170,12 +170,33 @@ contains "$QUICK_SETTINGS" '["night-light-schedule", "set"' \
   'Night Light schedule save does not use the Quick Settings backend'
 contains "$QUICK_SETTINGS" '["night-light-schedule", "disable"]' \
   'Night Light schedule cannot be disabled from Quick Settings'
-contains "$QUICK_SETTINGS" 'id: nightLightVibranceRow' \
-  'Night Light and Vibrance are missing a shared row layout id'
-contains "$QUICK_SETTINGS" 'readonly property real cardHeight: Math.max(nightContent.implicitHeight, vibranceContent.implicitHeight) + 16' \
-  'Night Light and Vibrance do not derive one shared card height'
-[[ "$(grep -Fc -- 'Layout.preferredHeight: nightLightVibranceRow.cardHeight' "$QUICK_SETTINGS")" -eq 2 ]] \
-  || fail 'Night Light and Vibrance cards do not both use the shared row height'
+# Digital vibrance now belongs to the Brightness card. Both cards must
+# independently expand for their actual contents, with no duplicate controls
+# or dependency on the retired side-by-side vibrance height.
+python3 - "$QUICK_SETTINGS" <<'PY_COLOR_LAYOUT'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1]).read_text()
+brightness = source.split('Layout.row: root.quickSettingsSectionRow("brightness")', 1)[1].split(
+    'Layout.row: root.quickSettingsSectionRow("output-volume")', 1)[0]
+night = source.split("id: nightLightVibranceRow", 1)[1].split(
+    'Layout.row: root.quickSettingsSectionRow("submap")', 1)[0]
+assert 'Layout.preferredHeight: brightnessContent.implicitHeight + 16' in brightness
+assert 'property bool vibranceExpanded: false' in source
+assert 'visible: Boolean(root.vibranceStatus.supported)' in brightness
+assert 'onClicked: root.vibranceExpanded = !root.vibranceExpanded' in brightness
+assert 'visible: root.vibranceExpanded && Boolean(root.vibranceStatus.supported)' in brightness
+assert 'root.setVibrancePercent(root.vibranceDragPercent)' in brightness
+assert 'root.adjustVibrance(-1)' in brightness and 'root.adjustVibrance(1)' in brightness
+assert 'root.queueAction(["vibrance", "toggle"]' in brightness
+assert source.count('root.queueAction(["vibrance", "toggle"]') == 1
+assert 'readonly property real cardHeight: nightContent.implicitHeight + 16' in night
+assert night.count('Layout.preferredHeight: nightLightVibranceRow.cardHeight') == 1
+assert 'visible: root.nightLightScheduleEditorOpen' in night
+assert 'root.saveNightLightSchedule()' in night
+assert 'vibranceContent' not in source and 'vibranceStatus' not in night
+PY_COLOR_LAYOUT
 
 # These are release-managed files. Keep every new stock state recognizable so
 # later updates do not preserve Awtarchy's own previous version as a user edit.

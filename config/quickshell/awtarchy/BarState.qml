@@ -12,6 +12,23 @@ Singleton {
     readonly property string statePath: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/awtarchy/quickshell-state.json"
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
     readonly property string idleStatePath: runtimeDir + "/awtarchy-quickshell-idle-hidden"
+    // Read the same session-owned submap state as the bar indicator.
+    readonly property string shortcutModePath: Quickshell.env("HYPR_SUBMAP_STATE_FILE") || ((Quickshell.env("XDG_RUNTIME_DIR") || Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/awtarchy-hypr-submap")
+    readonly property string shortcutMode: shortcutModeFile.text().trim()
+    readonly property bool standardShortcutMode: ["", "reset", "default", "noalt"].indexOf(shortcutMode) >= 0
+    readonly property string launcherShortcutHint: shortcutMode === "vm" ? "SUPER+ALT+P"
+        : shortcutMode === "noalt" ? "SUPER+D"
+        : standardShortcutMode ? "ALT+P / SUPER+D" : ""
+
+    FileView {
+        id: shortcutModeFile
+        path: root.shortcutModePath
+        blockLoading: false
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+    }
+
     readonly property int explicitSaveVersion: 2
 
     // Default window dimensions are reference values designed around a
@@ -24,7 +41,7 @@ Singleton {
     readonly property int referenceLauncherHeight: 582
     readonly property int referenceClipboardWidth: 880
     readonly property int referenceClipboardHeight: 760
-    readonly property int referenceNotificationWidth: 520
+    readonly property int referenceNotificationWidth: 531
     readonly property int referenceNotificationHeight: 760
     readonly property int referenceQuickSettingsWidth: 860
     readonly property int referenceQuickSettingsHeight: 850
@@ -451,6 +468,7 @@ Singleton {
             notification_popup_positions: {},
             quick_settings_views: {},
             quick_settings_layouts: {},
+            quick_settings_layout_presets: {},
             network_views: {},
             bluetooth_views: {},
             battery_views: {},
@@ -479,6 +497,7 @@ Singleton {
                 "notification_popup_positions",
                 "quick_settings_views",
                 "quick_settings_layouts",
+                "quick_settings_layout_presets",
                 "network_views",
                 "bluetooth_views",
                 "battery_views",
@@ -1403,6 +1422,19 @@ Singleton {
         const layouts = data().quick_settings_layouts || ({});
         const raw = layouts[name] && typeof layouts[name] === "object"
             && !Array.isArray(layouts[name]) ? layouts[name] : ({});
+        return normalizeQuickSettingsLayout(raw);
+    }
+
+    function quickSettingsPresets() {
+        const raw = data().quick_settings_layout_presets || ({});
+        return Object.keys(raw).filter(name =>
+            /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,47}$/.test(name)
+            && raw[name] && typeof raw[name] === "object"
+            && Array.isArray(raw[name].order) && Array.isArray(raw[name].hidden))
+            .sort().map(name => Object.assign({ name: name }, normalizeQuickSettingsLayout(raw[name])));
+    }
+
+    function normalizeQuickSettingsLayout(raw) {
         const defaults = defaultQuickSettingsSectionOrder;
         const order = [];
         const rawOrder = Array.isArray(raw.order) ? raw.order : [];

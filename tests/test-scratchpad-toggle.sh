@@ -103,9 +103,20 @@ with tempfile.TemporaryDirectory() as tmp:
         assert live.read_text() == source
         return out.read_text() if out.exists() else source
 
-    expected = target + "\n-- preserved personal preference\n"
+    # Preserve-mode migration restores the OpenCode geometry at the historical
+    # btop anchor. The distinct Management window rules may follow it in a
+    # migrated config; stock ordering between these app IDs is immaterial.
+    # Compare the complete text, including all Management and personal rules.
+    geometry = "".join(line for line in target.splitlines(keepends=True)
+                       if line.startswith('hl.window_rule({ match = { class = "^(awtarchy-opencode-float)$"'))
+    anchor = 'hl.window_rule({ match = { class = "^(btop)$" }, center = true })\n'
+    assert len(geometry.splitlines()) == 3
+    assert target.count(geometry) == 1 and target.count(anchor) == 1
+    expected = target.replace(geometry, "", 1).replace(anchor, anchor + geometry, 1)
+    expected += "\n-- preserved personal preference\n"
     assert migrate(old) == expected
     assert migrate(expected) == expected
+    assert migrate(target) == target
     missing_size = next(line for line in target.splitlines(keepends=True)
                         if "awtarchy-opencode-float" in line and ", size =" in line)
     result = migrate(target.replace(missing_size, ""))

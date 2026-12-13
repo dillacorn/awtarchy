@@ -50,6 +50,9 @@ Singleton {
     property string preparedStateMonitor: ""
     property int preparedStateRevision: -1
     property var incomingEntries: []
+    property bool retainingSnapshot: false
+    property bool legacySnapshotValid: false
+    property var deletedDuringRefresh: ({})
     readonly property int panelFadeDuration: 140
     property var flyoutScreen: null
     property bool listLoading: false
@@ -59,9 +62,11 @@ Singleton {
     property var thumbnailQueue: []
     property var thumbnailKnown: ({})
     property bool thumbnailStopping: false
-    property int activeThumbnailIndex: -1
+    property string activeThumbnailKey: ""
     property string activeThumbnailPath: ""
-    property int deletingEntryIndex: -1
+    property string selectionMessage: ""
+    property bool selectionCloseOnSuccess: false
+    property string deletingEntryKey: ""
     property real deleteViewportY: 0
     // Keyboard search owns the selected row until physical mouse motion.
     // A list reflow beneath a stationary pointer is not a hover selection.
@@ -265,6 +270,8 @@ Singleton {
 
         const wasVisible = clipboardWindow.visible;
         openPreparing = false;
+        legacySnapshotValid = false;
+        listLoading = true;
         panelPresented = true;
         clipboardWindow.visible = true;
         if (wasVisible)
@@ -329,6 +336,7 @@ Singleton {
         if (!target)
             return;
 
+        selectionMessage = "";
         resetPointerTracking();
         FlyoutManager.claim("clipboard", target.name);
         flyoutScreen = target;
@@ -341,12 +349,16 @@ Singleton {
         closeDetail();
         ensurePreparedState(target);
         search.text = "";
+        clipboardList.currentIndex = entries.length > 0 ? 0 : -1;
         prepareWindowOpen(target);
     }
 
     function openFocused() { openForScreen(focusedScreen()); }
 
     function close() {
+        // A delayed copy completion must not close a subsequently opened flyout.
+        selectionCloseOnSuccess = false;
+        selectionMessage = "";
         openPreparing = false;
         if (prepareProcess.running)
             prepareProcess.running = false;
@@ -360,10 +372,12 @@ Singleton {
             thumbnailProcess.running = false;
         }
         listLoading = false;
+        legacySnapshotValid = false;
         clipboardListRefresh.stop();
+        clipboardPublishBatch.stop();
         thumbnailQueue = [];
         thumbnailKnown = ({});
-        activeThumbnailIndex = -1;
+        activeThumbnailKey = "";
         activeThumbnailPath = "";
         if (settingsDirty)
             discardDraft();
@@ -534,11 +548,37 @@ Singleton {
         settingsMessage = "";
     }
 
+    function actionReady(entry) {
+        // New records are addressed by native cliphist identity. A preserved
+        // older custom backend may emit positional records; never act on
+        // those while its raw list is being rebuilt.
+        return entry && (ClipboardLoadState.stableKey(entry.key)
+            || (legacySnapshotValid && !listLoading));
+    }
+
     function choose(entry) {
-        if (!entry)
+        if (selectProcess.running)
             return;
-        selectProcess.exec([backend, "select", String(entry.index)]);
-        close();
+        if (!actionReady(entry)) {
+            selectionMessage = "History refreshing; retry";
+            return;
+        }
+        selectionMessage = "Copying…";
+        selectionCloseOnSuccess = true;
+        selectProcess.exec([backend, "select", entry.key]);
+    }
+
+    function finishSelection(exitCode, exitStatus) {
+        const ownsView = selectionCloseOnSuccess;
+        selectionCloseOnSuccess = false;
+        if (!ownsView || !clipboardWindowVisible())
+            return;
+        if (exitCode === 0 && exitStatus === 0) {
+            close();
+        } else {
+            selectionMessage = "Copy failed (" + exitCode + "); retry";
+            search.forceActiveFocus();
+        }
     }
 
     function clipboardWindowVisible() {
@@ -546,27 +586,31 @@ Singleton {
     }
 
     function deleteEntry(entry) {
-        if (!entry || deleteProcess.running)
+        if (!actionReady(entry) || deleteProcess.running)
             return;
-        deletingEntryIndex = entry.index;
+        deletingEntryKey = entry.key;
         deleteViewportY = clipboardList.contentY;
-        deleteProcess.exec([backend, "delete", String(entry.index)]);
+        deleteProcess.exec([backend, "delete", entry.key]);
     }
 
     function finishDelete(exitCode) {
-        const deletedIndex = deletingEntryIndex;
+        const deletedKey = deletingEntryKey;
         const savedY = deleteViewportY;
-        deletingEntryIndex = -1;
+        deletingEntryKey = "";
         deleteViewportY = 0;
 
-        if (exitCode !== 0 || !clipboardWindowVisible() || deletedIndex < 0)
+        if (exitCode !== 0 || deletedKey.length === 0)
             return;
 
-        entries = ClipboardLoadState.removeRecord(entries, deletedIndex);
-        thumbnailQueue = thumbnailQueue.filter(index => index !== deletedIndex);
+        entries = ClipboardLoadState.removeRecord(entries, deletedKey);
+        incomingEntries = ClipboardLoadState.removeRecord(incomingEntries, deletedKey);
+        deletedDuringRefresh = Object.assign({}, deletedDuringRefresh, { [deletedKey]: true });
+        thumbnailQueue = thumbnailQueue.filter(key => key !== deletedKey);
         const nextKnown = Object.assign({}, thumbnailKnown);
-        delete nextKnown[String(deletedIndex)];
+        delete nextKnown[deletedKey];
         thumbnailKnown = nextKnown;
+        if (!clipboardWindowVisible())
+            return;
 
         Qt.callLater(() => {
             const minY = clipboardList.originY;
@@ -586,7 +630,7 @@ Singleton {
     }
 
     function openDetail(entry) {
-        if (!entry || entry.binary)
+        if (!actionReady(entry) || entry.binary)
             return;
         detailEntry = entry;
         detailText = "";
@@ -596,7 +640,7 @@ Singleton {
         settingsOpen = false;
         settingsPanel.resetCopySelection();
         settingsMessage = "";
-        detailProcess.exec([backend, "decode", String(entry.index)]);
+        detailProcess.exec([backend, "decode", entry.key]);
     }
 
     function closeDetail() {
@@ -667,7 +711,6 @@ Singleton {
     }
 
     function startListLoadNow() {
-        resetPointerTracking();
         if (!clipboardWindow.visible) {
             listLoading = false;
             listRestartPending = false;
@@ -680,54 +723,103 @@ Singleton {
         }
 
         incomingEntries = [];
+        retainingSnapshot = entries.length > 0;
+        legacySnapshotValid = false;
+        deletedDuringRefresh = ({});
+        clipboardPublishBatch.stop();
         listError = "";
         listLoading = true;
         listStopping = false;
         listRestartPending = false;
         thumbnailQueue = [];
         thumbnailKnown = ({});
-        activeThumbnailIndex = -1;
+        activeThumbnailKey = "";
         activeThumbnailPath = "";
-        clipboardList.currentIndex = -1;
+        if (!retainingSnapshot)
+            clipboardList.currentIndex = -1;
         listProcess.running = true;
     }
 
     function finishListProcess(exitCode) {
+        const wasStopping = listStopping;
         const transition = ClipboardLoadState.finishListLoad(
             listRestartPending, clipboardWindow.visible);
         listStopping = false;
         listRestartPending = false;
-        listLoading = transition.keepLoading;
+        listLoading = transition.keepLoading
+            || (wasStopping && clipboardWindow.visible && clipboardListRefresh.running);
+        clipboardPublishBatch.stop();
 
         if (transition.startNext) {
             Qt.callLater(() => root.startListLoadNow());
             return;
         }
-        if (exitCode === 0 && incomingEntries.length === 0)
-            entries = [];
+        if (wasStopping || !clipboardWindow.visible)
+            return;
+        if (exitCode === 0 || (!retainingSnapshot && incomingEntries.length > 0))
+            publishIncoming();
+        legacySnapshotValid = exitCode === 0;
         if (exitCode !== 0 && listError.length === 0)
             listError = "Clipboard history could not be loaded";
+        Qt.callLater(() => root.queueVisibleThumbnails());
     }
 
-    function appendClipboardRecord(line) {
-        const nextEntries = ClipboardLoadState.appendRecord(incomingEntries, line);
-        if (nextEntries.length === incomingEntries.length) {
-            console.warn("Awtarchy clipboard record parse failed:", String(line));
+    function publishIncoming() {
+        const nextEntries = ClipboardLoadState.reconcileSnapshot(entries, incomingEntries);
+        if (nextEntries === entries)
             return;
-        }
-
-        const firstEntry = incomingEntries.length === 0;
-        incomingEntries = nextEntries;
+        const firstEntry = entries.length === 0 && nextEntries.length > 0;
+        const preserveSelection = pointerSelectionActive || clipboardList.currentIndex > 0;
+        const selected = preserveSelection ? filteredEntries()[clipboardList.currentIndex] : null;
         entries = nextEntries;
         if (firstEntry) {
             clipboardList.currentIndex = 0;
             Qt.callLater(() => clipboardList.positionViewAtBeginning());
+        } else {
+            const visibleEntries = filteredEntries();
+            const selectedIndex = selected
+                ? visibleEntries.findIndex(entry => entry.key === selected.key) : -1;
+            clipboardList.currentIndex = selectedIndex >= 0 ? selectedIndex
+                : (visibleEntries.length > 0 ? 0 : -1);
+        }
+        Qt.callLater(() => root.queueVisibleThumbnails());
+    }
+
+    function appendClipboardRecord(line) {
+        if (listStopping || !clipboardWindow.visible)
+            return;
+        const record = ClipboardLoadState.parseRecord(line);
+        if (!record) {
+            // Never print clipboard content to the shell log.
+            console.warn("Awtarchy clipboard record parse failed");
+            return;
+        }
+        if (deletedDuringRefresh[record.key] === true)
+            return;
+        incomingEntries = incomingEntries.concat([record]);
+        if (retainingSnapshot)
+            return;
+        if (entries.length === 0)
+            publishIncoming();
+        else if (!clipboardPublishBatch.running)
+            clipboardPublishBatch.start();
+    }
+
+    function queueVisibleThumbnails() {
+        if (!clipboardWindow.visible)
+            return;
+        for (const item of clipboardList.contentItem.children) {
+            if (item.visible && typeof item.queueThumbnailIfNeeded === "function")
+                item.queueThumbnailIfNeeded();
         }
     }
 
-    function queueThumbnail(index) {
+    function queueThumbnail(key) {
+        if (!clipboardWindow.visible || (!ClipboardLoadState.stableKey(key)
+                && (!legacySnapshotValid || listLoading)))
+            return;
         const nextState = ClipboardLoadState.enqueueThumbnail(
-            thumbnailQueue, thumbnailKnown, index);
+            thumbnailQueue, thumbnailKnown, key);
         thumbnailQueue = nextState.queue;
         thumbnailKnown = nextState.known;
         runNextThumbnail();
@@ -739,11 +831,16 @@ Singleton {
                 || !clipboardWindow.visible)
             return;
 
-        activeThumbnailIndex = thumbnailQueue[0];
+        const key = thumbnailQueue[0];
         thumbnailQueue = thumbnailQueue.slice(1);
+        if (!entries.some(entry => entry.key === key)) {
+            Qt.callLater(() => root.runNextThumbnail());
+            return;
+        }
+        activeThumbnailKey = key;
         activeThumbnailPath = "";
         thumbnailProcess.exec(
-            [root.backend, "thumb", String(root.activeThumbnailIndex)]);
+            [root.backend, "thumb", root.activeThumbnailKey]);
     }
 
     IpcHandler {
@@ -753,7 +850,7 @@ Singleton {
             && panel.opacity >= 0.99
             && clipboardList.count > 0
             && clipboardList.currentItem !== null
-            && clipboardList.currentItem.opacity >= 0.99
+            && clipboardList.currentItem.visible
         readonly property int diagnosticThumbnailCandidateCount: Object.keys(root.thumbnailKnown).length
         readonly property int diagnosticThumbnailReadyCount: root.entries.filter(entry =>
             entry && entry.thumb && String(entry.thumb).length > 0).length
@@ -801,6 +898,16 @@ Singleton {
         }
     }
 
+    Timer {
+        id: clipboardPublishBatch
+        interval: 16
+        repeat: false
+        onTriggered: {
+            if (clipboardWindow.visible && !root.listStopping && !root.retainingSnapshot)
+                root.publishIncoming();
+        }
+    }
+
     Connections {
         target: BarState
         function onRevisionChanged() {
@@ -841,12 +948,15 @@ Singleton {
             onStreamFinished: root.activeThumbnailPath = text.trim()
         }
         onExited: (exitCode, exitStatus) => {
+            const wasStopping = root.thumbnailStopping;
             root.thumbnailStopping = false;
-            if (exitCode === 0 && root.activeThumbnailPath.length > 0) {
+            if (!wasStopping && exitCode === 0 && root.activeThumbnailPath.length > 0) {
                 root.entries = ClipboardLoadState.updateThumbnail(
-                    root.entries, root.activeThumbnailIndex, root.activeThumbnailPath);
+                    root.entries, root.activeThumbnailKey, root.activeThumbnailPath);
+                root.incomingEntries = ClipboardLoadState.updateThumbnail(
+                    root.incomingEntries, root.activeThumbnailKey, root.activeThumbnailPath);
             }
-            root.activeThumbnailIndex = -1;
+            root.activeThumbnailKey = "";
             root.activeThumbnailPath = "";
             Qt.callLater(() => root.runNextThumbnail());
         }
@@ -877,7 +987,10 @@ Singleton {
         }
     }
 
-    Process { id: selectProcess }
+    Process {
+        id: selectProcess
+        onExited: (exitCode, exitStatus) => root.finishSelection(exitCode, exitStatus)
+    }
 
     Process {
         id: deleteProcess
@@ -1063,6 +1176,15 @@ Singleton {
                             visible: root.detailOpen
                         }
 
+                        Text {
+                            text: root.selectionMessage || "SUPER+C"
+                            visible: root.selectionMessage.length > 0
+                                || (BarState.standardShortcutMode && parent.width >= 230)
+                            color: root.selectionMessage.startsWith("Copy failed") ? Theme.urgent : Theme.muted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 8
+                        }
+
                         Rectangle {
                             Layout.preferredWidth: 30
                             Layout.preferredHeight: 26
@@ -1198,7 +1320,7 @@ Singleton {
                         anchors.fill: parent
                         visible: !root.detailOpen
                     model: ScriptModel {
-                        objectProp: "index"
+                        objectProp: "key"
                         values: root.filteredEntries()
                     }
                     clip: true
@@ -1214,7 +1336,7 @@ Singleton {
                         required property var modelData
                         required property int index
                         width: ListView.view.width
-                        opacity: 0
+                        readonly property bool binaryRow: Boolean(modelData && modelData.binary)
                         readonly property string thumbnailPath: modelData && modelData.thumb
                             ? String(modelData.thumb) : ""
                         readonly property bool hasThumbnail: thumbnailPath.length > 0
@@ -1228,35 +1350,21 @@ Singleton {
                                 && (rowMouse.containsMouse || viewMouse.containsMouse
                                     || deleteMouse.containsMouse)
                                 ? Theme.subtleHover : Theme.popupBackground)
-                        height: hasThumbnail
+                        // Reserve thumbnail geometry before lazy decoding so
+                        // newly arriving image pixels cannot move other rows.
+                        height: binaryRow
                             ? thumbnailSize + 20
                             : Math.max(40, Math.round(44 * root.effectiveTextScale / 100))
                         color: previewBackground
 
                         function queueThumbnailIfNeeded() {
-                            if (modelData && modelData.binary === true
-                                    && thumbnailPath.length === 0)
-                                root.queueThumbnail(modelData.index);
+                            if (binaryRow && thumbnailPath.length === 0)
+                                root.queueThumbnail(modelData.key);
                         }
 
-                        Component.onCompleted: {
-                            queueThumbnailIfNeeded();
-                            opacity = 1;
-                        }
+                        Component.onCompleted: queueThumbnailIfNeeded()
                         onModelDataChanged: queueThumbnailIfNeeded()
-
-                        Behavior on opacity {
-                            enabled: FlyoutManager.animationsEnabled
-                            SequentialAnimation {
-                                PauseAnimation {
-                                    duration: Math.min(Math.max(row.index, 0), 12) * 18
-                                }
-                                NumberAnimation {
-                                    duration: 110
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
-                        }
+                        ListView.onReused: queueThumbnailIfNeeded()
 
                         RowLayout {
                             anchors.fill: parent
@@ -1266,14 +1374,28 @@ Singleton {
                                 + (viewButton.visible ? 36 : 0)
                             spacing: 12
 
-                            Image {
-                                visible: row.hasThumbnail
-                                Layout.preferredWidth: row.hasThumbnail ? row.thumbnailSize : 0
-                                Layout.preferredHeight: row.hasThumbnail ? row.thumbnailSize : 0
-                                source: row.hasThumbnail ? "file://" + row.thumbnailPath : ""
-                                fillMode: Image.PreserveAspectFit
-                                asynchronous: true
-                                cache: true
+                            Item {
+                                visible: row.binaryRow
+                                Layout.preferredWidth: row.binaryRow ? row.thumbnailSize : 0
+                                Layout.preferredHeight: row.binaryRow ? row.thumbnailSize : 0
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: thumbnailImage.status !== Image.Ready
+                                    text: ""
+                                    color: Theme.muted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Math.max(12, Math.round(18 * root.effectiveIconScale / 100))
+                                }
+
+                                Image {
+                                    id: thumbnailImage
+                                    anchors.fill: parent
+                                    source: row.hasThumbnail ? "file://" + row.thumbnailPath : ""
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    cache: true
+                                }
                             }
 
                             Text {
@@ -1438,22 +1560,6 @@ Singleton {
                         font.pixelSize: Math.max(9,
                             Math.round(12 * root.effectiveTextScale / 100))
 
-                        SequentialAnimation on opacity {
-                            running: loadingLabel.visible && FlyoutManager.animationsEnabled
-                            loops: Animation.Infinite
-                            NumberAnimation {
-                                from: 0.45
-                                to: 1
-                                duration: 520
-                                easing.type: Easing.InOutSine
-                            }
-                            NumberAnimation {
-                                from: 1
-                                to: 0.45
-                                duration: 520
-                                easing.type: Easing.InOutSine
-                            }
-                        }
                     }
 
                     Text {

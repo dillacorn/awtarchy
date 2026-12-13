@@ -289,6 +289,7 @@ bindsym $super+t exec bash $trial/ipc.sh themes toggle
 bindsym $super+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
 bindsym $super+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
 bindsym $super+Shift+e exec foot yazi
+bindsym --no-repeat $super+Shift+a exec ~/.local/bin/awtarchy launch
 bindsym $super+$alt+a exec python3 $trial/toggle-utility.py default-apps
 # Hyprland SUPER+SPACE dismisses the first popup; no launcher substitution.
 bindsym $super+space exec bash $trial/ipc.sh notifications hideFirstPopup
@@ -522,6 +523,7 @@ mode "noalt" {
     bindsym $super+b exec python3 $HOME/.config/awtarchy/scripts/default_applications.py launch browser
     bindsym $super+e exec env QT_QPA_PLATFORMTHEME=qt5ct:qt6ct python3 $HOME/.config/awtarchy/scripts/default_applications.py launch file-manager
     bindsym $super+Shift+e exec foot yazi
+    bindsym --no-repeat $super+Shift+a exec ~/.local/bin/awtarchy launch
     bindsym $super+$alt+a exec python3 $trial/toggle-utility.py default-apps
     bindsym $super+space exec bash $trial/ipc.sh notifications hideFirstPopup
     bindsym $super+Shift+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
@@ -638,6 +640,7 @@ mode "vm" {
     bindsym $super+$alt+q kill
     bindsym $super+$alt+f floating toggle
     bindsym $super+$alt+p exec bash $trial/ipc.sh launcher toggle
+    bindsym --no-repeat $super+$alt+Shift+a exec ~/.local/bin/awtarchy launch
     bindsym $super+$alt+a exec python3 $trial/toggle-utility.py default-apps
     bindsym $super+$alt+c exec foot --app-id awtarchy-qalc --title Qalc qalc -s 'autocalc on'
     bindsym $super+$alt+Control+v exec python3 $trial/toggle-utility.py wiremix
@@ -690,6 +693,7 @@ mode "vm" {
 # Sizes use the same per-output percentages as Hyprland.
 for_window [app_id="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
 for_window [class="^btop$"] floating enable, resize set 80 ppt 85 ppt, move position center
+for_window [app_id="^awtarchy-management$"] floating enable, resize set 80 ppt 85 ppt, move position center
 for_window [app_id="^awtarchy-opencode-float$"] floating enable, resize set 80 ppt 85 ppt, move position center
 for_window [app_id="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center
 for_window [class="^maccel$"] floating enable, resize set 90 ppt 96 ppt, move position center

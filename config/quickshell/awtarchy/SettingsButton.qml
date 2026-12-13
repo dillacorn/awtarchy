@@ -1,14 +1,21 @@
 import QtQuick
+import QtQuick.Controls
 
 Rectangle {
     id: root
 
     property string label: ""
+    property string tooltip: ""
     property bool active: false
     property bool available: true
     property int textSize: 10
     property int horizontalPadding: 14
     signal clicked()
+
+    Accessible.name: tooltip.length > 0 ? tooltip : label
+    ToolTip.visible: root.visible && buttonMouse.containsMouse && root.tooltip.length > 0
+    ToolTip.delay: 350
+    ToolTip.text: root.tooltip
 
     implicitWidth: Math.max(28, buttonLabel.implicitWidth + horizontalPadding)
     implicitHeight: 26
