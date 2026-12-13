@@ -163,7 +163,9 @@ resolve_item() {
     ITEM_BINARY=false
 
     if [[ "$token" =~ ^id:([0-9]+):([0-9a-f]{40}|-)$ ]]; then
-        ITEM_RAW="${BASH_REMATCH[1]}"
+        # Cliphist decodes the complete input and splits at the first tab.
+        # A bare ID followed by a here-string newline is not a valid integer.
+        ITEM_RAW="${BASH_REMATCH[1]}"$'\t'
         if [[ "${BASH_REMATCH[2]}" != - ]]; then
             ITEM_BINARY=true
             ITEM_THUMB_KEY="${BASH_REMATCH[2]}"

@@ -50,10 +50,15 @@ case "${1:-}" in
     printf '199\tolder clipboard entry\n'
     ;;
   decode)
-    IFS= read -r input
-    case "$input" in
+    # Cliphist reads all stdin and parses the first tab-delimited field.
+    # Preserve newlines to reject a bare ID plus LF just like the real parser.
+    IFS= read -r -d '' input || true
+    id="${input%%$'\t'*}"
+    [[ "$id" =~ ^[0-9]+$ ]] || exit 1
+    case "$id" in
       200) printf '%s' 'newest clipboard entry' ;;
       199) printf '%s' 'older clipboard entry' ;;
+      198) printf '\211PNG\r\n\032\n\000fixture' ;;
       999) exit 25 ;;
       *) sed -E 's/^[0-9]+\t//' <<<"$input" ;;
     esac
@@ -172,12 +177,22 @@ fi
   || fail 'failed stable selection cleared the clipboard'
 env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" \
   AWTARCHY_CLIPBOARD_DELETE_FILE="$delete_capture" "$BACKEND" delete id:199:-
-[[ "$(<"$delete_capture")" == 199 ]] || fail 'stable delete used a changed positional row'
+[[ "$(<"$delete_capture")" == $'199\t' ]] || fail 'stable delete used a changed positional row'
 if env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" \
     AWTARCHY_CLIPBOARD_DELETE_FILE="$delete_capture" "$BACKEND" delete 'id:200:../bad'; then
   fail 'malformed stable identifier was accepted'
 fi
-[[ "$(<"$delete_capture")" == 199 ]] || fail 'invalid identity invoked deletion'
+[[ "$(<"$delete_capture")" == $'199\t' ]] || fail 'invalid identity invoked deletion'
+[[ "$(env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" "$BACKEND" decode id:200:-)" == 'newest clipboard entry' ]] \
+  || fail 'stable text detail could not decode native ID'
+if env PATH="${TMPD}/bin:${PATH}" cliphist decode <<<200 >/dev/null 2>&1; then
+  fail 'decoder fixture accepted a bare numeric ID with newline'
+fi
+image_key="id:198:$(printf '%040d' 0)"
+printf '\211PNG\r\n\032\n\000fixture' >"${TMPD}/expected-image"
+env PATH="${TMPD}/bin:${PATH}" XDG_RUNTIME_DIR="${TMPD}/runtime" \
+  AWTARCHY_CLIPBOARD_COPY_FILE="$copy_capture" "$BACKEND" select "$image_key"
+cmp "$copy_capture" "${TMPD}/expected-image" || fail 'binary selection changed payload bytes'
 [[ -z "$(find "${TMPD}/runtime" -name 'clipboard-decode.*' -print -quit)" ]] \
   || fail 'decoded clipboard data was left in a named runtime file'
 

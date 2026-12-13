@@ -27,6 +27,8 @@ case "${1:-}" in
     printf '299\t[[ binary data 8 KiB image/png ]]\n'
     ;;
   decode)
+    IFS= read -r -d '' input || true
+    [[ "${input%%$'\t'*}" == 299 ]] || exit 1
     printf 'decode\n' >>"$AWTARCHY_CLIPBOARD_TEST_LOG"
     printf 'fake image bytes'
     ;;
@@ -81,7 +83,8 @@ jq -s -e \
 [[ ! -s "$log" ]] \
   || fail 'listing clipboard metadata eagerly decoded an image thumbnail'
 
-first_path="$(env "${common_env[@]}" "$BACKEND" thumb 1)"
+image_key="$(jq -r 'select(.binary) | .key' <<<"$list_output")"
+first_path="$(env "${common_env[@]}" "$BACKEND" thumb "$image_key")"
 [[ -n "$first_path" && -s "$first_path" ]] \
   || fail 'lazy thumbnail request did not produce a readable cached image'
 
@@ -93,7 +96,6 @@ second_path="$(env "${common_env[@]}" "$BACKEND" thumb 1)"
 [[ "$(grep -c '^magick$' "$log")" -eq 1 ]] \
   || fail 'cached thumbnail was rendered more than once'
 
-image_key="$(jq -r 'select(.binary) | .key' <<<"$list_output")"
 stable_path="$(env "${common_env[@]}" "$BACKEND" thumb "$image_key")"
 [[ "$stable_path" == "$first_path" ]] || fail 'stable thumbnail key did not reuse the original cache'
 cached_list="$(env "${common_env[@]}" "$BACKEND" list)"
