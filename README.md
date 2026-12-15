@@ -35,6 +35,7 @@ Awtarchy is intended for users comfortable with TTY login, shell commands, and A
 - [AI_MANAGEMENT.md](docs/AI_MANAGEMENT.md) — optional local inference, coding clients and scoped MCP.
 - [cachyos-compatibility.md](docs/cachyos-compatibility.md) — compatibility and limitations.
 - [optional_packages.md](extra_notes/optional_packages.md) — optional applications and packages.
+- [Steam_Launch_Options_Wayland_Hyprland.md](extra_notes/Steam_Launch_Options_Wayland_Hyprland.md) — Steam, Heroic and other Proton launcher options for native libinput mouse curves, plus Hyprland gaming examples.
 
 Run `awtarchy` with no arguments for the maintenance menu.
 

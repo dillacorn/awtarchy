@@ -17,5 +17,7 @@ configuration stays in its existing `~/.config/sway/`, `~/.config/umbriel/`,
 and `~/.config/hypr/` locations. Older Sway `awtarchy-trial` paths remain supported. Umbriel uses
 `~/.config/umbriel/awtarchy`, retaining older trial files as a fallback.
 
+All three compositors share the [Libinput / Maccel Manager](../UPDATING.md#libinput--maccel-manager). The embedded mouse guides use X 1600 DPI, Y 1890 DPI, Y/X 1.18125 and -1° rotation; native custom curves are supported by Hyprland and Umbriel, while Sway supports flat/adaptive speed.
+
 Do not install by copying this source tree manually. Use the Awtarchy
 compositor manager so dependency, ownership, and preservation checks apply.

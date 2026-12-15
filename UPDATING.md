@@ -182,9 +182,42 @@ is also available.
 
 - Hyprland and Umbriel support sampled native acceleration curves.
 - Sway supports flat/adaptive speed only; custom curves are skipped.
-- Curves approximate Maccel's scalar movement; Y/X ratio, rotation and
-  unbounded acceleration cannot be reproduced safely. Raw-input games may
-  ignore compositor acceleration.
+- Maccel-reference editing uses the original parameters and automatically
+  searches libinput's uniform sampling grid to reduce sampled scalar gain
+  error. Edit the **Maccel input** column. The read-only **Libinput equivalent**
+  column contains calculated equivalents, not individual libinput settings:
+  libinput uses a custom curve instead of Maccel's separate parameters.
+  Input DPI is a calibration reference, not a hardware control.
+  Optional mouse correction advice is calculated from the selected profile
+  and shown only for non-default Y/X or rotation, assuming the source mouse
+  had equal X/Y DPI and zero rotation. Saving a curve never changes hardware
+  DPI, Y/X or rotation. To change the reference Y/X or rotation, import
+  a revised profile or enter it manually through the Maccel conversion entry.
+- In the editor, **v / Details** shows the exact serialized point spacing and output
+  points, plus sampled conversion error. A 1:1 scalar model has an exact
+  constant-gain proof; a near 1:1 match has at most 1% sampled relative gain
+  error, including directional speed changes from firmware Y/X correction.
+  Accuracy classifications and numerical differences are available in
+  Details, without warnings during ordinary editing or saving. A native-only
+  profile without reference parameters is not labeled as a Maccel match.
+  These are model comparisons, not physical equivalence guarantees or
+  uniform sensitivity changes. Estimated X DPI shows low-
+  and high-speed effective sensitivity, with a separate peak only when
+  different from high-speed sensitivity. Jump is a native Awtarchy mode:
+  its offset is device counts/ms (default 20), not a normalized Maccel
+  offset. Existing Jump values retain their units and meaning.
+  **t / Advanced: edit libinput curve** switches to direct point editing;
+  **t / Reference** returns to the
+  independent reference draft. Native edits are retained until explicitly
+  regenerated with **r**. Save uses the currently displayed draft; custom
+  points are not reverse-fitted to invented Maccel parameters. Flat/adaptive
+  already expose the native speed setting.
+- Existing saved native curves are not changed automatically. Open the
+  reference editor and explicitly save to adopt the new conversion. Curves
+  approximate Maccel's scalar movement; sampled error is not a physical
+  measurement. Native libinput cannot apply an independent Y/X multiplier
+  or sensor rotation in this curve; use compatible mouse hardware for
+  those corrections. Unbounded acceleration is not supported.
 - At login and when opening the manager, Maccel-loaded sessions select flat
   input at zero speed (Hyprland also uses its raw-input baseline). Sessions
   without Maccel restore the last saved native profile, including on EACv2.
@@ -193,6 +226,61 @@ is also available.
   If a runtime or device-specific override prevents verification, the manager
   reports the problem. Loading/unloading Maccel mid-session requires reopening
   the manager or logging in again.
+
+### Matching Maccel with mouse hardware
+
+Only profiles with non-default Y/X or rotation need additional hardware
+correction to reproduce those settings. For example, a source profile with
+equal hardware DPI, no hardware rotation, Maccel input DPI 1600, Y/X
+**1.18125** and rotation -1° would use **1600 X DPI, 1890 Y DPI, and -1°
+sensor rotation** without Maccel. These are example values, not defaults or
+requirements. The calculation is Y DPI = X DPI × Maccel Y/X.
+
+If your mouse supports the correction, use the calculated values in its
+own utility or onboard profile. Keep the converted curve's input DPI equal
+to the reference X DPI. If your mouse
+only offers coarser DPI or rotation steps, use the closest supported value
+and check its actual Y/X ratio and rotation direction. The manager shows
+the equivalent settings for your imported profile when saving, and has a
+**Match Maccel Y/X and rotation** help entry.
+
+These settings match the intended axis ratio and angle, not necessarily
+every accelerated movement: Maccel applies Y/X after calculating speed,
+while mouse firmware scales the input before libinput calculates speed.
+Diagonal/vertical thresholds, sampling, and rounding can differ. Avoid
+double correction when returning to a Maccel kernel: either use an equal-DPI,
+zero-rotation hardware profile with the Maccel corrections, or use Maccel
+Y/X = 1 and rotation = 0 with the hardware corrections enabled.
+
+Updates install the revised manager; existing personal profiles and mouse
+firmware settings are not reset. For an older Maccel profile, explicitly
+change Y/X and rotation in Maccel and re-import if you want different
+reference values.
+
+### Using native libinput in Proton games
+
+Select GE-Proton and add this in Steam > game Properties > General > Launch Options:
+
+```bash
+PROTON_ENABLE_WAYLAND=1 WAYLANDDRV_RAWINPUT=0 gamemoderun %command%
+```
+
+For **Heroic Games Launcher**, select GE-Proton and open the game's
+Settings > Advanced > Environment Variables. Add each name and value separately:
+
+| Variable | Value |
+| --- | --- |
+| `PROTON_ENABLE_WAYLAND` | `1` |
+| `WAYLANDDRV_RAWINPUT` | `0` |
+
+Other launchers (such as Lutris or Bottles) should set the same variables in
+the game's environment if using a compatible Proton runner. Outside Steam,
+do not enter `%command%`. GameMode is optional: use the launcher's GameMode
+setting or `gamemoderun` as a command wrapper with no wrapper arguments, not
+both. Do not set `gamemoderun` as an environment variable. Restart the game.
+The native Wine Wayland backend and support for these variables are required.
+See the [gaming launch options guide](extra_notes/Steam_Launch_Options_Wayland_Hyprland.md)
+for other input paths and existing launch options.
 
 ## Optional private development source
 

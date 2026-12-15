@@ -95,7 +95,7 @@ Automated checks cover source and configuration; hardware-specific behavior stil
 | Cursor image/theme/size | Native Sway seat settings |
 | Browser picture-in-picture | Native floating/sticky rule, 25% size, bottom-right placement |
 | Interactive desktop zoom | Upstream limitation; no native equivalent to Hyprland's pointer-following magnification. Output scaling is not zoom. |
-| Mouse acceleration | Explicit `accel_profile flat`, `pointer_accel 0`, matching Hyprland; maccel remains independent |
+| Mouse acceleration | Flat/zero Maccel baseline; `awtarchy mouse` supports native flat/adaptive speed when Maccel is inactive. Custom curves are not supported by Sway. See [hardware and Proton guidance](../../UPDATING.md#libinput--maccel-manager). |
 | Fullscreen game tearing | `output * allow_tearing yes`, `max_render_time off`, app-level allow for Steam/Proton/gamescope and matched game classes; hardware/runtime verification required |
 | Quickshell workspace/monitor | Sway IPC tree counts hidden occupied workspaces; live test required |
 | Quickshell menus/power/notifications | Seven flyouts generated as layer-shell panels with output-local margins; power menu plus secondary shades use overlay layer to cover fullscreen windows; live testing required |

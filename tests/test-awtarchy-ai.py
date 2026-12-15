@@ -91,7 +91,7 @@ printf 'memory verified\n'
 '''
 assert "memory verified" in menu_shell(memory_probe)
 
-def menu_keys(keys, *, width=120, rows=30, body=None):
+def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=None):
     import errno
     import fcntl
     import pty
@@ -111,7 +111,7 @@ def menu_keys(keys, *, width=120, rows=30, body=None):
     process = subprocess.Popen(
         ["bash", "-c", cmd, "_", str(CLI), *menu_items],
         stdin=slave, stdout=slave, stderr=slave, preexec_fn=controlling_tty,
-        env={**os.environ, "TERM": "xterm", "NO_COLOR": "1"})
+        env={**os.environ, "TERM": term, "NO_COLOR": "1"})
     os.close(slave)
     output = bytearray()
     deadline = time.monotonic() + 12
@@ -135,12 +135,25 @@ def menu_keys(keys, *, width=120, rows=30, body=None):
         wait_for_prompt(0)
         for i, key in enumerate(keys):
             previous = output.count(b"q/Esc: back")
+            if isinstance(key, tuple):
+                new_rows, new_width, key = key
+                fcntl.ioctl(master, termios.TIOCSWINSZ,
+                            struct.pack("HHHH", new_rows, new_width, 0, 0))
             os.write(master, key)
             if i+1 < len(keys):
                 wait_for_prompt(previous)
+        if interrupt is not None:
+            os.killpg(process.pid, interrupt)
         while process.poll() is None and time.monotonic() < deadline:
             read_output()
-        assert process.wait(timeout=1) == 0, bytes(output)
+        try:
+            status = process.wait(timeout=1)
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError(f"Menu did not terminate: interrupt={interrupt}, output={bytes(output)!r}") from error
+        if interrupt is None:
+            assert status == 0, bytes(output)
+        else:
+            assert status in (-interrupt, 128 + interrupt), (status, bytes(output))
         while select.select([master], [], [], 0)[0]:
             before = len(output)
             read_output()
@@ -149,7 +162,12 @@ def menu_keys(keys, *, width=120, rows=30, body=None):
         return bytes(output).decode("utf-8", "replace")
     finally:
         if process.poll() is None:
-            process.kill()
+            # Kill the isolated PTY process group, not only its outer shell.
+            import signal
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             process.wait()
         os.close(master)
 
@@ -160,6 +178,50 @@ assert "RESULT=4" in menu_keys([b"5", b"\r"])
 assert "RESULT=0" in menu_keys([b"9", b"9", b"\r", b"\r"])
 assert "CANCELLED" in menu_keys([b"q"])
 assert "CANCELLED" in menu_keys([b"\x1b"])
+
+# Real SGR press/release events through the controlling PTY. All actions
+# continue through the existing keyboard-selected index and confirmation paths.
+def menu_click(row, column=8, button=0):
+    return f"\x1b[<{button};{column};{row}M\x1b[<{button};{column};{row}m".encode()
+
+def assert_mouse_menu(keys, result, **kwargs):
+    view = menu_keys(keys, **kwargs)
+    assert result in view.splitlines(), view
+    assert "\x1b[?1000h\x1b[?1006h" in view, view
+    assert "\x1b[?1006l\x1b[?1000l" in view, view
+    return view
+
+assert_mouse_menu([menu_click(5)], "RESULT=1")
+assert_mouse_menu([menu_click(3) + menu_click(8) + menu_click(9) + b"q"], "CANCELLED")
+assert_mouse_menu([menu_click(5, button=2) + b"\x1b[<0;8;4m" + b"q"], "CANCELLED")
+assert_mouse_menu([b"\x1b[<0;8;4M\x1b[<0;8;5m" + b"q"], "CANCELLED")
+assert_mouse_menu([b"\x1b[<65;8;4M", b"\r"], "RESULT=1")
+assert_mouse_menu([b"\x1b[A", menu_click(5)], "RESULT=9", rows=12)
+assert_mouse_menu([b"9", menu_click(5)], "RESULT=1")
+assert_mouse_menu([menu_click(5, column=110) + b"q"], "CANCELLED")
+assert_mouse_menu([b"\x1b[<9;8;4M" + b"q"], "CANCELLED")
+assert_mouse_menu([(20, 80, menu_click(5)), b"q"], "CANCELLED")
+assert_mouse_menu([b"q"], "CANCELLED")
+console_view = menu_keys([b"\r"], term="linux")
+assert "RESULT=0" in console_view and "\x1b[?1000h" not in console_view, console_view
+
+# Signals must leave the terminal mouse modes disabled even if a menu is blocked.
+import signal
+for interrupt in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    interrupted = menu_keys([], interrupt=interrupt)
+    assert "\x1b[?1006l\x1b[?1000l" in interrupted, interrupted
+
+# Unsafe wrapped/control-character frames must never expose stale hit regions.
+map_probe = r'''
+menu_mouse_active=1
+menu_list_draw "Title" 80 24 0 "" "" "0:Group" First Second Back >/dev/null
+[[ ${MENU_HIT_ROWS[4]} == 0 && ${MENU_HIT_ROWS[5]} == 1 ]]
+[[ -z ${MENU_HIT_ROWS[3]+present} ]]
+menu_list_draw "Title" 80 24 0 "" "" "" $'First\nextra' Second Back >/dev/null
+[[ ${#MENU_HIT_ROWS[@]} == 0 ]]
+printf 'hit regions verified\n'
+'''
+assert "hit regions verified" in menu_shell(map_probe)
 # Actual grouped AI menu, parent/child re-entry and selected-row restoration.
 # Only read-only state and the informational comparison action are mocked.
 ai_navigation = r'''

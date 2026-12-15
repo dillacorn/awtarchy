@@ -1487,27 +1487,60 @@ clear_screen() {
 }
 
 read_key() {
-  local key="" rest=""
+  local key="" rest="" output_var="${1:-}"
   IFS= read -rsn1 key </dev/tty || return 1
   if [[ $key == $'\033' ]]; then
     IFS= read -rsn2 -t 0.05 rest </dev/tty || true
     key+="$rest"
+    if [[ $rest == '[<' ]]; then
+      # Consume the SGR mouse report as one event, never as numeric keys.
+      local ch="" i
+      for ((i=0; i<32; i++)); do
+        if ! IFS= read -rsn1 -t 0.05 ch </dev/tty; then
+          key=invalid-mouse
+          break
+        fi
+        key+="$ch"
+        if [[ $ch == M || $ch == m ]]; then
+          break
+        fi
+      done
+      if (( i >= 32 )); then key=invalid-mouse; fi
+    fi
   fi
-  printf '%s' "$key"
+  if [[ -n $output_var ]]; then
+    printf -v "$output_var" '%s' "$key"
+  else
+    printf '%s' "$key"
+  fi
 }
 
 # Single-column numbered menus. Headings are presentation rows, not actions.
 # stdout is reserved for the selected zero-based index.
 declare -A MENU_POSITIONS=()
+declare -A MENU_HIT_ROWS=()
+
+# UTF-8 byte count conservatively bounds normal character-cell width.
+# A control character or possible wrap makes the frame keyboard-only.
+menu_mouse_line_fits() {
+  local LC_ALL=C line="$1" width="$2"
+  [[ $line != *[[:cntrl:]]* ]] && (( ${#line} < width ))
+}
 
 menu_list_draw() {
   local title="$1" width="$2" height="$3" index="$4" number="$5" feedback="$6" groups="$7"
   shift 7
   local -a items=("$@") menu_head_lines=() menu_help_lines=() menu_detail_lines=()
   local -a menu_rows=() menu_group_specs=()
-  local -A menu_group_titles=()
+  local -A menu_group_titles=() menu_row_actions=()
+  MENU_HIT_ROWS=()
   local count="${#items[@]}" limit selected_row=0 visible first last row i
   local spec group_index group_title marker shown row_text menu_reverse="" menu_reset=""
+  local actual_width="$width" help='Up/Down: move | Enter: select | Number + Enter | q/Esc: back'
+  local screen_row rendered_lines safe_mouse=1
+  if [[ ${menu_mouse_active:-0} == 1 ]]; then
+    help='Click: select | Wheel: move | Up/Down | Enter | Number + Enter | q/Esc: back'
+  fi
   # Keep the list compact even in a maximized terminal.
   (( width <= 100 )) || width=100
   limit=$((width - ${#count} - 8))
@@ -1521,7 +1554,7 @@ menu_list_draw() {
     menu_group_titles[$group_index]="$group_title"
   done
   mapfile -t menu_head_lines < <(printf '%s\n' "$title" | fold -s -w "$((width - 1))")
-  mapfile -t menu_help_lines < <(printf '%s\n' 'Up/Down: move | Enter: select | Number + Enter | q/Esc: back' | fold -s -w "$((width - 1))")
+  mapfile -t menu_help_lines < <(printf '%s\n' "$help" | fold -s -w "$((width - 1))")
   if (( ${#items[index]} > limit )); then
     mapfile -t menu_detail_lines < <(printf 'Selected: %s\n' "${items[index]}" | fold -s -w "$((width - 1))")
   fi
@@ -1542,6 +1575,7 @@ menu_list_draw() {
       if (( limit > 3 )); then shown="${shown:0:limit-3}..."; else shown="${shown:0:limit}"; fi
     fi
     printf -v row_text '  %s [%*d] %s' "$marker" "${#count}" "$((i+1))" "$shown"
+    menu_row_actions[${#menu_rows[@]}]="$i"
     menu_rows+=("$row_text")
   done
   # Keep complete disclosures and selected-label details even if a very
@@ -1553,6 +1587,21 @@ menu_list_draw() {
   last=$((first + visible))
   (( last <= ${#menu_rows[@]} )) || last="${#menu_rows[@]}"
   if (( last - first < visible )); then first=$((last-visible)); fi
+  # Map only visible actions; headings, gaps, details and footer are inert.
+  rendered_lines=$((${#menu_head_lines[@]} + last - first + ${#menu_detail_lines[@]} + ${#menu_help_lines[@]} + 3))
+  if [[ -n $number || -n $feedback ]]; then ((rendered_lines+=1)); fi
+  if (( rendered_lines >= height )); then safe_mouse=0; fi
+  for row_text in "${menu_head_lines[@]}" "${menu_rows[@]:first:last-first}" "${menu_detail_lines[@]}" "${menu_help_lines[@]}" "$feedback"; do
+    menu_mouse_line_fits "$row_text" "$actual_width" || safe_mouse=0
+  done
+  if [[ ${menu_mouse_active:-0} == 1 ]] && (( safe_mouse )); then
+    for ((row=first; row<last; row++)); do
+      if [[ -n ${menu_row_actions[$row]+present} ]]; then
+        screen_row=$((${#menu_head_lines[@]} + 2 + row - first))
+        MENU_HIT_ROWS[$screen_row]="${menu_row_actions[$row]}"
+      fi
+    done
+  fi
   if [[ -n ${TERM:-} && ${TERM:-} != dumb && -z ${NO_COLOR:-} ]]; then
     menu_reverse=$'\033[7m'
     menu_reset=$'\033[0m'
@@ -1583,6 +1632,8 @@ menu_list_draw() {
 }
 
 single_select_menu() {
+  # A subshell confines mouse mode and cleanup traps to this menu.
+  (
   local title="$1" default_index="$2" groups=""
   shift 2
   if [[ ${1:-} == --groups ]]; then
@@ -1591,9 +1642,20 @@ single_select_menu() {
     shift 2
   fi
   local -a items=("$@")
-  local index="$default_index" key="" width height dimensions
+  local index="$default_index" key="" menu_key="" width height dimensions
   local number="" feedback="" count="${#items[@]}"
+  local menu_mouse_active=0 pressed="" mouse_button mouse_x mouse_y mouse_end hit
+  local -A MENU_HIT_ROWS=()
+  local mouse_pattern=$'^\033\\[<([0-9]{1,4});([0-9]{1,4});([0-9]{1,4})(M|m)$'
   (( count > 0 )) || return 1
+  local menu_tty
+  if [[ -n ${TERM:-} && ${TERM:-} != dumb && ${TERM:-} != linux ]] && { exec {menu_tty}<>/dev/tty; } 2>/dev/null; then
+    trap 'printf "\033[?1006l\033[?1000l" >&"$menu_tty" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    if printf '\033[?1000h\033[?1006h' >&"$menu_tty"; then menu_mouse_active=1; fi
+  fi
   if [[ ! $index =~ ^(0|[1-9][0-9]*)$ ]] || (( index >= count )); then index=0; fi
   while true; do
     dimensions="$(stty size </dev/tty 2>/dev/null || true)"
@@ -1603,8 +1665,52 @@ single_select_menu() {
     if [[ ! $height =~ ^[1-9][0-9]*$ ]]; then height=24; fi
     clear_screen
     menu_list_draw "$title" "$width" "$height" "$index" "$number" "$feedback" "$groups" "${items[@]}" >/dev/tty
+    if [[ $dimensions != "$height $width" ]]; then MENU_HIT_ROWS=(); fi
     feedback=""
-    key="$(read_key)" || return 1
+    pressed=""
+    while true; do
+      # Do not spawn a blocking command substitution: traps must run in
+      # the process that owns mouse reporting.
+      read_key menu_key || return 1
+      key="$menu_key"
+      if [[ $key == invalid-mouse ]]; then pressed=""; continue; fi
+      if [[ $key != $'\033[<'* ]]; then break; fi
+      if (( ! menu_mouse_active )) || [[ ! $key =~ $mouse_pattern ]]; then
+        pressed=""
+        continue
+      fi
+      mouse_button=$((10#${BASH_REMATCH[1]}))
+      mouse_x=$((10#${BASH_REMATCH[2]}))
+      mouse_y=$((10#${BASH_REMATCH[3]}))
+      mouse_end="${BASH_REMATCH[4]}"
+      # A resize invalidates the old frame; redraw before accepting a click.
+      if [[ "$(stty size </dev/tty 2>/dev/null || true)" != "$dimensions" ]]; then
+        key=redraw
+        break
+      fi
+      if (( mouse_x < 1 || mouse_x > width || mouse_x > 100 || mouse_y < 1 || mouse_y > height )); then
+        pressed=""
+        continue
+      fi
+      if [[ $mouse_end == M ]]; then
+        case "$mouse_button" in
+          0) pressed="${MENU_HIT_ROWS[$mouse_y]:-}" ;;
+          64) key=$'\033[A'; break ;;
+          65) key=$'\033[B'; break ;;
+          *) pressed="" ;;
+        esac
+        continue
+      fi
+      hit="${MENU_HIT_ROWS[$mouse_y]:-}"
+      # Only a matching left press/release can activate the visible action.
+      if (( mouse_button == 0 )) && [[ -n $pressed && $hit == "$pressed" ]]; then
+        index="$hit"
+        number=""
+        key=$'\r'
+        break
+      fi
+      pressed=""
+    done
     case "$key" in
       $'\033[A')
         number=""
@@ -1644,6 +1750,7 @@ single_select_menu() {
       q|Q|b|B|$'\033') return 1 ;;
     esac
   done
+  )
 }
 
 # Call in the owning shell. Use a fixed ID for stable action lists.
@@ -1715,6 +1822,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import fcntl
+from functools import lru_cache
 import json
 import math
 import os
@@ -1834,8 +1942,8 @@ def import_profile(saved, complete_missing=False):
     return mode, profile
 
 
-def curve(mode, values):
-    """Sample bounded scalar Maccel output speed, preserving the high-speed cap."""
+def maccel_model(mode, values):
+    """Reference scalar gain on normalized counts/ms (before hardware Y/X scaling)."""
     p = {name: number(values[name]) for name in COMMON + PARAMS[mode]}
     dpi = p["INPUT_DPI"]
     if not 0 < dpi <= 100000:
@@ -1849,6 +1957,7 @@ def curve(mode, values):
     cap = 1.0
     limit_speed = 0.0
     gain = lambda speed: 1.0
+    critical = []
     if mode == "linear":
         accel, offset, cap = (p[k] for k in PARAMS[mode])
         if accel < 0 or offset < 0 or cap < 0:
@@ -1861,6 +1970,7 @@ def curve(mode, values):
             change = abs(cap - 1)
             ratio = change / accel
             limit_speed = (2 * offset + ratio + math.sqrt(ratio**2 + 4 * offset * ratio)) / 2
+            critical = [offset, limit_speed]
             def gain(speed):
                 if speed <= offset:
                     return 1.0
@@ -1873,6 +1983,7 @@ def curve(mode, values):
         if cap > 1:
             k = decay / (cap - 1)
             limit_speed = offset + 8 / k
+            critical = [offset, offset + 1 / k, limit_speed]
             def gain(speed):
                 if speed <= offset:
                     return 1.0
@@ -1885,6 +1996,7 @@ def curve(mode, values):
         log_cap = math.log(cap)
         sharp = 16 if smooth == 0 else 0.5 / smooth
         limit_speed = sync * math.exp(log_cap / gamma) * (1 if sharp >= 16 else 4)
+        critical = [sync * math.exp(-log_cap / gamma), sync, limit_speed]
         def gain(speed):
             if speed <= 0:
                 return 1/cap
@@ -1901,26 +2013,107 @@ def curve(mode, values):
     min_gain = min(1, cap, 1/cap if mode == "synchronous" else 1)
     if not 0.01 <= base * min_gain or base * max(1, cap) > 8:
         raise ValueError("Resulting native gain outside supported range 0.01–8")
+    return norm, base, cap, limit_speed, gain, critical
+
+
+def curve_samples(model):
+    """Deterministic error probes: linear/log grids plus dense transition intervals."""
+    norm, base, cap, limit, gain, critical = model
+    if limit == 0:
+        return [(0., base), (1., base)]
+    raw_limit = limit / norm
+    speeds = {0., raw_limit, raw_limit * 2, raw_limit * 4, raw_limit * 16}
+    speeds.update(raw_limit * i / 512 for i in range(1, 513))
+    speeds.update(raw_limit * 2**(-24 + i / 16) for i in range(385))
+    for left, right in zip(critical, critical[1:]):
+        speeds.update((left + (right-left)*i/256) / norm for i in range(257))
+    for x in critical:
+        speeds.update(max(0., x / norm + raw_limit * i / 8192) for i in range(-32, 33))
+    return [(x, base * gain(x * norm)) for x in sorted(speeds)]
+
+
+def sampled_curve_error(step, points, samples):
+    return max(abs(gain_at(step, points, x) / expected - 1) for x, expected in samples)
+
+
+def curve(mode, values, *, legacy=False):
+    """Fit native points to the reference, retaining the old grid for saved metadata."""
+    # The editor redraws on navigation and resize; only numerical changes
+    # should repeat the search. Never hand out a mutable cached point list.
+    key = tuple(number(values[k]) for k in COMMON + PARAMS[mode])
+    step, points, base, cap = _curve_cached(mode, key, legacy)
+    return step, list(points), base, cap
+
+
+@lru_cache(maxsize=32)
+def _curve_cached(mode, key, legacy):
+    values = dict(zip(COMMON + PARAMS[mode], key))
+    step, points, base, cap = _fit_curve(mode, values, legacy=legacy)
+    return step, tuple(points), base, cap
+
+
+def _fit_curve(mode, values, *, legacy=False):
+    model = maccel_model(mode, values)
+    norm, base, cap, limit_speed, gain, critical = model
     if limit_speed == 0:
         return 1.0, [0.0, base], base, cap
     raw_limit = limit_speed / norm
     if not math.isfinite(raw_limit) or raw_limit > 1000:
         raise ValueError("Curve transition too far outside supported input-speed range")
-    # libinput permits at most 64 uniformly spaced points. Include two points
-    # in the terminal linear region so extrapolation does not amplify the jump.
-    step = max(0.1, math.ceil(raw_limit / 60 * 10) / 10)
+    # Include two terminal points with the intended asymptotic slope.
+    def points_for(step):
+        n = max(2, math.ceil(raw_limit / step) + 1)
+        if n + 1 > 64:
+            return None
+        points = [base * i * step * gain(i * step * norm) for i in range(n)]
+        points.append(points[-1] + base * cap * step)
+        if any(not math.isfinite(v) or not 0 <= v <= 10000 for v in points):
+            return None
+        return points
+
+    old_step = max(0.1, math.ceil(raw_limit / 60 * 10) / 10)
     if mode == "linear":
-        step = max(1.0, step)
-    n = max(2, math.ceil(raw_limit / step) + 1)
-    if n + 1 > 64:
-        raise ValueError("Curve exceeds libinput point limit")
-    points = [base * i * step * gain(i * step * norm) for i in range(n)]
-    # For bounded linear this is exactly the cap; natural/synchronous get a
-    # continuous asymptotic tail approximation beyond the sampled interval.
-    points.append(points[-1] + base * cap * step)
-    if any(not math.isfinite(v) or not 0 <= v <= 10000 for v in points):
+        old_step = max(1.0, old_step)
+    old_points = points_for(old_step)
+    if old_points is None:
         raise ValueError("Curve outside libinput limits")
-    return step, points, base, cap
+    if legacy:
+        return old_step, old_points, base, cap
+
+    # Search valid uniform grids, including ones aligned with the knee.
+    # Keep the legacy grid as a candidate so the sampled error cannot worsen.
+    minimum = max(.000001, raw_limit / 62)
+    steps = {old_step, raw_limit / 61}
+    steps.update(minimum * (1 + i / 32) for i in range(33))
+    for x in critical:
+        for i in range(1, 62):
+            for phase in (0., .5):
+                step = x / norm / (i + phase)
+                if minimum <= step <= max(old_step, minimum * 2):
+                    steps.add(step)
+    if mode == "linear" and len(critical) == 2:
+        # The midpoint need not coincide with a point; align the interpolation
+        # segment with the rapid part of the transition instead.
+        left, right = (x / norm for x in critical)
+        for fraction in (.25, .5, .75):
+            x = left + (right - left) * fraction
+            for i in range(1, 62):
+                for phase in (.25, .5, .75):
+                    step = x / (i + phase)
+                    if minimum <= step <= max(old_step, minimum * 2):
+                        steps.add(step)
+    samples = curve_samples(model)
+    # Score the serialized values, not unrounded Python doubles.
+    best = (float("inf"), old_step, old_points)
+    for step in sorted({old_step, *(math.ceil(x * 1e8) / 1e8 for x in steps if x >= minimum)}):
+        points = points_for(step)
+        if points is None:
+            continue
+        points = [float(fmt(v)) for v in points]
+        error = sampled_curve_error(step, points, samples)
+        if error < best[0]:
+            best = (error, step, points)
+    return best[1], best[2], base, cap
 
 
 def custom_profile(step, points):
@@ -2240,7 +2433,10 @@ def read_record(root, name):
     # preventing login or replacing the authoritative stored native curve.
     if "editor" in record:
         try:
-            if profile_spec(name, *editor_result(record["editor"])) != record["native"]:
+            # Accept exact pre-optimization curves too. Login must retain the
+            # stored native profile and its original Maccel inputs until save.
+            if (profile_spec(name, *editor_result(record["editor"], legacy=True)) != record["native"]
+                    and profile_spec(name, *editor_result(record["editor"])) != record["native"]):
                 raise ValueError("Stale editor metadata")
         except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
             record.pop("editor", None)
@@ -2281,6 +2477,54 @@ def plan_profile(root, name, requested, loaded, editor=None):
             "native": native, "effective": effective}
 
 
+def hardware_mouse_help(values=None):
+    if values is not None and values.get("YX_RATIO") == 1 and values.get("ANGLE_ROTATION") == 0:
+        return
+    print("\nOptional mouse correction for Maccel profiles:\n")
+    print("Only needed to reproduce non-default Y/X or rotation settings.")
+    print("For a source mouse with equal X/Y DPI and zero rotation, Y DPI = X DPI x Maccel Y/X.")
+    if values is not None:
+        try:
+            dpi = number(values["INPUT_DPI"])
+            ratio = number(values["YX_RATIO"])
+            rotation = number(values["ANGLE_ROTATION"])
+            y_dpi = number(dpi * ratio)
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            pass  # Guidance must not prevent saving a valid native curve.
+        else:
+            if dpi > 0 and ratio > 0:
+                print("\nIf source hardware has equal DPI and zero rotation:")
+                print(f"Your profile: X {fmt(dpi)} DPI, Y {fmt(y_dpi)} DPI, "
+                      f"rotation {fmt(rotation)} degrees (Y/X {fmt(ratio)}).")
+    print("\nHardware settings\n")
+    print("With Maccel inactive, use independent X/Y DPI or rotation in your mouse utility if supported.")
+    print("Keep the curve's input DPI at X DPI; use the nearest supported Y DPI if needed.")
+    print("Match rotation direction; hardware scaling can change the acceleration threshold.")
+    print("\nSwitching back to Maccel\n")
+    print("Avoid double correction: with hardware correction active, use Maccel Y/X 1 and rotation 0.")
+    print("Or switch to an equal-DPI, zero-rotation hardware profile when using Maccel corrections.")
+    print("\nAwtarchy does not change mouse firmware or saved Maccel parameters.\n")
+
+
+def proton_mouse_help():
+    print("\nGaming with native libinput (Maccel inactive):\n")
+    print("Raw mouse input can bypass your native acceleration curve.")
+    print("\nUse GE-Proton and set Steam > game Properties > General > Launch Options:\n")
+    print("  PROTON_ENABLE_WAYLAND=1 WAYLANDDRV_RAWINPUT=0 gamemoderun %command%\n")
+    print("GameMode is optional; omit gamemoderun if it is not installed.")
+    print("Keep existing game arguments and use only one %command%.")
+    print("\nHeroic: game Settings > Advanced > Environment Variables:")
+    print("  PROTON_ENABLE_WAYLAND = 1")
+    print("  WAYLANDDRV_RAWINPUT = 0\n")
+    print("Other launchers: set the same two variables in the game environment.")
+    print("Outside Steam, do not use %command% or gamemoderun as an environment variable.")
+    print("Optional GameMode: enable the launcher option OR use gamemoderun as a wrapper (no arguments).")
+    print("\nCompatibility")
+    print("Select GE-Proton and restart the game.")
+    print("Requires a Proton build supporting this option and the native Wayland backend.")
+    print("Native Linux games and other input paths may still bypass the curve.")
+
+
 def apply(root, names, profile=None, speed=0, automatic=False, editor=None):
     if not names:
         return
@@ -2300,6 +2544,13 @@ def apply(root, names, profile=None, speed=0, automatic=False, editor=None):
         for p in plans:
             print(f"  {p['name']}: {describe(p['native'])}" +
                   (" (Maccel remains active; flat input)" if loaded else ""))
+        if editor is not None and editor["mode"] not in ("flat", "adaptive", "saved"):
+            hardware_mouse_help(editor["values"])
+        elif editor is not None and isinstance(editor.get("reference"), dict):
+            values = editor["reference"].get("values")
+            if isinstance(values, dict):
+                hardware_mouse_help(values)
+        proton_mouse_help()
         # An explicit editor Save followed by choosing only the active
         # compositor is an intentional save flow. Other targets and the
         # non-editor interface retain explicit affirmative confirmation.
@@ -2441,18 +2692,18 @@ EDITOR_LABELS = {
     "no-accel": "Constant sensitivity", "jump": "Jump", "saved": "Saved curve",
 }
 FIELD_INFO = {
-    "INPUT_DPI": ("Hardware DPI", 100),
-    "SENS_MULT": ("Base sensitivity", .05),
+    "INPUT_DPI": ("Input DPI", 100),
+    "SENS_MULT": ("Sensitivity multiplier", .05),
     "ACCEL": ("Acceleration", .05),
-    "OFFSET": ("Threshold (normalized)", .5),
+    "OFFSET": ("Input offset", .5),
     "OUTPUT_CAP": ("Output cap", .05),
     "DECAY_RATE": ("Decay rate", .05),
     "LIMIT": ("Output cap", .05),
     "GAMMA": ("Gamma", .1),
     "SMOOTH": ("Smoothness", .05),
     "MOTIVITY": ("Motivity / cap", .05),
-    "SYNC_SPEED": ("Sync speed (normalized)", .5),
-    "JUMP_SPEED": ("Threshold (counts/ms)", .5),
+    "SYNC_SPEED": ("Sync speed", .5),
+    "JUMP_SPEED": ("Offset (counts/ms)", .5),
     "SPEED": ("Native speed", .1),
     "GAIN_SCALE": ("Gain multiplier", .05),
     "VELOCITY_SCALE": ("Threshold multiplier", .05),
@@ -2479,12 +2730,15 @@ def editor_fields(draft):
         return ("SPEED",)
     if mode == "saved":
         return ("INPUT_DPI", "GAIN_SCALE", "VELOCITY_SCALE")
+    # Axis and rotation are retained from the imported/manual Maccel
+    # reference. They are not adjustable libinput curve parameters.
+    fields = ("INPUT_DPI", "SENS_MULT")
     if mode == "jump":
-        return ("INPUT_DPI", "SENS_MULT", "JUMP_SPEED", "OUTPUT_CAP")
-    return ("INPUT_DPI", "SENS_MULT") + PARAMS[mode]
+        return fields + ("JUMP_SPEED", "OUTPUT_CAP")
+    return fields + PARAMS[mode]
 
 
-def editor_result(draft):
+def editor_result(draft, *, legacy=False):
     mode, p = draft["mode"], draft["values"]
     if mode in ("flat", "adaptive"):
         speed = number(p["SPEED"])
@@ -2513,10 +2767,13 @@ def editor_result(draft):
             raise ValueError("Scaled curve outside safe gain or point limits")
         return custom_profile(step, points), speed
     if mode == "jump":
+        if number(p["YX_RATIO"]) <= 0:
+            raise ValueError("Y/X ratio must be positive")
+        number(p["ANGLE_ROTATION"])
         base = number(p["SENS_MULT"]) * 1000 / dpi
         threshold, cap = number(p["JUMP_SPEED"]), number(p["OUTPUT_CAP"])
         if not .1 <= threshold <= 1000 or not 1 <= cap or not .01 <= base <= base*cap <= 8:
-            raise ValueError("Jump requires threshold 0.1-1000, cap >= 1 and gain 0.01-8")
+            raise ValueError("Jump requires offset 0.1-1000, cap >= 1 and gain 0.01-8")
         step = max(.1, math.ceil(threshold / 60 * 10) / 10)
         n = math.ceil(threshold / step) + 2
         points = [i * step * base * (cap if i * step + 1e-9 >= threshold else 1)
@@ -2524,7 +2781,7 @@ def editor_result(draft):
         if len(points) > 64 or max(points) > 10000:
             raise ValueError("Jump exceeds native curve limits")
     else:
-        step, points, _, _ = curve(mode, p)
+        step, points, _, _ = curve(mode, p, legacy=legacy)
     return custom_profile(step, points), 0.
 
 
@@ -2534,6 +2791,278 @@ def gain_at(step, points, speed):
     i = min(int(speed / step), len(points) - 2)
     fraction = speed / step - i
     return (points[i] + fraction * (points[i+1] - points[i])) / speed
+
+
+# A near match is an engineering tolerance, not an all-speed proof.
+# Use the unrounded sampled error when deciding whether to warn.
+CONVERSION_TOLERANCE = .01
+
+
+def conversion_accuracy(draft, result):
+    """Compare generated points to the reference, including axis scaling."""
+    from fractions import Fraction
+    mode, p = draft["mode"], draft["values"]
+    if mode == "saved":
+        reference = draft.get("reference")
+        if not isinstance(reference, dict) or reference.get("mode") not in (*MODES, "jump"):
+            return None
+        try:
+            return conversion_accuracy(reference, result)
+        except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
+            return None  # Unusable optional reference; preserve the native curve.
+    profile, _ = result
+    if mode not in (*MODES, "jump") or not profile.startswith("custom "):
+        return None
+    step_text, *point_text = profile.split()[1:]
+    step = float(step_text)
+    points = list(map(float, point_text))
+    ratio = number(p["YX_RATIO"])
+    if mode == "jump":
+        base = number(p["SENS_MULT"]) * 1000 / number(p["INPUT_DPI"])
+        cap = number(p["OUTPUT_CAP"])
+        threshold = number(p["JUMP_SPEED"])
+        constant = cap == 1
+        reference_gain = lambda x: base * (cap if x >= threshold else 1.)
+        speeds = {0., threshold, math.nextafter(threshold, 0.),
+                  math.nextafter(threshold, math.inf), threshold * 2}
+    else:
+        model = maccel_model(mode, p)
+        norm, base, cap, limit, gain, _ = model
+        constant = limit == 0
+        reference_gain = lambda x: base * gain(x * norm)
+        speeds = {x for x, _ in curve_samples(model)}
+    # A constant reference has an analytic all-speed proof: every serialized
+    # point lies on the same line, including the extrapolated terminal segment.
+    # Compare decimal values exactly, not a rounded display of sampled error.
+    rational_base = Fraction(str(p["SENS_MULT"])) * 1000 / Fraction(str(p["INPUT_DPI"]))
+    exact = constant and all(Fraction(v) == rational_base * i * Fraction(step_text)
+                             for i, v in enumerate(point_text))
+    if exact:
+        return {"exact": True, "scalar": 0., "directional": 0., "warning": None}
+    # Include native knots and interval midpoints, even for constant targets
+    # and hand-edited curves. For any direction the firmware scales speed
+    # between x*min(1,ratio) and x*max(1,ratio). On a piecewise-linear
+    # output curve, gain extrema in this interval occur at endpoints or knots.
+    knots = [i * step for i in range(len(points))]
+    if ratio <= 0 or not all(math.isfinite(x / ratio) and math.isfinite(x * ratio)
+                             for x in (*knots, *speeds)):
+        return {"exact": False, "scalar": math.inf, "directional": math.inf,
+                "warning": "WARNING: Directional comparison outside numerical range."}
+    for x in knots:
+        speeds.update((x, x / ratio))
+    for left, right in zip(knots, knots[1:]):
+        speeds.update(((left + right) / 2, (left + right) / (2 * ratio)))
+    if points[0] != 0:
+        scalar = directional = math.inf
+    else:
+        scalar = directional = 0.
+        for x in sorted(speeds):
+            expected = reference_gain(x)
+            scalar = max(scalar, abs(gain_at(step, points, x) / expected - 1))
+            low, high = sorted((x, x * ratio))
+            probes = [low, high]
+            probes.extend(k for k in knots if low < k < high)
+            directional = max(directional, *(abs(gain_at(step, points, v) / expected - 1)
+                                               for v in probes))
+        tail = (points[-1] - points[-2]) / step
+        tail_error = abs(tail / (base * cap) - 1)
+        scalar = max(scalar, tail_error)
+        directional = max(directional, scalar)
+    warning = None
+    if directional > CONVERSION_TOLERANCE:
+        if not math.isfinite(directional):
+            warning = "WARNING: Nonzero origin cannot match bounded Maccel gain."
+        elif scalar > CONVERSION_TOLERANCE:
+            warning = f"WARNING: Approximate conversion; sampled gain error {100*scalar:.2f}%."
+            if directional > scalar + 1e-9:
+                warning += f" With Y/X: {100*directional:.2f}%."
+        else:
+            warning = f"WARNING: Y/X scaling raises sampled directional error to {100*directional:.2f}%."
+    return {"exact": False, "scalar": scalar, "directional": directional, "warning": warning}
+
+
+def accuracy_summary(accuracy):
+    if accuracy is None:
+        return ""
+    if accuracy["exact"]:
+        return "1:1 scalar model | sampled error 0%"
+    error = accuracy["directional"]
+    if accuracy["warning"]:
+        return (f"Approximate match | sampled error {100*error:.2f}% (directional)"
+                if math.isfinite(error) else "Comparison unavailable")
+    return f"Near 1:1 | sampled error {100*error:.3f}% (within 1%)"
+
+
+def firmware_reference_lines(draft):
+    """Read-only assumptions for the conversion, not hardware controls."""
+    if draft["mode"] not in (*MODES, "jump"):
+        return []
+    p = draft["values"]
+    dpi = number(p["INPUT_DPI"])
+    ratio = number(p["YX_RATIO"])
+    rotation = number(p["ANGLE_ROTATION"])
+    y_dpi = number(dpi * ratio)
+    if dpi <= 0 or ratio <= 0:
+        raise ValueError("Invalid DPI or Y/X reference")
+    if ratio == 1 and rotation == 0:
+        return []
+    lines = ["Optional mouse correction (from Maccel)"]
+    if ratio != 1:
+        lines.append(f"Separate X/Y DPI: {fmt(dpi)} / {fmt(y_dpi)} (not supported by libinput)")
+    if rotation != 0:
+        lines.append(f"Sensor rotation: {fmt(rotation)} deg (not supported by libinput)")
+    return lines
+
+
+def editor_comparison(draft, result):
+    """Reference inputs versus the generated native profile (never live readback)."""
+    mode, p = draft["mode"], draft["values"]
+    profile, speed = result
+    native = {}
+    if mode in ("flat", "adaptive"):
+        native["SPEED"] = "speed " + fmt(speed)
+        return native, f"libinput: {profile} | speed {fmt(speed)}", [
+            "Direct libinput profile; no Maccel equivalent or estimated gain.",
+            f"accel_profile = {profile}", f"sensitivity = {fmt(speed)}",
+        ]
+    step_text, *point_text = profile.split()[1:]
+    step = float(step_text)
+    points = list(map(float, point_text))
+    first = gain_at(step, points, 0.)
+    tail = (points[-1] - points[-2]) / step
+    dpi = number(p["INPUT_DPI"])
+    norm = 1000 / dpi
+    native["INPUT_DPI"] = fmt(dpi) + " DPI"
+    if "SENS_MULT" in p:
+        native["SENS_MULT"] = fmt(number(p["SENS_MULT"]) * norm) + "x multiplier"
+    if mode == "linear":
+        native["ACCEL"] = fmt(number(p["ACCEL"]) * norm) + " coefficient"
+    if "OFFSET" in p:
+        native["OFFSET"] = fmt(number(p["OFFSET"]) / norm) + " counts/ms"
+    if mode == "natural":
+        native["DECAY_RATE"] = fmt(number(p["DECAY_RATE"]) * norm) + " coefficient"
+    for key in ("GAMMA", "SMOOTH"):
+        if key in p:
+            native[key] = fmt(number(p[key])) + " (curve shape)"
+    if "SYNC_SPEED" in p:
+        native["SYNC_SPEED"] = fmt(number(p["SYNC_SPEED"]) / norm) + " counts/ms"
+    for key in ("OUTPUT_CAP", "LIMIT", "MOTIVITY"):
+        if key in p:
+            native[key] = f"{tail:.6g}x fast"
+    if mode == "jump":
+        native["JUMP_SPEED"] = fmt(number(p["JUMP_SPEED"])) + " counts/ms"
+    if mode == "saved":
+        native["GAIN_SCALE"] = "points scaled"
+        native["VELOCITY_SCALE"] = "spacing " + step_text
+    summary = f"Native step {step_text} | {len(points)} pts"
+    lines = [
+        "Generated libinput profile (not live readback):",
+        f"accel_profile = custom | sensitivity = {fmt(speed)}",
+        f"Point spacing: {step_text} counts/ms | points: {len(points)} (maximum 64)",
+        f"Slow-motion multiplier: {fmt(first) if first is not None else 'undefined'} | Fast-motion multiplier: {fmt(tail)}",
+        "Libinput equivalent values are calculated, not separate libinput settings.",
+        "Libinput custom curves use regularly spaced input speeds and output speeds.",
+        "Point spacing is the interval between those input speeds.",
+        "A coefficient is the Maccel formula converted to device counts/ms.",
+        "A multiplier of 0.25 means one quarter of unaccelerated movement.",
+    ]
+    accuracy = conversion_accuracy(draft, result)
+    if accuracy is not None:
+        status = accuracy_summary(accuracy)
+        summary = status + " | " + summary
+        lines += [
+            status,
+            f"Sampled horizontal gain error: {100*accuracy['scalar']:.3f}%",
+            f"Sampled directional gain error: {100*accuracy['directional']:.3f}%",
+            "Near 1:1 means within 1% at sampled speeds, not an all-speed proof.",
+            "1:1 scalar model assumes the specified firmware settings.",
+            "Physical input timing, rounding and firmware are not verified.",
+            "These percentages compare movement multipliers at tested mouse speeds.",
+            "They are not a constant sensitivity change or a measured in-game result.",
+            "Horizontal means side-to-side motion; directional includes vertical and diagonal motion.",
+            "Sharp acceleration changes may be rounded by libinput's point interpolation.",
+            "If Y/X differs from 1, firmware scaling can also shift when acceleration begins.",
+            "Estimated X DPI describes effective sensitivity: slow = low-speed, peak = highest,",
+            "fast = high-speed limiting sensitivity. This does not change hardware DPI.",
+        ]
+        if accuracy["warning"]:
+            lines.append(accuracy["warning"].removeprefix("WARNING: "))
+    if mode == "jump":
+        lines.append("Jump is an Awtarchy mode; libinput interpolates the discontinuity.")
+    elif mode == "saved":
+        lines.append("Saved native curve; retained reference is independent."
+                     if accuracy is not None else "Saved native curve: original Maccel parameters are unknown.")
+    if mode in MODES or mode == "jump":
+        ratio = number(p.get("YX_RATIO", 1))
+        rotation = number(p.get("ANGLE_ROTATION", 0))
+        lines += ["", f"Maccel reference Y/X: {fmt(ratio)} | Rotation: {fmt(rotation)} deg"]
+        firmware = firmware_reference_lines(draft)
+        if firmware:
+            lines += firmware + [
+                "Suggested values assume equal original X/Y DPI and zero hardware rotation.",
+                "Set supported corrections in mouse software; Awtarchy does not apply them.",
+                "Firmware axis scaling precedes libinput speed estimation.",
+            ]
+        else:
+            lines.append("No additional axis or rotation correction is needed for this reference.")
+    lines += ["Raw-input games may ignore native acceleration.",
+              "", "Native output-speed points (index | input -> output, counts/ms):"]
+    lines += [f"{i:2d} | {fmt(i*step)} -> {value}" for i, value in enumerate(point_text)]
+    return native, summary, lines
+
+
+def editor_values_screen(screen, draft, result):
+    import curses
+    import textwrap
+    native, _, details = editor_comparison(draft, result)
+    mode = draft["mode"]
+    heading = "Maccel input" if mode in MODES else "Editor input"
+    lines = [f"{heading} | calculated libinput equivalent", ""]
+    for field in editor_fields(draft):
+        lines.append(f"{FIELD_INFO[field][0]}: {fmt(draft['values'][field])} | {native.get(field, 'not a native field')}")
+    lines += [""] + details
+    offset = 0
+    while True:
+        h, w = screen.getmaxyx()
+        screen.erase()
+        if h < 5 or w < 20:
+            return
+        page = h - 3
+        rows = [part for line in lines for part in (textwrap.wrap(line, w-1) or [""])]
+        offset = min(max(0, offset), max(0, len(rows)-page))
+        def put(y, text):
+            try:
+                screen.addnstr(y, 0, text, w-1)
+            except curses.error:
+                pass
+        put(0, "Maccel / libinput values (draft)")
+        for i, row in enumerate(rows[offset:offset+page], 1):
+            put(i, row)
+        put(h-2, f"{offset+1}-{min(offset+page,len(rows))}/{len(rows)} | Up/Down/PgUp/PgDn")
+        put(h-1, "[Esc] Back  |  [v] Back")
+        screen.refresh()
+        key = screen.get_wch()
+        if key == curses.KEY_MOUSE:
+            try:
+                _, x, y, _, buttons = curses.getmouse()
+            except curses.error:
+                continue
+            if buttons & getattr(curses, "BUTTON4_PRESSED", 0):
+                key = curses.KEY_UP
+            elif buttons & getattr(curses, "BUTTON5_PRESSED", 0):
+                key = curses.KEY_DOWN
+            elif buttons & curses.BUTTON1_CLICKED and y == h-1 and x < 22:
+                return
+        if key in ("\x1b", "v", "q", "\n", "\r", "\x03"):
+            return
+        if key == curses.KEY_DOWN:
+            offset += 1
+        elif key == curses.KEY_UP:
+            offset -= 1
+        elif key == curses.KEY_NPAGE:
+            offset += page
+        elif key == curses.KEY_PPAGE:
+            offset -= page
 
 
 def editor_graph(profile, dpi, width, height):
@@ -2557,8 +3086,12 @@ def editor_graph(profile, dpi, width, height):
     rows.append("       +" + "-"*width)
     rows.append("        0" + " " * max(1, width-len(fmt(xmax))-2) + fmt(xmax))
     if points[0] == 0:
-        summary = (f"Estimated DPI: first {gains[0]*dpi:.0f} | "
-                   f"max {max(tail, *gains)*dpi:.0f} | tail {tail*dpi:.0f}")
+        slow_dpi = f"{gains[0]*dpi:.0f}"
+        peak_dpi = f"{max(tail, *gains)*dpi:.0f}"
+        fast_dpi = f"{tail*dpi:.0f}"
+        summary = f"Estimated X DPI: slow {slow_dpi} | fast {fast_dpi}"
+        if peak_dpi != fast_dpi:
+            summary += f" | peak {peak_dpi}"
     else:
         summary = "Nonzero initial output: no bounded low-speed DPI estimate."
     return rows, summary
@@ -2581,7 +3114,8 @@ def draft_from_saved(root, name):
             try:
                 mode, values = import_profile(not module_loaded())
                 candidate = {"mode": mode, "values": values}
-                if editor_result(candidate) == (profile, speed):
+                if (editor_result(candidate, legacy=True) == (profile, speed)
+                        or editor_result(candidate) == (profile, speed)):
                     return candidate
             except (OSError, ValueError, KeyError, TypeError, ArithmeticError, subprocess.TimeoutExpired):
                 pass
@@ -2811,12 +3345,224 @@ def timed_preview(screen, root, result):
     return message
 
 
+def native_point_draft(draft, result):
+    profile, speed = result
+    if not profile.startswith("custom "):
+        raise ValueError("Flat and adaptive already edit native libinput speed.")
+    step, *points = map(float, profile.split()[1:])
+    return {"step": step, "points": points, "speed": speed,
+            "dpi": number(draft["values"]["INPUT_DPI"]), "origin": result}
+
+
+def native_point_result(state):
+    """Validate the serialized direct-edit curve before preview or save."""
+    step = float(fmt(number(state["step"])))
+    points = [float(fmt(number(v))) for v in state["points"]]
+    if (not .000001 <= step <= 1000 or not 2 <= len(points) <= 64
+            or points[0] != 0 or any(not 0 <= v <= 10000 for v in points)
+            or any(not .01 <= v/(i*step) <= 8 for i, v in enumerate(points) if i)
+            or not .01 <= (points[-1]-points[-2])/step <= 8):
+        raise ValueError("Use positive step, 2-64 points, zero origin and gain 0.01-8 (including tail).")
+    speed = number(state["speed"])
+    if not -1 <= speed <= 1:
+        raise ValueError("Native speed must be between -1 and 1")
+    return custom_profile(step, points), speed
+
+
+def native_point_saved(state, reference):
+    result = native_point_result(state)
+    if result == editor_result(reference):
+        return reference
+    # The exact native curve is authoritative. Keep a separate reference
+    # draft for later editing, not an invented inverse of the custom points.
+    draft = {"mode": "saved", "source": result[0], "speed": result[1],
+             "values": {"INPUT_DPI": state["dpi"], "GAIN_SCALE": 1., "VELOCITY_SCALE": 1.}}
+    if reference["mode"] in MODES or reference["mode"] == "jump":
+        draft["reference"] = {"mode": reference["mode"], "values": dict(reference["values"])}
+    elif reference["mode"] == "saved" and isinstance(reference.get("reference"), dict):
+        draft["reference"] = reference["reference"]
+    return draft
+
+
+def native_point_screen(screen, state, reference, preview_root=None):
+    """Direct native editing; t returns to the independent source draft."""
+    import curses
+    selected, offset, editing, notice = 0, 0, None, ""
+    while True:
+        h, w = screen.getmaxyx()
+        screen.erase()
+        def put(y, x, text, attr=0):
+            if 0 <= y < h and 0 <= x < w-1:
+                try:
+                    screen.addnstr(y, x, text, w-x-1, attr)
+                except curses.error:
+                    pass
+        put(0, 0, "Native libinput point editor (draft)", curses.A_BOLD)
+        if h < 15 or w < 60:
+            put(2, 0, "Resize to at least 60 x 15. [t] Reference | Esc cancel")
+            screen.refresh()
+            key = screen.get_wch()
+            if key == "t":
+                return "toggle", None
+            if key in ("\x1b", "q", "\x03"):
+                return "cancel", None
+            continue
+        result = None
+        try:
+            result = native_point_result(state)
+            _, summary, _ = editor_comparison(reference, result)
+        except (ValueError, ArithmeticError, KeyError, TypeError) as error:
+            result = None
+            summary = "Invalid draft: " + str(error)
+        put(1, 0, "Actual libinput step and output-speed points, not Maccel parameters.")
+        put(2, 0, summary)
+        put(3, 0, "[r] Regenerate from reference (discards direct edits)")
+        rows = [("Step (counts/ms)", state["step"])]
+        rows += [(f"Point {i:02d} @ {fmt(i*state['step'])}", value)
+                 for i, value in enumerate(state["points"])]
+        page = h-9
+        selected = max(0, min(selected, len(rows)-1))
+        offset = min(max(0, offset), max(0, len(rows)-page))
+        if selected < offset:
+            offset = selected
+        elif selected >= offset+page:
+            offset = selected-page+1
+        for row, (label, value) in enumerate(rows[offset:offset+page], offset):
+            y = 4+row-offset
+            text = editing if editing is not None and row == selected else fmt(value)
+            put(y, 0, f"{label:28} {text}", curses.A_REVERSE if row == selected else 0)
+            put(y, w-10, "[-] [+]")
+        put(h-5, 0, notice or f"Row {selected+1}/{len(rows)} | Point 0 stays zero.")
+        actions = "Arrows/Enter: edit  [a] Add last  [d] Drop last"
+        put(h-4, 0, actions)
+        can_preview = preview_root is not None and current() == "umbriel" and not module_loaded()
+        footer = "[s] Save  [t] Reference  [Esc] Cancel" + ("  [p] Preview" if can_preview else "")
+        put(h-3, 0, footer, curses.A_BOLD)
+        put(h-2, 0, "Custom profile speed setting has no effect on its curve.")
+        if editing is not None:
+            put(h-1, 0, "Type a number; Enter accepts, Esc cancels the field.")
+        screen.refresh()
+        key = screen.get_wch()
+        notice = ""
+        if editing is not None:
+            if key == "\x1b":
+                editing = None
+            elif key in ("\n", "\r", curses.KEY_ENTER):
+                try:
+                    value = number(editing)
+                except ValueError:
+                    notice = "Enter a finite number."
+                    continue
+                if selected == 0:
+                    state["step"] = value
+                elif selected > 1:
+                    state["points"][selected-1] = value
+                editing = None
+            elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
+                editing = editing[:-1]
+            elif isinstance(key, str) and key in "0123456789.-+eE" and len(editing) < 24:
+                editing += key
+            elif key == "\x03":
+                return "cancel", None
+            continue
+        if key == curses.KEY_MOUSE:
+            try:
+                _, x, y, _, buttons = curses.getmouse()
+            except curses.error:
+                continue
+            if buttons & getattr(curses, "BUTTON4_PRESSED", 0):
+                key = curses.KEY_UP
+            elif buttons & getattr(curses, "BUTTON5_PRESSED", 0):
+                key = curses.KEY_DOWN
+            elif buttons & curses.BUTTON1_CLICKED:
+                if 4 <= y < 4+min(page,len(rows)-offset):
+                    selected = offset+y-4
+                    key = curses.KEY_RIGHT if x >= w-6 else curses.KEY_LEFT if x >= w-10 else None
+                elif y == h-3:
+                    key = None
+                    for label, action in (("[s] Save", "s"), ("[t] Reference", "t"),
+                                          ("[Esc] Cancel", "\x1b"), ("[p] Preview", "p")):
+                        start = footer.find(label)
+                        if start >= 0 and start <= x < start+len(label):
+                            key = action
+                            break
+                elif y == h-4:
+                    key = None
+                    for label, action in (("[a] Add last", "a"), ("[d] Drop last", "d")):
+                        start = actions.index(label)
+                        if start <= x < start+len(label):
+                            key = action
+                            break
+                elif y == 3 and 0 <= x < len("[r] Regenerate from reference"):
+                    key = "r"
+                else:
+                    continue
+            else:
+                continue
+        if key in ("\x1b", "q", "\x03"):
+            return "cancel", None
+        if key == "t":
+            return "toggle", None
+        if key == "r":
+            # Explicitly discard direct edits and regenerate from current input.
+            replacement = native_point_draft(reference, editor_result(reference))
+            state.clear()
+            state.update(replacement)
+            selected = offset = 0
+        elif key == "s":
+            if result is not None:
+                return "save", native_point_saved(state, reference)
+            notice = "Correct invalid values before saving."
+        elif key == "p" and can_preview:
+            notice = timed_preview(screen, preview_root, result) if result is not None else "Correct invalid values first."
+        elif key in (curses.KEY_UP, curses.KEY_BTAB):
+            selected = (selected-1) % len(rows)
+        elif key in (curses.KEY_DOWN, "\t"):
+            selected = (selected+1) % len(rows)
+        elif key == curses.KEY_NPAGE:
+            selected = min(len(rows)-1, selected+page)
+        elif key == curses.KEY_PPAGE:
+            selected = max(0, selected-page)
+        elif key in ("\n", "\r", curses.KEY_ENTER) and selected != 1:
+            editing = ""
+        elif key in (curses.KEY_LEFT, curses.KEY_RIGHT, "-", "+", "=") and selected != 1:
+            direction = -1 if key in (curses.KEY_LEFT, "-") else 1
+            if selected == 0:
+                state["step"] = round(state["step"] + direction*.01, 8)
+            else:
+                state["points"][selected-1] = round(state["points"][selected-1] + direction*.01, 8)
+        elif key == "a" and len(state["points"]) < 64:
+            points = state["points"]
+            points.append(round(2*points[-1]-points[-2], 8))
+            selected = len(points)
+        elif key == "d" and len(state["points"]) > 2:
+            state["points"].pop()
+            selected = min(selected, len(state["points"]))
+
+
 def editor_screen(screen, draft, custom=True, preview_root=None):
     import curses
     modes = list(EDITOR_MODES if custom else ("flat", "adaptive"))
     if draft["mode"] == "saved":
         modes.append("saved")
     drafts = {draft["mode"]: draft}
+    native_drafts = {}
+    start_native = False
+    if draft["mode"] == "saved" and custom and isinstance(draft.get("reference"), dict):
+        reference = draft["reference"]
+        try:
+            if reference["mode"] not in (*MODES, "jump"):
+                raise ValueError("Invalid reference mode")
+            reference_result = editor_result(reference)
+            state = native_point_draft(draft, editor_result(draft))
+            # Preserve direct native edits when reopening a saved curve.
+            state["origin"] = reference_result
+            native_drafts[reference["mode"]] = state
+            draft = reference
+            drafts[draft["mode"]] = draft
+            start_native = True
+        except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
+            pass
     selected = 0
     editing = None
     notice = ""
@@ -2838,56 +3584,102 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
     while True:
         h, w = screen.getmaxyx()
         screen.erase()
-        put(0, 0, "Native libinput acceleration editor", curses.A_BOLD)
-        if h < 21 or w < 60:
-            put(2, 0, "Resize terminal to at least 60 x 21. Esc cancels.")
+        heading = ("Maccel reference editor (libinput backend)" if draft["mode"] in MODES
+                   else "Native libinput acceleration editor")
+        put(0, 0, heading, curses.A_BOLD)
+        fields = editor_fields(draft)
+        has_reference = draft["mode"] in (*MODES, "jump")
+        firmware_lines = []
+        if has_reference:
+            try:
+                firmware_lines = firmware_reference_lines(draft)
+            except (ValueError, KeyError, TypeError, ArithmeticError):
+                pass  # The invalid draft is reported below.
+        has_firmware = bool(firmware_lines)
+        minimum_height = max(21, len(fields) + 16 + len(firmware_lines))
+        if h < minimum_height or w < 60:
+            put(2, 0, f"Resize terminal to at least 60 x {minimum_height}. Esc cancels.")
             screen.refresh()
             if screen.get_wch() in ("\x1b", "q", "\x03"):
                 return None
             continue
-        fields = editor_fields(draft)
-        field_start = h-len(fields)-5
-        mode_row = field_start-1
+        # Reserve rows for the settings, the separate firmware guidance,
+        # and footer. Let the graph shrink before crowding those sections.
+        field_start = h-len(fields)-7-len(firmware_lines)
+        mode_row = field_start-2
+        label_width = 26 if w >= 80 else 20
+        value_width = 12 if w >= 80 else 11
+        control_x = label_width + value_width + 2
+        native_x = control_x + 9
         result = None
-        error = ""
+        native_fields = {}
         try:
             result = editor_result(draft)
+            native_fields, native_summary, _ = editor_comparison(draft, result)
             if result[0].startswith("custom "):
+                graph_height = mode_row-8
                 plot, summary = editor_graph(result[0], draft["values"]["INPUT_DPI"],
-                                             min(w-10, 100), mode_row-5)
-                put(1, 0, "Gain (output / input) vs input speed (counts/ms)")
-                for i, row in enumerate(plot):
-                    put(2+i, 0, row)
-                put(mode_row-1, 0, summary)
+                                             min(w-10, 100), max(2, graph_height))
+                if graph_height >= 3:
+                    put(2, 0, "Sensitivity multiplier vs mouse speed (counts/ms)")
+                    for i, row in enumerate(plot):
+                        put(3+i, 0, row)
+                put(mode_row-2, 0, summary)
             else:
-                put(3, 0, "Device-specific native profile; exact curve unavailable.")
-                put(4, 0, "Adjust the native speed below.")
+                put(2, 0, "Device-specific native profile; exact curve unavailable.")
+                put(4, 0, native_summary)
         except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
-            result, error = None, str(exc)
-            put(3, 0, "Invalid draft: " + error)
+            result = None
+            put(2, 0, "Invalid draft: " + str(exc))
         put(mode_row, 0, "Mode: " + EDITOR_LABELS[draft["mode"]], curses.A_REVERSE if selected == 0 else 0)
-        put(mode_row, w-10, "[<] [>]")
+        put(mode_row, control_x, "[<] [>]")
+        put(field_start-1, 0, "Maccel setting" if draft["mode"] in MODES else "Setting", curses.A_BOLD)
+        put(field_start-1, label_width+1, "Maccel input" if draft["mode"] in MODES else "Input", curses.A_BOLD)
+        put(field_start-1, native_x,
+            ("Libinput equivalent" if w >= 80 else "Libinput equiv.") if has_reference else "Libinput value",
+            curses.A_BOLD)
+        field_rows = {mode_row: 0}
         for i, key in enumerate(fields, 1):
             value = editing if selected == i and editing is not None else fmt(draft["values"][key])
-            put(field_start+i-1, 0, f"{FIELD_INFO[key][0]:26} {value}",
+            label = FIELD_INFO[key][0]
+            if key == "SENS_MULT" and len(label) > label_width:
+                label = "Sens. multiplier"
+            label = label[:label_width]
+            row = field_start+i-1
+            field_rows[row] = i
+            put(row, 0, f"{label:{label_width}} {value[:value_width]:{value_width}}",
                 curses.A_REVERSE if selected == i else 0)
-            put(field_start+i-1, w-10, "[-] [+]")
-        values = draft["values"]
+            equivalent = native_fields.get(key, "")
+            if len(equivalent) > w-native_x-1:
+                equivalent = equivalent.replace(" coefficient", " coeff.").replace(" (curve shape)", " (shape)")
+            put(row, native_x, equivalent)
+            put(row, control_x, "[-] [+]")
+        if has_firmware:
+            for i, line in enumerate(firmware_lines):
+                put(h-6-len(firmware_lines)+i, 0, line, curses.A_BOLD if i == 0 else 0)
         note = ("Maccel active: editing saved native profile only." if module_loaded()
                 else "Draft only; pointer changes after save approval.")
         if draft["mode"] == "saved":
-            note = "Legacy curve: DPI is an estimate; set your actual hardware DPI."
-        elif values.get("YX_RATIO", 1) != 1 or values.get("ANGLE_ROTATION", 0) != 0:
-            note = "Native curves cannot reproduce Y/X ratio or sensor rotation."
+            note = "Input DPI is an estimate; set your actual hardware DPI."
+        elif has_reference and not module_loaded():
+            note = ""
         put(h-5, 0, notice or note)
-        put(h-4, 0, "Raw-input games may ignore native acceleration.")
+        can_native = result is not None and result[0].startswith("custom ")
+        if can_native:
+            put(h-1, 0, "[t] Advanced: edit libinput curve", curses.A_BOLD)
         put(h-3, 0, "Up/Down select | Left/Right adjust | Enter type value")
         can_preview = preview_root is not None and current() == "umbriel" and not module_loaded()
-        put(h-2, 0, "[s] Save profile  [Esc] Cancel" + ("    [p] Preview" if can_preview else ""), curses.A_BOLD)
+        footer = "[s] Save profile  [Esc] Cancel" + ("    [p] Preview" if can_preview else "")
+        values_x = len(footer) + 2
+        put(h-2, 0, footer + "  [v] Details", curses.A_BOLD)
         if editing is not None:
             put(h-1, 0, "Type a number; Enter accepts, Esc cancels field.")
         screen.refresh()
-        key = screen.get_wch()
+        if start_native:
+            key = "t"
+            start_native = False
+        else:
+            key = screen.get_wch()
         notice = ""
         if editing is not None:
             if key in ("\x1b",):
@@ -2915,14 +3707,16 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
             elif buttons & getattr(curses, "BUTTON5_PRESSED", 0):
                 key = curses.KEY_DOWN
             elif buttons & curses.BUTTON1_CLICKED:
-                if mode_row <= y < field_start+len(fields):
-                    selected = y-mode_row
-                    if x >= w-6:
+                if y in field_rows:
+                    selected = field_rows[y]
+                    if control_x+4 <= x < control_x+7:
                         key = curses.KEY_RIGHT
-                    elif x >= w-10:
+                    elif control_x <= x < control_x+3:
                         key = curses.KEY_LEFT
                     else:
                         continue
+                elif y == h-1 and can_native and x < 35:
+                    key = "t"
                 elif y == h-2:
                     if 0 <= x < 16:
                         key = "s"
@@ -2930,6 +3724,8 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
                         key = "\x1b"
                     elif 34 <= x < 45 and can_preview:
                         key = "p"
+                    elif values_x <= x < values_x + len("[v] Details"):
+                        key = "v"
                     else:
                         continue
                 else:
@@ -2938,7 +3734,31 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
                 continue
         if key in ("\x1b", "q", "\x03"):
             return None
-        if key == "p" and can_preview:
+        if key == "t" and can_native:
+            state = native_drafts.get(draft["mode"])
+            if state is None:
+                state = native_point_draft(draft, result)
+                native_drafts[draft["mode"]] = state
+            else:
+                # Untouched native drafts follow reference edits. Explicit
+                # point edits remain separate until the user regenerates.
+                try:
+                    if native_point_result(state) == state["origin"]:
+                        state.update(native_point_draft(draft, result))
+                except ValueError:
+                    pass
+            action, saved = native_point_screen(screen, state, draft, preview_root)
+            if action == "save":
+                return saved
+            if action == "cancel":
+                return None
+            notice = "Reference draft active; native point edits retained separately."
+        elif key == "v":
+            if result is not None:
+                editor_values_screen(screen, draft, result)
+            else:
+                notice = "Correct the invalid draft before viewing values."
+        elif key == "p" and can_preview:
             if result is not None:
                 notice = timed_preview(screen, preview_root, result)
             else:
@@ -3030,14 +3850,15 @@ def convert(root):
     print(f"\n{mode.capitalize()} profile: {fmt(p['INPUT_DPI'])} DPI")
     print(f"Base: {base*p['INPUT_DPI']:.0f} DPI | Maximum: {base*cap*p['INPUT_DPI']:.0f} DPI")
     if p["YX_RATIO"] != 1 or p["ANGLE_ROTATION"] != 0:
-        print("Native curves cannot reproduce Y/X ratio or sensor rotation.")
+        hardware_mouse_help(p)
     print("The native profile is saved automatically after approval; no copying needed.")
-    apply(root, select_targets(root, profile), profile, 0)
+    draft = {"mode": mode, "values": p}
+    apply(root, select_targets(root, profile), profile, 0, editor=draft)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("status", "convert", "native", "login"))
+    parser.add_argument("action", choices=("status", "convert", "native", "login", "proton-help", "hardware-help"))
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("Run as the desktop user, never root")
@@ -3049,6 +3870,10 @@ def main():
             convert(root)
         elif args.action == "login":
             login(root)
+        elif args.action == "proton-help":
+            proton_mouse_help()
+        elif args.action == "hardware-help":
+            hardware_mouse_help()
         elif sys.stdin.isatty() and sys.stdout.isatty():
             native_editor(root)
         else:
@@ -3098,7 +3923,7 @@ mouse_management_menu() {
   mouse_login_apply || pause_menu
   while true; do
     engine="Native libinput"
-    items=("Mouse status" "Convert Maccel profile" "Configure native mouse")
+    items=("Mouse status" "Convert Maccel profile" "Configure native mouse" "Match Maccel Y/X and rotation" "Proton gaming: use native curve")
     if [[ -d /sys/module/maccel ]]; then
       engine="Maccel"
       if have maccel; then items+=("Open Maccel"); fi
@@ -3112,6 +3937,8 @@ mouse_management_menu() {
       "Mouse status") run_mouse_manager status || true ;;
       "Convert Maccel profile") run_mouse_manager convert || true ;;
       "Configure native mouse") run_mouse_manager native || true ;;
+      "Match Maccel Y/X and rotation") run_mouse_manager hardware-help || true ;;
+      "Proton gaming: use native curve") run_mouse_manager proton-help || true ;;
       "Open Maccel") maccel || true ;;
       *) return 0 ;;
     esac

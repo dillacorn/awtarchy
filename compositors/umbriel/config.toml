@@ -188,7 +188,7 @@ numlock_toggle = false
 # ───────────────────────────────────────────────────────────────────────────────
 
 # ──────────────────────────────────────────────────────────────
-# Game profiles @ 400 DPI w/ maccel
+# Example game profiles with Maccel
 # ──────────────────────────────────────────────────────────────
 
 # CS2 (Tactical - no accel)
@@ -206,12 +206,40 @@ numlock_toggle = false
 # maccel dillacorns setup:
 #   - Mode:              Linear
 #   - SENS_MULT:         0.40
-#   - Y/X Ratio:         1.18
+#   - Y/X Ratio:         1.18125   -- 1890 / 1600
 #   - INPUT_DPI:         1600
-#   - Angle Rotation:    -0.8
+#   - Angle Rotation:    -1
 #   - Accel:             1000
 #   - Offset:            15
 #   - OutputCap:         1.34
+#
+# Native libinput / mouse hardware equivalent:
+#   Open `awtarchy mouse` to convert the scalar acceleration curve.
+#   Hardware X DPI:      1600
+#   Hardware Y DPI:      1890
+#   Sensor rotation:     -1 degree
+#   Exact Y/X ratio:     1.18125 = 1890 / 1600
+#   The round Y DPI target works with mice supporting 10-DPI steps.
+#   Set independent DPI and rotation in your mouse utility, if supported.
+#   Keep the converted curve's input DPI at 1600 (X DPI).
+#   Hardware scaling precedes acceleration, so the full curve may differ.
+#   Do not apply both hardware and Maccel corrections simultaneously.
+#   On Maccel kernels, use equal hardware DPI and zero hardware rotation
+#   with the above Maccel settings, or set Maccel Y/X to 1 and rotation to 0
+#   if retaining hardware corrections.
+#
+#   Proton games using native libinput (GE-Proton, per-game Steam launch options):
+#   PROTON_ENABLE_WAYLAND=1 WAYLANDDRV_RAWINPUT=0 gamemoderun %command%
+#   GameMode is optional; omit gamemoderun if unavailable.
+#   Heroic: game Settings > Advanced > Environment Variables:
+#   PROTON_ENABLE_WAYLAND = 1
+#   WAYLANDDRV_RAWINPUT = 0
+#   Other launchers: set the same two variables in the game's environment.
+#   Outside Steam, do not use %command% or gamemoderun as an environment variable.
+#   Optional GameMode: use the launcher setting OR the gamemoderun wrapper (no arguments).
+#   Select GE-Proton and restart the game.
+#   Requires native Wine Wayland and a Proton build supporting the variable.
+#   Native Linux games and other raw-input paths may bypass libinput.
 
 # Stretched resolution Y/X ratio:
 #   Use this when playing a non-16:9 resolution stretched to a 16:9 display.
@@ -220,23 +248,23 @@ numlock_toggle = false
 #   This multiplies vertical sensitivity relative to horizontal sensitivity.
 #
 #   Simple formula:
-#     Y/X Ratio = display width / stretched resolution width
+#     Y/X Ratio = base Y/X ratio * display width / stretched resolution width
 #
 #   Common default guide values:
 #   - 16:9 native:       1.00     -- 1920x1080
 #   - 16:10 stretched:   1.11     -- 1728x1080 stretched to 1920x1080
 #   - 4:3 stretched:     1.33     -- 1440x1080 stretched to 1920x1080
 #
-#   dillacorn's preferred 1.18 baseline:
-#   - 16:9 native:       1.18     -- 1920x1080
-#   - 16:10 stretched:   1.31     -- 1728x1080 stretched to 1920x1080
-#   - 4:3 stretched:     1.57     -- 1440x1080 stretched to 1920x1080
+#   dillacorn's preferred 1.18125 baseline (X DPI 1600):
+#   - 16:9 native:       1.18125  -- Y DPI 1890; 1920x1080
+#   - 16:10 stretched:   1.3125   -- Y DPI 2100; 1728x1080 stretched to 1920x1080
+#   - 4:3 stretched:     1.575    -- Y DPI 2520; 1440x1080 stretched to 1920x1080
 #
 #   4:3 stretched example:
-#     1920 / 1440 = 1.33
+#     1920 / 1440 = 4/3; 1.18125 * 4/3 = 1.575
 #
 #   16:10 stretched example:
-#     1920 / 1728 = 1.11
+#     1920 / 1728 = 10/9; 1.18125 * 10/9 = 1.3125
 #
 #   This compensates for horizontal stretching so mouse movement feels closer
 #   to native 16:9.

@@ -16,6 +16,8 @@ and may need manual review. There is no separate repair menu action.
 
 From a local TTY, type `umbriel` with no arguments to enter the same upstream `start-umbriel` session. The user-local launcher delegates all non-TTY launches and arguments to `/usr/bin/umbriel`, so existing IPC commands retain their meaning. Ly remains optional.
 
+For native mouse curves, hardware DPI/rotation and Proton launch options, see the [Libinput / Maccel Manager](../../UPDATING.md#libinput--maccel-manager). Umbriel supports converted custom curves through `awtarchy mouse`.
+
 ## Managed paths
 
 - `~/.config/umbriel/config.toml` includes the native fragments in `~/.config/umbriel/awtarchy/config/`; Umbriel-only helpers live in `awtarchy/scripts/` and static files in `awtarchy/assets/`. Old managed root files are retained on migration.

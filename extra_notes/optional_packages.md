@@ -14,6 +14,8 @@ flatpak install com.brave.Browser
 ### Mouse Acceleration (raw accel alternative)
 https://www.maccel.org/
 
+Awtarchy's reference Maccel setup uses 1600 input DPI, Y/X 1.18125 (1890 / 1600), and -1° rotation. For native libinput, use independent X 1600 / Y 1890 DPI and -1° rotation in compatible mouse hardware. See [Libinput / Maccel Manager](../UPDATING.md#libinput--maccel-manager) for conversion, hardware limitations, and Proton launch options.
+
 ---
 
 ## 📁 File Management

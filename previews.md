@@ -4,6 +4,8 @@
 
 ![maccel-gruvbox](https://github.com/dillacorn/awtarchy/raw/main/previews/maccel-gruvbox.png)
 
+Maccel appearance preview (not current settings guidance). See [Matching Maccel with mouse hardware](UPDATING.md#matching-maccel-with-mouse-hardware) for the 1600 / 1890 DPI, Y/X 1.18125 and -1° rotation reference.
+
 ![pcmanfm-awtarchy-gruvbox](https://github.com/dillacorn/awtarchy/raw/main/previews/pcmanfm-awtarchy-gruvbox.png)
 
 ![pipboy](https://github.com/dillacorn/awtarchy/raw/main/previews/pipboy.png)
