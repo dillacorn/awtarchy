@@ -18,7 +18,7 @@ UTILITIES = {
         ("foot", "--app-id", "awtarchy-opencode-float", "--title", "awtarchy-opencode-float",
          "awtarchy", "ai", "launch", "--return-menu", "--continue"), False),
     "btop": (("btop",), ("foot", "--app-id", "btop", "--title", "btop", "btop"), True),
-    "maccel": (("maccel",), ("foot", "--app-id", "maccel", "maccel", "tui"), False),
+    "maccel": (("maccel",), ("foot", "--app-id", "maccel", "awtarchy", "mouse", "shortcut"), False),
     "wiremix": (("Wiremix",), ("foot", "--app-id", "Wiremix", "--title", "Wiremix",
                            "wiremix", "-p", "auto", "-f", "30"), True),
     "displays": (("wdisplays", "network.cycles.wdisplays"),

@@ -11,7 +11,7 @@
 #   launch_handler.sh <logical-name> "<launch command>"
 # Examples:
 #   launch_handler.sh wiremix  "foot --app-id wiremix wiremix"
-#   launch_handler.sh maccel   "foot --app-id maccel maccel"
+#   launch_handler.sh maccel   "foot --app-id maccel awtarchy mouse shortcut"
 #
 # Optional overrides:
 #   APP_CLASS_OVERRIDE="ExactClass" APP_TITLE_OVERRIDE="ExactTitle" APP_PROC_OVERRIDE="binaryname" launch_handler.sh name "cmd ..."
@@ -27,6 +27,12 @@ if [[ $# -lt 2 ]]; then
 fi
 APP_NAME="$1"
 LAUNCH_STR="$2"
+
+# Recognize the exact previously shipped command in preserved Hyprland
+# configurations. Do not replace customized launch commands.
+if [[ $APP_NAME == maccel && $LAUNCH_STR == 'foot --app-id maccel maccel' ]]; then
+  LAUNCH_STR='foot --app-id maccel awtarchy mouse shortcut'
+fi
 
 # -------- match hints --------
 APP_CLASS="${APP_CLASS_OVERRIDE:-$APP_NAME}"

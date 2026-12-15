@@ -20,6 +20,10 @@ exec(compile(source, "awtarchy:mouse_manager", "exec"), m.__dict__)
 class MouseManager(unittest.TestCase):
     def setUp(self):
         self.common = dict(INPUT_DPI=1600, SENS_MULT=.4, YX_RATIO=1.18125, ANGLE_ROTATION=-1.)
+        # These fixtures must behave identically from CI or a real terminal.
+        terminal = patch.object(m, "interactive_terminal", return_value=False)
+        terminal.start()
+        self.addCleanup(terminal.stop)
 
     def test_proton_mouse_help(self):
         with patch("builtins.print") as output:
@@ -511,22 +515,43 @@ class MouseManager(unittest.TestCase):
             with patch.object(curses, "getmouse", return_value=(0, 45, 20, 0, curses.BUTTON1_CLICKED)):
                 result = m.editor_screen(Screen([curses.KEY_MOUSE, "s"]), draft, False)
             self.assertEqual(m.editor_result(result), ("flat", .1))
-            self.assertIsNone(m.editor_screen(Screen([curses.KEY_RIGHT, "\x1b"]), m.editor_defaults("flat"), False))
+            self.assertEqual(m.editor_screen(Screen([curses.KEY_RIGHT, "\x1b"]), m.editor_defaults("flat"), False), ("revert", None))
+            for key in ("q", "b"):
+                self.assertIsNone(m.editor_screen(Screen([key]), m.editor_defaults("flat"), False))
+            with patch.object(curses, "getmouse", return_value=(0, 37, 26, 0, curses.BUTTON1_CLICKED)):
+                self.assertIsNone(m.editor_screen(Screen([curses.KEY_MOUSE]), m.editor_defaults("flat"), False))
             result = m.editor_screen(Screen([curses.KEY_RIGHT, "s"]), m.editor_defaults("flat"), False)
             self.assertEqual(m.editor_result(result), ("adaptive", 0.))
+            self.assertEqual(m.editor_screen(Screen(["S"]), draft, False), ("targets", draft))
+            with patch.object(curses, "getmouse", return_value=(0, 11, 26, 0, curses.BUTTON1_CLICKED)):
+                self.assertEqual(m.editor_screen(Screen([curses.KEY_MOUSE]), draft, False), ("targets", draft))
+            with patch.object(curses, "getmouse", side_effect=[
+                (0, 2, 4, 0, curses.BUTTON1_CLICKED),
+                (0, 2, 6, 0, curses.BUTTON1_CLICKED),
+            ]):
+                self.assertEqual(m.pick_rows(Screen([curses.KEY_MOUSE, curses.KEY_MOUSE]),
+                                             "Targets", ["hyprland", "umbriel"], 0, True), [0, 1])
+            self.assertIsNone(m.pick_rows(Screen(["\x1b"]), "Targets", ["hyprland"], 0, True))
 
             # Toggle into actual native values, change the step, toggle back
             # and re-enter. The original reference remains untouched.
             draft = m.editor_defaults("no-accel")
             result = m.editor_screen(Screen(["t", curses.KEY_RIGHT, "t", "t", "s"]), draft)
             self.assertEqual(m.editor_result(result), ("custom 1.01 0 1", 0.))
+            action, advanced = m.editor_screen(Screen(["t", "S"]), draft)
+            self.assertEqual(action, "targets")
+            self.assertEqual(m.editor_result(advanced), m.editor_result(draft))
             self.assertEqual(result["reference"], draft)
             # Reopening starts on the stored native draft, not regenerated.
             reopened = m.editor_screen(Screen(["s"]), result)
             self.assertEqual(m.editor_result(reopened), m.editor_result(result))
             regenerated = m.editor_screen(Screen(["r", "s"]), result)
             self.assertEqual(m.editor_result(regenerated), m.editor_result(draft))
-            self.assertIsNone(m.editor_screen(Screen(["t", "\x1b"]), draft))
+            self.assertEqual(m.editor_screen(Screen(["t", "\x1b"]), draft), ("revert", None))
+            for key in ("q", "b"):
+                self.assertIsNone(m.editor_screen(Screen(["t", key]), draft))
+            with patch.object(curses, "getmouse", return_value=(0, 48, 25, 0, curses.BUTTON1_CLICKED)):
+                self.assertIsNone(m.editor_screen(Screen(["t", curses.KEY_MOUSE]), draft))
             changed_point = m.editor_screen(
                 Screen(["t", curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_RIGHT, "s"]), draft)
             self.assertEqual(m.editor_result(changed_point), ("custom 1 0 1.01", 0.))
@@ -586,6 +611,7 @@ class MouseManager(unittest.TestCase):
                     self.assertEqual(frame[firmware_row+3], "")
                     self.assertEqual(frame[height-5], "")
                     self.assertEqual(frame[height-4], "")
+                    self.assertIn("[Esc] Revert [q/b] Back", frame[height-2])
                     self.assertTrue(any("Maccel setting" in row and "Maccel input" in row
                                         and "Libinput equiv" in row for row in frame))
                     self.assertFalse(any("WARNING:" in row or "sampled error" in row
@@ -774,6 +800,146 @@ class MouseManager(unittest.TestCase):
 
 
 
+    def test_mouse_shortcut_loaded_missing_and_failed(self):
+        body = launcher.split("\nmouse_shortcut() {", 1)[1].split("\nmouse_management_menu() {", 1)[0]
+        script = """
+set -euo pipefail
+log() { printf '%s\\n' "$*"; }
+mouse_maccel_loaded() { [[ $MODE != absent ]]; }
+mouse_maccel_available() { mouse_maccel_loaded && [[ $MODE != missing-command ]]; }
+maccel() { printf 'maccel %s\\n' "$*"; [[ $MODE == working ]]; }
+mouse_management_menu() { printf 'manager:%s\\n' "$*"; }
+mouse_shortcut() {""" + body + "\nmouse_shortcut\n"
+        user = {"user": "nobody"} if os.geteuid() == 0 else {}
+        for mode, expected in (
+            ("working", ["maccel tui"]),
+            ("absent", ["manager: native"]),
+            ("missing-command", ["manager:Maccel command unavailable; native profiles can be edited for later use. native"]),
+            ("failed", ["maccel tui", "manager:Maccel could not open; use the mouse manager. native"]),
+        ):
+            with self.subTest(mode=mode):
+                result = subprocess.run(["/bin/bash", "-c", script], env=dict(os.environ, MODE=mode),
+                                        capture_output=True, text=True, timeout=10, **user)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_installed_desktop_toggle_is_local(self):
+        import runpy
+        desktop = (ROOT / "local/share/applications/maccel.desktop").read_text()
+        self.assertIn("Exec=awtarchy mouse toggle\n", desktop)
+        command = ("foot", "--app-id", "maccel", "awtarchy", "mouse", "shortcut")
+        for name in ("sway", "umbriel"):
+            utilities = runpy.run_path(str(ROOT / "compositors" / name / "toggle-utility.py"))["UTILITIES"]
+            self.assertEqual(utilities["maccel"][:2], (("maccel",), command))
+        self.assertIn('foot --app-id maccel awtarchy mouse shortcut',
+                      (ROOT / "config/hypr/hyprland.lua").read_text())
+        handler = (ROOT / "config/hypr/scripts/launch_handler.sh").read_text()
+        preflight = handler.split("# -------- match hints --------", 1)[0]
+        for app, command_line, expected_line in (
+            ("maccel", "foot --app-id maccel maccel", "foot --app-id maccel awtarchy mouse shortcut"),
+            ("maccel", "foot --app-id maccel custom-mouse", "foot --app-id maccel custom-mouse"),
+            ("other", "foot --app-id maccel maccel", "foot --app-id maccel maccel"),
+        ):
+            result = subprocess.run(["/bin/bash", "-c", preflight + '\n'+ 'printf "%s\\n" "$LAUNCH_STR"',
+                                     "test", app, command_line], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), expected_line)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            root.chmod(0o755)
+            executable = root / "awtarchy"
+            executable.write_text(launcher)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            for name in ("bash", "python3"):
+                path = bin_dir / name
+                path.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+                path.chmod(0o755)
+            for name in ("curl", "wget", "git", "gh"):
+                path = bin_dir / name
+                path.write_text('#!/bin/sh\nprintf "unexpected network or repository access\\n" >&2\nexit 99\n')
+                path.chmod(0o755)
+            config = root / "config"
+            user = {"user": "nobody"} if os.geteuid() == 0 else {}
+            expected = {
+                "Hyprland": [str(config / "hypr/scripts/launch_handler.sh"), "maccel",
+                             "foot --app-id maccel awtarchy mouse shortcut"],
+                "sway": [str(config / "sway/awtarchy/scripts/toggle-utility.py"), "maccel"],
+                "umbriel": [str(config / "umbriel/awtarchy/scripts/toggle-utility.py"), "maccel"],
+            }
+            for name, argv in expected.items():
+                with self.subTest(name=name):
+                    env = dict(os.environ, HOME=tmp, USER="nobody", XDG_CONFIG_HOME=str(config),
+                               XDG_CURRENT_DESKTOP=name, PATH=str(bin_dir)+":/usr/bin:/bin")
+                    result = subprocess.run(["/bin/bash", str(executable), "mouse", "toggle"],
+                                            env=env, capture_output=True, text=True, timeout=10, **user)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), argv)
+                    self.assertEqual(result.stderr, "")
+
+    def test_native_editor_opens_current_and_retains_cancelled_target_draft(self):
+        root = pathlib.Path("/fixture")
+        draft = m.editor_defaults("flat")
+        updated = m.editor_defaults("adaptive")
+        with patch.object(m, "target", return_value=root), \
+             patch.object(m, "current", return_value="umbriel"), \
+             patch.object(m, "draft_from_saved", return_value=draft) as load, \
+             patch.object(m, "choose_rows") as choose, \
+             patch.object(m, "edit_native", side_effect=[("targets", updated), updated, None]) as edit, \
+             patch.object(m, "save_editor", side_effect=[False, True]) as save:
+            m.native_editor(root)
+            load.assert_called_once_with(root, "umbriel")
+            choose.assert_not_called()
+            self.assertEqual(edit.call_args_list[0].args[0], draft)
+            self.assertEqual(edit.call_args_list[1].args[0], updated)
+            self.assertEqual(edit.call_args_list[2].args[0], updated)
+            self.assertEqual(edit.call_args_list[2].kwargs["notice"], "Profile saved.")
+            self.assertEqual(save.call_count, 2)
+
+    def test_editor_session_repeated_saves_revert_and_back(self):
+        from copy import deepcopy
+        root = pathlib.Path("/fixture")
+        original = m.editor_defaults("flat")
+        saved = deepcopy(original)
+        saved["values"]["SPEED"] = .2
+        frames = []
+        def editor(draft, **kwargs):
+            frames.append((deepcopy(draft), kwargs["notice"]))
+            if len(frames) == 1:
+                draft["values"]["SPEED"] = .2
+                return draft
+            if len(frames) == 2:
+                draft["values"]["SPEED"] = .7
+                return ("revert", None)
+            if len(frames) == 3:
+                return ("targets", draft)
+            return None
+        with patch.object(m, "edit_native", side_effect=editor), \
+             patch.object(m, "save_editor", return_value=True) as save:
+            m.editor_session(root, original, preferred="hyprland", custom=False)
+        self.assertEqual(save.call_count, 2)
+        self.assertEqual(frames[1], (saved, "Profile saved."))
+        self.assertEqual(frames[2], (saved, "Unsaved changes discarded."))
+        self.assertEqual(frames[3], (saved, "Profile saved."))
+
+    def test_quick_save_never_falls_back_to_another_compositor(self):
+        root = pathlib.Path("/fixture")
+        draft = m.editor_defaults("flat")
+        with patch.object(m, "current", return_value="hyprland"), \
+             patch.object(m, "target", side_effect=ValueError("invalid target")), \
+             patch.object(m, "select_targets") as choose, patch.object(m, "apply") as apply:
+            with self.assertRaisesRegex(ValueError, "invalid target"):
+                m.save_editor(root, draft)
+            choose.assert_not_called()
+            apply.assert_not_called()
+        with patch.object(m, "current", return_value="hyprland"), \
+             patch.object(m, "interactive_terminal", return_value=True), \
+             patch.object(m, "select_targets", return_value=["umbriel"]) as choose, \
+             patch.object(m, "apply") as apply:
+            m.save_editor(root, ("targets", draft))
+            choose.assert_called_once_with(root, "flat", preferred="hyprland")
+            apply.assert_called_once_with(root, ["umbriel"], "flat", 0., editor=draft, editor_confirmed=True)
+
     def test_editor_target_defaults_and_explicit_selection(self):
         root = pathlib.Path("/fixture")
         profile = "custom 1 0 0.25"
@@ -800,7 +966,7 @@ class MouseManager(unittest.TestCase):
             self.assertEqual(m.select_targets(root, profile, "sway"), [])
             self.assertEqual(m.select_targets(root, "flat", "sway"), ["sway"])
 
-    def test_editor_enter_save_current_and_cancel(self):
+    def test_editor_one_key_save_current_and_cancel(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             path = root / m.RELATIVE["umbriel"]
@@ -817,7 +983,7 @@ class MouseManager(unittest.TestCase):
                  patch.object(m, "validate"), patch.object(m, "reload_and_verify") as reload:
                 for answers in (["q"], ["", "n"], ["", "q"]):
                     with patch("builtins.input", side_effect=answers):
-                        m.save_editor(root, draft)
+                        m.save_editor(root, ("targets", draft))
                     self.assertEqual(path.read_bytes(), original)
                     self.assertFalse(m.state_dir().exists())
                 with patch("builtins.input", return_value=""):
@@ -829,9 +995,9 @@ class MouseManager(unittest.TestCase):
                     m.save_editor(root, draft, preferred="umbriel")
                 self.assertEqual(path.read_bytes(), original)
                 self.assertFalse(m.state_dir().exists())
-                with patch("builtins.input", side_effect=["", "d", ""]) as prompt:
+                with patch("builtins.input", side_effect=AssertionError("unexpected prompt")) as prompt:
                     m.save_editor(root, draft)
-                self.assertEqual(prompt.call_count, 3)
+                prompt.assert_not_called()
                 self.assertEqual(m.read_setting("umbriel", path.read_text()),
                                  m.profile_spec("umbriel", profile, speed))
                 self.assertEqual(m.read_record(root, "umbriel")[1]["native"],

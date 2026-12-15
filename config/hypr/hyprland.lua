@@ -653,7 +653,7 @@ local vibrance_shader = "~/.config/hypr/scripts/vibrance_shader.sh"
 local hyprsunset_ctl = "~/.config/hypr/scripts/hyprsunset_ctl.sh"
 
 -- Terminal tools
-local maccel = "~/.config/hypr/scripts/launch_handler.sh maccel \"foot --app-id maccel maccel\""
+local maccel = "~/.config/hypr/scripts/launch_handler.sh maccel \"foot --app-id maccel awtarchy mouse shortcut\""
 local hyprmoncfg = "APP_NO_LAUNCH_IF_TILED=1 ~/.config/hypr/scripts/launch_handler.sh hyprmoncfg \"~/.config/hypr/scripts/default_terminal.sh --class hyprmoncfg -- hyprmoncfg\""
 local smtty = "~/.config/hypr/scripts/launch_handler.sh smtty \"~/.config/hypr/scripts/default_terminal.sh --class smtty -- smtty\""
 local btop = "~/.config/hypr/scripts/launch_handler.sh btop \"foot --app-id btop btop\""

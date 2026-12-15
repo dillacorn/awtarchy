@@ -1820,6 +1820,7 @@ libinput custom points are output speeds, not sensitivity multipliers.
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import difflib
 import fcntl
 from functools import lru_cache
@@ -2317,6 +2318,88 @@ def atomic_write(path, data, mode):
             os.unlink(temp)
 
 
+def pick_rows(screen, title, items, default=None, multiple=False):
+    """Keyboard and mouse share the same explicit selection actions."""
+    import curses
+    curses.mousemask(curses.ALL_MOUSE_EVENTS)
+    curses.mouseinterval(150)
+    selected = {default} if multiple and default is not None else set()
+    focus = default if default is not None else 0
+    while True:
+        h, w = screen.getmaxyx()
+        screen.erase()
+        def put(y, label, attr=0):
+            if y < h and w > 1:
+                try:
+                    screen.addnstr(y, 0, label, w-1, attr)
+                except curses.error:
+                    pass
+        if h < len(items)+6 or w < 40:
+            put(0, "Resize terminal. Esc cancels.")
+            screen.refresh()
+            if screen.get_wch() in ("\x1b", "q", "\x03"):
+                return None
+            continue
+        rows = [("[x] " if i in selected else "[ ] ") + label if multiple else label
+                for i, label in enumerate(items)]
+        if multiple:
+            rows.extend(("[a] Select all", "[Enter] Apply selected"))
+        rows.append("[Esc] Cancel")
+        put(0, title, curses.A_BOLD)
+        put(1, "Click / Space: toggle | Enter: apply" if multiple else "Click / Enter: select")
+        for i, label in enumerate(rows):
+            put(i+3, label, curses.A_REVERSE if i == focus else 0)
+        screen.refresh()
+        key = screen.get_wch()
+        if key == curses.KEY_MOUSE:
+            try:
+                _, x, y, _, buttons = curses.getmouse()
+            except curses.error:
+                continue
+            if buttons & getattr(curses, "BUTTON4_PRESSED", 0):
+                key = curses.KEY_UP
+            elif buttons & getattr(curses, "BUTTON5_PRESSED", 0):
+                key = curses.KEY_DOWN
+            elif buttons & curses.BUTTON1_CLICKED and 3 <= y < 3+len(rows) and 0 <= x < len(rows[y-3]):
+                focus = y-3
+                key = (" " if multiple and focus < len(items) else
+                       "a" if multiple and focus == len(items) else "\n")
+            else:
+                continue
+        if key in ("\x1b", "q", "\x03"):
+            return None
+        if key in (curses.KEY_UP, curses.KEY_BTAB):
+            focus = (focus-1) % len(rows)
+        elif key in (curses.KEY_DOWN, "\t"):
+            focus = (focus+1) % len(rows)
+        elif multiple and key == " " and focus < len(items):
+            selected.symmetric_difference_update({focus})
+        elif multiple and key == "a":
+            selected = set(range(len(items)))
+        elif key in ("\n", "\r", curses.KEY_ENTER):
+            if focus == len(rows)-1:
+                return None
+            if multiple:
+                if focus == len(items):
+                    selected = set(range(len(items)))
+                elif selected:
+                    return sorted(selected)
+            else:
+                return focus
+
+
+def interactive_terminal():
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def choose_rows(title, items, default=None, multiple=False):
+    import curses
+    try:
+        return curses.wrapper(pick_rows, title, items, default, multiple)
+    except curses.error as error:
+        raise ValueError(f"Terminal selector unavailable: {error}") from error
+
+
 def select_targets(root, profile, preferred=None):
     available = []
     for name in COMPOSITORS:
@@ -2334,6 +2417,11 @@ def select_targets(root, profile, preferred=None):
         raise ValueError("No compatible managed compositor configuration found")
     active = current()
     default = preferred if preferred in available else None
+    if interactive_terminal():
+        chosen = choose_rows("Save profile to selected compositors",
+                             [name + (" (current)" if name == active else "") for name in available],
+                             available.index(default) if default else None, multiple=True)
+        return [available[i] for i in chosen] if chosen is not None else []
     for index, name in enumerate(available, 1):
         print(f"  {index}. {name}" + (" (current)" if name == active else ""))
     print("  a. All compatible installed compositors")
@@ -2525,7 +2613,7 @@ def proton_mouse_help():
     print("Native Linux games and other input paths may still bypass the curve.")
 
 
-def apply(root, names, profile=None, speed=0, automatic=False, editor=None):
+def apply(root, names, profile=None, speed=0, automatic=False, editor=None, editor_confirmed=False):
     if not names:
         return
     loaded = module_loaded()
@@ -2539,7 +2627,9 @@ def apply(root, names, profile=None, speed=0, automatic=False, editor=None):
         return
     changes = [p for p in plans if p["old"] != p["new"] or p["old_record"] != p["new_record"]]
     active = current()
-    if not automatic:
+    if editor_confirmed and (automatic or editor is None):
+        raise ValueError("Explicit editor approval required")
+    if not automatic and not editor_confirmed:
         print("\nNative profile to save:")
         for p in plans:
             print(f"  {p['name']}: {describe(p['native'])}" +
@@ -2665,6 +2755,9 @@ def login(root):
 
 
 def choose_mode():
+    if interactive_terminal():
+        choice = choose_rows("Maccel mode", list(MODES))
+        return None if choice is None else MODES[choice]
     print("Maccel modes: " + ", ".join(MODES))
     mode = input("Mode: ").strip().lower()
     if mode not in MODES:
@@ -2674,6 +2767,8 @@ def choose_mode():
 
 def manual():
     mode = choose_mode()
+    if mode is None:
+        return None, None
     values = {}
     for key in COMMON + PARAMS[mode]:
         values[key] = number(input(key + ": "))
@@ -3384,10 +3479,10 @@ def native_point_saved(state, reference):
     return draft
 
 
-def native_point_screen(screen, state, reference, preview_root=None):
+def native_point_screen(screen, state, reference, preview_root=None, initial_notice=""):
     """Direct native editing; t returns to the independent source draft."""
     import curses
-    selected, offset, editing, notice = 0, 0, None, ""
+    selected, offset, editing, notice = 0, 0, None, initial_notice
     while True:
         h, w = screen.getmaxyx()
         screen.erase()
@@ -3399,12 +3494,14 @@ def native_point_screen(screen, state, reference, preview_root=None):
                     pass
         put(0, 0, "Native libinput point editor (draft)", curses.A_BOLD)
         if h < 15 or w < 60:
-            put(2, 0, "Resize to at least 60 x 15. [t] Reference | Esc cancel")
+            put(2, 0, "Resize to 60 x 15. [t] Reference [Esc] Revert [q/b] Back")
             screen.refresh()
             key = screen.get_wch()
             if key == "t":
                 return "toggle", None
-            if key in ("\x1b", "q", "\x03"):
+            if key == "\x1b":
+                return "revert", None
+            if key in ("q", "b", "\x03"):
                 return "cancel", None
             continue
         result = None
@@ -3436,9 +3533,10 @@ def native_point_screen(screen, state, reference, preview_root=None):
         actions = "Arrows/Enter: edit  [a] Add last  [d] Drop last"
         put(h-4, 0, actions)
         can_preview = preview_root is not None and current() == "umbriel" and not module_loaded()
-        footer = "[s] Save  [t] Reference  [Esc] Cancel" + ("  [p] Preview" if can_preview else "")
+        footer = "[s] Save [t] Reference [S] Targets [Esc] Revert [q/b] Back"
         put(h-3, 0, footer, curses.A_BOLD)
-        put(h-2, 0, "Custom profile speed setting has no effect on its curve.")
+        preview_label = "[p] Preview" if can_preview else ""
+        put(h-2, 0, preview_label or "Custom profile speed setting has no effect on its curve.", curses.A_BOLD if can_preview else 0)
         if editing is not None:
             put(h-1, 0, "Type a number; Enter accepts, Esc cancels the field.")
         screen.refresh()
@@ -3477,15 +3575,19 @@ def native_point_screen(screen, state, reference, preview_root=None):
             elif buttons & curses.BUTTON1_CLICKED:
                 if 4 <= y < 4+min(page,len(rows)-offset):
                     selected = offset+y-4
-                    key = curses.KEY_RIGHT if x >= w-6 else curses.KEY_LEFT if x >= w-10 else None
+                    key = (curses.KEY_RIGHT if w-6 <= x < w-3 else
+                           curses.KEY_LEFT if w-10 <= x < w-7 else
+                           "\n" if 29 <= x < w-10 else None)
                 elif y == h-3:
                     key = None
-                    for label, action in (("[s] Save", "s"), ("[t] Reference", "t"),
-                                          ("[Esc] Cancel", "\x1b"), ("[p] Preview", "p")):
+                    for label, action in (("[s] Save", "s"), ("[t] Reference", "t"), ("[S] Targets", "S"),
+                                          ("[Esc] Revert", "\x1b"), ("[q/b] Back", "q")):
                         start = footer.find(label)
                         if start >= 0 and start <= x < start+len(label):
                             key = action
                             break
+                elif y == h-2 and can_preview and 0 <= x < len(preview_label):
+                    key = "p"
                 elif y == h-4:
                     key = None
                     for label, action in (("[a] Add last", "a"), ("[d] Drop last", "d")):
@@ -3499,7 +3601,9 @@ def native_point_screen(screen, state, reference, preview_root=None):
                     continue
             else:
                 continue
-        if key in ("\x1b", "q", "\x03"):
+        if key == "\x1b":
+            return "revert", None
+        if key in ("q", "b", "\x03"):
             return "cancel", None
         if key == "t":
             return "toggle", None
@@ -3509,9 +3613,9 @@ def native_point_screen(screen, state, reference, preview_root=None):
             state.clear()
             state.update(replacement)
             selected = offset = 0
-        elif key == "s":
+        elif key in ("s", "S"):
             if result is not None:
-                return "save", native_point_saved(state, reference)
+                return ("save" if key == "s" else "targets"), native_point_saved(state, reference)
             notice = "Correct invalid values before saving."
         elif key == "p" and can_preview:
             notice = timed_preview(screen, preview_root, result) if result is not None else "Correct invalid values first."
@@ -3540,7 +3644,7 @@ def native_point_screen(screen, state, reference, preview_root=None):
             selected = min(selected, len(state["points"]))
 
 
-def editor_screen(screen, draft, custom=True, preview_root=None):
+def editor_screen(screen, draft, custom=True, preview_root=None, initial_notice=""):
     import curses
     modes = list(EDITOR_MODES if custom else ("flat", "adaptive"))
     if draft["mode"] == "saved":
@@ -3565,7 +3669,7 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
             pass
     selected = 0
     editing = None
-    notice = ""
+    notice = initial_notice
     curses.mousemask(curses.ALL_MOUSE_EVENTS)
     curses.mouseinterval(150)
     try:
@@ -3598,9 +3702,12 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
         has_firmware = bool(firmware_lines)
         minimum_height = max(21, len(fields) + 16 + len(firmware_lines))
         if h < minimum_height or w < 60:
-            put(2, 0, f"Resize terminal to at least 60 x {minimum_height}. Esc cancels.")
+            put(2, 0, f"Resize to 60 x {minimum_height}. [Esc] Revert [q/b] Back")
             screen.refresh()
-            if screen.get_wch() in ("\x1b", "q", "\x03"):
+            key = screen.get_wch()
+            if key == "\x1b":
+                return ("revert", None)
+            if key in ("q", "b", "\x03"):
                 return None
             continue
         # Reserve rows for the settings, the separate firmware guidance,
@@ -3658,23 +3765,24 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
             for i, line in enumerate(firmware_lines):
                 put(h-6-len(firmware_lines)+i, 0, line, curses.A_BOLD if i == 0 else 0)
         note = ("Maccel active: editing saved native profile only." if module_loaded()
-                else "Draft only; pointer changes after save approval.")
+                else "Draft only; [s] saves to the current compositor.")
         if draft["mode"] == "saved":
             note = "Input DPI is an estimate; set your actual hardware DPI."
         elif has_reference and not module_loaded():
             note = ""
         put(h-5, 0, notice or note)
         can_native = result is not None and result[0].startswith("custom ")
-        if can_native:
-            put(h-1, 0, "[t] Advanced: edit libinput curve", curses.A_BOLD)
         put(h-3, 0, "Up/Down select | Left/Right adjust | Enter type value")
         can_preview = preview_root is not None and current() == "umbriel" and not module_loaded()
-        footer = "[s] Save profile  [Esc] Cancel" + ("    [p] Preview" if can_preview else "")
-        values_x = len(footer) + 2
-        put(h-2, 0, footer + "  [v] Details", curses.A_BOLD)
+        footer = "[s] Save [S] Targets [Esc] Revert [q/b] Back"
+        extra = " ".join(label for label in ("[t] Advanced: edit libinput curve" if can_native else "",
+                                             "[v] Details", "[p] Preview" if can_preview else "") if label)
+        put(h-2, 0, footer, curses.A_BOLD)
+        put(h-1, 0, extra, curses.A_BOLD)
         if editing is not None:
             put(h-1, 0, "Type a number; Enter accepts, Esc cancels field.")
         screen.refresh()
+        entry_notice = notice if start_native else ""
         if start_native:
             key = "t"
             start_native = False
@@ -3713,26 +3821,33 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
                         key = curses.KEY_RIGHT
                     elif control_x <= x < control_x+3:
                         key = curses.KEY_LEFT
+                    elif selected and label_width+1 <= x < control_x:
+                        key = "\n"
                     else:
                         continue
-                elif y == h-1 and can_native and x < 35:
-                    key = "t"
+                elif y == h-1:
+                    key = None
+                    for label, action in (("[t] Advanced: edit libinput curve", "t"),
+                                          ("[v] Details", "v"), ("[p] Preview", "p")):
+                        start = extra.find(label)
+                        if start >= 0 and start <= x < start+len(label):
+                            key = action
+                            break
                 elif y == h-2:
-                    if 0 <= x < 16:
-                        key = "s"
-                    elif 18 <= x < 30:
-                        key = "\x1b"
-                    elif 34 <= x < 45 and can_preview:
-                        key = "p"
-                    elif values_x <= x < values_x + len("[v] Details"):
-                        key = "v"
-                    else:
-                        continue
+                    key = None
+                    for label, action in (("[s] Save", "s"), ("[S] Targets", "S"),
+                                          ("[Esc] Revert", "\x1b"), ("[q/b] Back", "q")):
+                        start = footer.find(label)
+                        if start >= 0 and start <= x < start+len(label):
+                            key = action
+                            break
                 else:
                     continue
             else:
                 continue
-        if key in ("\x1b", "q", "\x03"):
+        if key == "\x1b":
+            return ("revert", None)
+        if key in ("q", "b", "\x03"):
             return None
         if key == "t" and can_native:
             state = native_drafts.get(draft["mode"])
@@ -3747,11 +3862,15 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
                         state.update(native_point_draft(draft, result))
                 except ValueError:
                     pass
-            action, saved = native_point_screen(screen, state, draft, preview_root)
+            action, saved = native_point_screen(screen, state, draft, preview_root, entry_notice)
             if action == "save":
                 return saved
+            if action == "targets":
+                return ("targets", saved)
             if action == "cancel":
                 return None
+            if action == "revert":
+                return ("revert", None)
             notice = "Reference draft active; native point edits retained separately."
         elif key == "v":
             if result is not None:
@@ -3763,9 +3882,9 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
                 notice = timed_preview(screen, preview_root, result)
             else:
                 notice = "Correct the invalid draft before previewing."
-        elif key == "s":
+        elif key in ("s", "S"):
             if result is not None:
-                return draft
+                return draft if key == "s" else ("targets", draft)
             notice = "Correct the invalid draft before saving."
         elif key in (curses.KEY_UP, curses.KEY_BTAB):
             selected = (selected-1) % (len(fields)+1)
@@ -3785,21 +3904,56 @@ def editor_screen(screen, draft, custom=True, preview_root=None):
                 draft["values"][field] = round(draft["values"][field] + direction*FIELD_INFO[field][1], 8)
 
 
-def edit_native(draft, custom=True, preview_root=None):
+def edit_native(draft, custom=True, preview_root=None, notice=""):
     import curses
     try:
-        return curses.wrapper(editor_screen, draft, custom, preview_root)
+        return curses.wrapper(editor_screen, draft, custom, preview_root, notice)
     except curses.error as error:
         raise ValueError(f"Terminal editor unavailable: {error}") from error
 
 
 def save_editor(root, draft, preferred=None):
+    choose = isinstance(draft, tuple) and draft[0] == "targets"
+    if choose:
+        draft = draft[1]
     profile, speed = editor_result(draft)
-    targets = select_targets(root, profile, preferred=current() if preferred is None else preferred)
-    apply(root, targets, profile, speed, editor=draft)
+    active = current()
+    preferred = active if preferred is None else preferred
+    if not choose and active is not None and preferred == active:
+        # An explicit Save authorizes this compositor only. Never fall through
+        # to another compositor if the active configuration is invalid.
+        target(root, active)
+        apply(root, [active], profile, speed, editor=draft, editor_confirmed=True)
+        return True
+    targets = select_targets(root, profile, preferred=preferred)
+    if not targets:
+        return False
+    apply(root, targets, profile, speed, editor=draft,
+          editor_confirmed=interactive_terminal())
+    return True
 
 
-def native_editor(root):
+def editor_session(root, draft, preferred=None, custom=True, preview_root=None):
+    """Reopen the same draft after saving; Back alone returns to the manager."""
+    baseline = deepcopy(draft)
+    notice = ""
+    while True:
+        action = edit_native(draft, custom=custom, preview_root=preview_root, notice=notice)
+        if action is None:
+            return
+        if isinstance(action, tuple) and action[0] == "revert":
+            draft = deepcopy(baseline)
+            notice = "Unsaved changes discarded."
+            continue
+        draft = action[1] if isinstance(action, tuple) else action
+        if save_editor(root, action, preferred=preferred):
+            baseline = deepcopy(draft)
+            notice = "Profile saved."
+        else:
+            notice = "Target selection cancelled; draft retained."
+
+
+def native_editor(root, choose_profile=False):
     available = []
     for name in COMPOSITORS:
         try:
@@ -3809,28 +3963,29 @@ def native_editor(root):
             continue
     if not available:
         raise ValueError("No compatible managed compositor configuration found")
-    default = current() if current() in available else available[0]
-    if len(available) > 1:
-        print("Open native profile:")
-        for i, name in enumerate(available, 1):
-            print(f"  {i}. {name}" + (" (current)" if name == current() else ""))
-        choice = input(f"Profile to edit [Enter: {default}, q: cancel]: ").strip().lower()
-        if choice == "q":
+    active = current()
+    default = active if active in available else None
+    if choose_profile or default is None:
+        choice = choose_rows("Open native profile",
+                             [name + (" (current)" if name == active else "") for name in available],
+                             available.index(default) if default else None)
+        if choice is None:
             return
-        if choice:
-            if not choice.isdigit() or not 1 <= int(choice) <= len(available):
-                raise ValueError("Invalid profile selection")
-            default = available[int(choice)-1]
-    draft = edit_native(draft_from_saved(root, default), custom=default != "sway",
-                        preview_root=root if default == "umbriel" else None)
-    if draft is not None:
-        save_editor(root, draft, preferred=default)
+        default = available[choice]
+    editor_session(root, draft_from_saved(root, default), preferred=default,
+                   custom=default != "sway", preview_root=root if default == "umbriel" else None)
 
 
 def convert(root):
-    print("1. Import " + ("current" if module_loaded() else "saved") + " Maccel profile")
-    print("2. Enter Maccel settings manually")
-    source = input("Source [Enter cancels]: ").strip()
+    options = ["Import " + ("current" if module_loaded() else "saved") + " Maccel profile",
+               "Enter Maccel settings manually"]
+    if interactive_terminal():
+        chosen = choose_rows("Maccel profile source", options)
+        source = str(chosen+1) if chosen is not None else ""
+    else:
+        for i, option in enumerate(options, 1):
+            print(f"{i}. {option}")
+        source = input("Source [Enter cancels]: ").strip()
     if not source:
         return
     if source == "1":
@@ -3838,12 +3993,12 @@ def convert(root):
         mode, p = import_profile(not loaded, complete_missing=not loaded)
     elif source == "2":
         mode, p = manual()
+        if mode is None:
+            return
     else:
         raise ValueError("Invalid source")
-    if sys.stdin.isatty() and sys.stdout.isatty():
-        draft = edit_native({"mode": mode, "values": p}, preview_root=root)
-        if draft is not None:
-            save_editor(root, draft)
+    if interactive_terminal():
+        editor_session(root, {"mode": mode, "values": p}, preview_root=root)
         return
     step, points, base, cap = curve(mode, p)
     profile = custom_profile(step, points)
@@ -3858,7 +4013,7 @@ def convert(root):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("status", "convert", "native", "login", "proton-help", "hardware-help"))
+    parser.add_argument("action", choices=("status", "convert", "native", "native-other", "login", "proton-help", "hardware-help"))
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("Run as the desktop user, never root")
@@ -3875,7 +4030,9 @@ def main():
         elif args.action == "hardware-help":
             hardware_mouse_help()
         elif sys.stdin.isatty() and sys.stdout.isatty():
-            native_editor(root)
+            native_editor(root, choose_profile=args.action == "native-other")
+        elif args.action == "native-other":
+            raise ValueError("Profile selection requires an interactive terminal")
         else:
             profile = input("Native profile [flat/adaptive; Enter cancels]: ").strip()
             if not profile:
@@ -3915,31 +4072,76 @@ mouse_login_apply() {
   if [[ -n "$output" ]]; then printf '%s\n' "$output"; fi
 }
 
+# Desktop entrypoints reuse the compositor-specific floating toggle and
+# installed launcher, without refreshing sources or installing packages.
+mouse_toggle() {
+  (( EUID != 0 )) || { log "Run the mouse manager as the desktop user."; return 1; }
+  local config="${XDG_CONFIG_HOME:-$HOME/.config}"
+  local desktop="${XDG_CURRENT_DESKTOP:-}"
+  case "${desktop,,}" in
+    hyprland) bash "$config/hypr/scripts/launch_handler.sh" maccel "foot --app-id maccel awtarchy mouse shortcut" ;;
+    sway) python3 "$config/sway/awtarchy/scripts/toggle-utility.py" maccel ;;
+    umbriel) python3 "$config/umbriel/awtarchy/scripts/toggle-utility.py" maccel ;;
+    *) log "Mouse toggle requires Hyprland, Sway or Umbriel."; return 1 ;;
+  esac
+}
+
+mouse_maccel_loaded() {
+  [[ -d /sys/module/maccel ]]
+}
+
+mouse_maccel_available() {
+  mouse_maccel_loaded && have maccel
+}
+
+mouse_shortcut() {
+  (( EUID != 0 )) || { log "Run the mouse manager as the desktop user."; return 1; }
+  local notice=""
+  if mouse_maccel_available; then
+    if maccel tui; then
+      return 0
+    fi
+    notice="Maccel could not open; use the mouse manager."
+  elif mouse_maccel_loaded; then
+    notice="Maccel command unavailable; native profiles can be edited for later use."
+  fi
+  mouse_management_menu "$notice" native
+}
+
 mouse_management_menu() {
   [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] ||
     { log "Libinput / Maccel Manager requires an interactive terminal."; return 1; }
-  local choice title engine
+  local choice title engine default_choice notice="${1:-}"
   local -a items
   mouse_login_apply || pause_menu
+  if [[ "${2:-}" == native ]]; then
+    clear_screen
+    run_mouse_manager native || pause_menu
+  fi
   while true; do
     engine="Native libinput"
-    items=("Mouse status" "Convert Maccel profile" "Configure native mouse" "Match Maccel Y/X and rotation" "Proton gaming: use native curve")
-    if [[ -d /sys/module/maccel ]]; then
+    default_choice=2
+    items=("Mouse status" "Convert Maccel profile" "Configure native mouse" "Configure another compositor" "Match Maccel Y/X and rotation" "Proton gaming: use native curve")
+    if mouse_maccel_loaded; then
       engine="Maccel"
-      if have maccel; then items+=("Open Maccel"); fi
+      default_choice=0
+      if mouse_maccel_available; then items+=("Open Maccel"); fi
     fi
     items+=("Back")
     printf -v title 'Libinput / Maccel Manager\n%s | %s | %s' \
       "${XDG_CURRENT_DESKTOP:-Unknown compositor}" "$(uname -r)" "$engine"
-    menu_choose choice mouse "$title" 0 "${items[@]}" || return 0
+    [[ -z $notice ]] || title+=$'\n'"$notice"
+    menu_choose choice mouse "$title" "$default_choice" "${items[@]}" || return 0
+    notice=""
     clear_screen
     case "${items[choice]}" in
       "Mouse status") run_mouse_manager status || true ;;
-      "Convert Maccel profile") run_mouse_manager convert || true ;;
-      "Configure native mouse") run_mouse_manager native || true ;;
+      "Convert Maccel profile") run_mouse_manager convert || pause_menu; continue ;;
+      "Configure native mouse") run_mouse_manager native || pause_menu; continue ;;
+      "Configure another compositor") run_mouse_manager native-other || pause_menu; continue ;;
       "Match Maccel Y/X and rotation") run_mouse_manager hardware-help || true ;;
       "Proton gaming: use native curve") run_mouse_manager proton-help || true ;;
-      "Open Maccel") maccel || true ;;
+      "Open Maccel") maccel tui || pause_menu; continue ;;
       *) return 0 ;;
     esac
     pause_menu
@@ -10115,7 +10317,7 @@ Usage:
   awtarchy reset [--tag <tag>] [update options]
   awtarchy packages [--review]
   awtarchy kernels [status]
-  awtarchy mouse [status]
+  awtarchy mouse [status|toggle]
   awtarchy mic-suppression [status|enable [mono|stereo]|mono|stereo|disable|restart]
   awtarchy sunshine-autostart [status|enable|disable]
   awtarchy nvidia-rollback [--pick | --list | --version <driver-version>]
@@ -10335,10 +10537,15 @@ main() {
       shift
       if (( $# == 0 )); then
         mouse_management_menu
-      elif (( $# == 1 )) && [[ "$1" == status ]]; then
-        run_mouse_manager status
+      elif (( $# == 1 )); then
+        case "$1" in
+          status) run_mouse_manager status ;;
+          toggle) mouse_toggle ;;
+          shortcut) mouse_shortcut ;;
+          *) die "Usage: awtarchy mouse [status|toggle]" ;;
+        esac
       else
-        die "Usage: awtarchy mouse [status]; changes require the interactive menu."
+        die "Usage: awtarchy mouse [status|toggle]"
       fi
       return $?
       ;;

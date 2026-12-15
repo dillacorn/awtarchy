@@ -22,7 +22,7 @@ UTILITIES = {
         ("foot", "--app-id", "awtarchy-opencode-float", "--title", "awtarchy-opencode-float",
          "awtarchy", "ai", "launch", "--return-menu", "--continue"), False),
     "btop": (("btop",), ("foot", "--app-id", "btop", "btop"), True),
-    "maccel": (("maccel",), ("foot", "--app-id", "maccel", "maccel", "tui"), False),
+    "maccel": (("maccel",), ("foot", "--app-id", "maccel", "awtarchy", "mouse", "shortcut"), False),
     "wiremix": (("Wiremix",), ("foot", "--app-id", "Wiremix", "wiremix"), True),
     "default-apps": (
         ("awtarchy-default-apps",),

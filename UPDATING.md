@@ -169,13 +169,19 @@ system. Arch use of the CachyOS-specific setup tool is not upstream-validated.
 
 ## Libinput / Maccel Manager
 
-Open `awtarchy` → **Libinput / Maccel Manager**, or run `awtarchy mouse`.
-The manager displays the running kernel, Maccel module state, and live mouse
-settings for Hyprland, Umbriel or Sway. `awtarchy mouse status` is read-only.
+Open **Super+Shift+M** (or **Alt+Shift+M**), or select **Maccel / Libinput**
+in the app launcher. Both toggle the same floating utility: Maccel when its
+module and command are available, otherwise the installed native acceleration editor.
+No repository refresh is needed. Run `awtarchy mouse` to always open the manager;
+`awtarchy mouse status` is read-only.
 
 Convert a current or saved Maccel profile (or enter settings manually).
-Choose the installed compositors and approve the native profile; no copying
-or manual config editing is needed. Exact changes are available on request.
+**s / Save** saves and applies to the current compositor without leaving the
+editor. **S / Targets** lets you explicitly select other compatible installed
+compositors and also keeps the editor open. **Esc / Revert** discards unsaved
+edits; **q or b / Back** returns to the manager. These actions are clickable.
+To edit a different saved profile,
+choose **Configure another compositor**.
 Original files are backed up before changes; rejected validation or live
 readback rolls back the manager's edits. Native flat/adaptive speed editing
 is also available.
