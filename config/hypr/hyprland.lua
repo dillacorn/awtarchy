@@ -39,8 +39,8 @@ hl.env("QT_SCALE_FACTOR", "1")
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("GTK_THEME", "Materia-dark")
-hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")
-hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")
+hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")
+hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")
 hl.env("GAMESCOPE_WSI", "vk_wayland")
 
 -- Optional/problem-specific environment toggles.
@@ -395,6 +395,13 @@ hl.window_rule({
     decorate = false,
     no_shadow = true,
     no_follow_mouse = true,
+})
+
+-- The theme manager is a normal resizable toplevel, not a layer-shell popup.
+hl.window_rule({
+    name = "awtarchy-theme-manager",
+    match = { title = "^Awtarchy Theme Manager$" },
+    float = true,
 })
 
 -- Internal PolicyKit terminal: map directly to its private parking workspace.

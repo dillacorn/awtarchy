@@ -37,8 +37,84 @@ require_picker 'quickshell_theme_catalog.sh' 'ThemePicker does not use the theme
 require_picker 'active-theme' 'ThemePicker does not read active-theme identity'
 require_picker 'GridView {' 'ThemePicker is not a visual grid browser'
 require_picker 'function applySelectedTheme()' 'ThemePicker has no explicit selected-theme apply function'
-require_picker 'applyProcess.exec([root.applyBackend, selected.name])' 'ThemePicker does not delegate apply to the existing helper'
-require_picker 'text: "Apply Theme"' 'ThemePicker has no explicit Apply Theme control'
+require_picker 'applyProcess.exec(["python3", root.engineBackend, "session-apply", selected.name])' 'ThemePicker does not delegate apply to the existing helper'
+require_picker '"Apply Theme"' 'ThemePicker has no explicit Apply Theme control'
+require_picker '"Browse Omarchy"' 'Missing native community browser'
+require_picker '"https://themes.omarchy.org/"' 'Missing official marketplace link'
+require_picker '"install-url"' 'Missing repository URL installation'
+require_picker '"reorder"' 'Missing installed theme ordering'
+require_picker '"Undo"' 'Missing undo control'
+require_picker 'manage("undo", ["session-undo"])' 'Undo must use the recovery transaction'
+require_picker '"session-undo-status"' 'Missing persisted Undo availability'
+require_picker '"wallpaper-info"' 'Missing per-output association data'
+require_picker '"wallpaper-association"' 'Missing association actions'
+require_picker '"Remember current"' 'Missing remember current wallpaper'
+require_picker 'root.changeWallpaperAssociation("choose-only")' 'Missing selection-only association picker'
+require_picker '"wallpaper-assets"' 'Missing pinned source wallpaper gallery'
+require_picker 'root.changeWallpaperAssociation("apply-now")' 'Missing independent one-off wallpaper application'
+require_picker 'Change with theme: Off' 'Missing independent wallpaper opt-in'
+require_picker 'id: appColorsMenu' 'Missing separate application color menu'
+require_picker 'onClicked: appColorsMenu.open()' 'Application color menu has no reachable opener'
+require_picker 'id: themeWallpaperMenu' 'Missing dedicated wallpaper gallery menu'
+require_picker 'root.changeWallpaperAssociation("remove")' 'Missing association removal'
+require_picker 'root.applyMessage(result, false)' 'Missing wallpaper application outcome'
+require_picker 'InlineColorPicker {' 'Missing graphical color picker'
+require_picker '"preview-palette"' 'Missing read-only palette preview'
+require_picker '"--complete"' 'Missing exact terminal/border preview data'
+require_picker 'root.draftPreview = result;' 'Missing complete preview binding'
+require_picker 'draftPreview = ({});' 'Complete preview cannot be cleared'
+require_picker 'root.previewBorder("inactive")' 'Missing inactive border preview'
+require_picker 'root.previewFoot("background")' 'Missing terminal preview'
+require_picker '"preview-terminal"' 'Missing native Foot preview process'
+require_picker 'nativeTerminalProcess.write(JSON.stringify({foot: result.foot, borders: result.borders})' 'Missing live native preview palette updates'
+require_picker 'root.previewApplication(' 'Missing native application palette samples'
+require_picker 'previewError.text.trim()' 'Current draft render failure is not surfaced'
+require_picker 'stopTerminalPreview();' 'Missing native preview cleanup'
+require_picker '"selection-mode"' 'Missing compositor selection preferences'
+require_picker '"create-accent"' 'Missing accent theme creation'
+require_picker '"choose-wallpaper-accent"' 'Missing selection-only wallpaper accent generation'
+require_picker 'function reorderTheme(source, target)' 'Missing drag ordering'
+require_picker 'FloatingWindow {' 'Theme manager is not a native toplevel'
+require_picker 'onWidthChanged: root.rememberWindowSize()' 'Native resizing is not persisted'
+require_picker 'onHeightChanged: root.rememberWindowSize()' 'Native resizing is not persisted'
+require_picker 'flickable: themeOptions' 'Theme controls have no draggable scrollbar'
+require_picker 'flickable: themeGrid' 'Theme grid has no draggable scrollbar'
+require_picker 'id: gridViewport' 'Missing dedicated theme grid viewport'
+require_picker 'Layout.minimumHeight: 120' 'Theme grid can collapse below usable height'
+require_picker 'id: optionsViewport' 'Missing dedicated editor viewport'
+require_picker 'id: customizationMenu' 'Missing independent theme editor panel'
+require_picker 'id: fontsMenu' 'Missing dedicated fonts panel'
+require_picker 'onClicked: fontsMenu.open()' 'Fonts panel has no opener'
+require_picker 'component ThemedTextField: Basic.TextField' 'URL input lacks explicit theme styling'
+require_picker 'component ThemedComboBox: Basic.ComboBox' 'Dropdowns lack explicit theme styling'
+require_picker 'source: String(card.theme.preview || "")' 'Installed cards hide official artwork'
+require_picker 'id: fontControls' 'Missing font controls'
+require_picker 'editable: true' 'Missing searchable font selection'
+require_picker 'function fitManagerToScreen(target)' 'Missing adaptive manager size'
+if grep -Fq 'fontPanelOpen' "$PICKER"; then
+    fail 'Obsolete inline font expansion state remains'
+fi
+if grep -Fq 'managerMode' "$PICKER"; then
+    fail 'Theme manager still has a hidden Manage mode'
+fi
+require_picker '"set-manager-size"' 'Missing persisted manager dimensions'
+require_picker '"set-app", "gtk3"' 'Missing GTK 3 palette exclusion'
+require_picker '"set-app", "gtk4"' 'Missing GTK 4 palette exclusion'
+require_picker '"set-app", "qt5"' 'Missing Qt 5 palette exclusion'
+require_picker '"set-app", "qt6"' 'Missing Qt 6 palette exclusion'
+require_picker '"set-app", "speedcrunch"' 'Missing SpeedCrunch palette exclusion'
+require_picker '"set-app", "btop"' 'Missing Btop palette exclusion'
+require_picker '"set-generic-font"' 'Missing generic font controls'
+require_picker '"set-terminal-font"' 'Missing terminal font controls'
+require_picker '"duplicate"' 'Missing personal theme duplication'
+require_picker '"session-library-edit"' 'Imported theme edits bypass the apply transaction'
+require_picker 'root.requestedPreviewRevision !== root.previewRevision' 'Stale previews are not rejected'
+require_picker 'Theme.previewPalette = ({});' 'Preview cannot be cleared'
+grep -Fq 'property var previewPalette: ({})' "$ROOT/config/quickshell/awtarchy/Theme.qml" || fail 'Missing in-memory shell preview'
+require_picker '"set-bar-font"' 'Missing independent bar font setting'
+require_picker 'Qt.fontFamilies()' 'Bar font selector does not use installed fonts'
+grep -Fq 'return Theme.barFontFamily;' "$ROOT/config/quickshell/awtarchy/BarButton.qml" || fail 'Bar text does not honor selected font'
+grep -Fq 'return Theme.fontFamily;' "$ROOT/config/quickshell/awtarchy/BarButton.qml" || fail 'Bar icon font was not preserved'
 require_picker 'text: "Cancel"' 'ThemePicker has no explicit Cancel control'
 require_picker 'Qt.Key_Left' 'ThemePicker lacks left grid navigation'
 require_picker 'Qt.Key_Right' 'ThemePicker lacks right grid navigation'
@@ -57,8 +133,16 @@ require_picker 'palette.charging' 'Theme cards do not preview charging color'
 require_picker 'palette.muted' 'Theme cards do not preview muted color'
 require_picker 'function activateThemeCard(index)' 'ThemePicker has no selected-card activation helper'
 require_picker 'if (selectedIndex === index)' 'ThemePicker does not apply an already-selected theme card'
-require_picker 'onClicked: root.activateThemeCard(card.index)' 'Theme card click does not use selected-card activation'
-require_picker '"Active theme: " + root.activeThemeName' 'ThemePicker header does not render active theme as one inline label'
+require_picker 'root.activateThemeCard(card.index)' 'Theme card click does not use selected-card activation'
+require_picker 'onPressAndHold: mouse =>' 'Missing whole-card long-press reorder'
+require_picker 'root.finishThemeDrag(mapToItem(themeGrid, mouse.x, mouse.y))' 'Missing release-to-reorder'
+require_picker 'if (!held && !root.draggedThemeName.length)' 'Reorder can accidentally apply the theme'
+require_picker 'onCanReorderChanged: if (!canReorder) cancelThemeDrag()' 'Incompatible mode changes cannot cancel drag'
+require_picker 'root.updateThemeDrag(point)' 'Missing drag edge scrolling'
+if grep -Fq 'text: "≡"' "$PICKER"; then
+    fail 'Obsolete dedicated reorder grip still visible'
+fi
+require_picker '"Active theme: " + root.activeDisplayName' 'ThemePicker header does not render active theme as one inline label'
 
 if grep -Fq "find '" "$PICKER"; then
     fail 'ThemePicker still uses the old filename find command'
@@ -89,7 +173,7 @@ if start < 0:
     raise SystemExit("missing applySelectedTheme")
 next_function = text.find("\n    function ", start + 1)
 block = text[start:] if next_function < 0 else text[start:next_function]
-if "applyProcess.exec([root.applyBackend, selected.name])" not in block:
+if 'applyProcess.exec(["python3", root.engineBackend, "session-apply", selected.name])' not in block:
     raise SystemExit("apply call exists outside applySelectedTheme")
 PY
 
@@ -111,11 +195,54 @@ PY
 
 bash "$ROOT/tests/test-theme-overlay-escape.sh"
 
-if ! grep -Fq 'ipc call themes toggle' "$THEME_SELECT"; then
-    fail 'theme_select.sh no longer uses the themes toggle IPC entrypoint'
+if ! grep -Fq '/awtarchy/scripts/theme_select.sh' "$THEME_SELECT"; then
+    fail 'Legacy theme shortcut does not delegate to the shared launcher'
 fi
 
+require_picker 'model: root.displayedThemes' 'Grid does not consume the installed catalog binding'
+require_picker 'Layout.minimumWidth: applyLabel.implicitWidth + 24' 'Apply label lacks dynamic padding'
+require_picker 'function status(): string' 'Missing installed theme grid diagnostic'
+require_picker 'if (wallpaperPickerSuspended || pickerWindow.visible)' 'Desktop open is not idempotent'
+
+# Exercise real shared launcher with controlled IPC and no graphical session.
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/home/.config"
+cat >"$tmp/bin/qs" <<'SH'
+#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$*" >>"$TEST_CALLS"
+if [[ "$*" == *"control ping" ]]; then
+    printf 'ok\n'
+fi
+SH
+chmod +x "$tmp/bin/qs"
+for pair in 'Hyprland:awtarchy' 'sway:awtarchy-sway' 'Umbriel:awtarchy-umbriel'; do
+    desktop="${pair%:*}"
+    instance="${pair#*:}"
+    for method in open toggle; do
+        : >"$tmp/calls"
+        args=()
+        [[ "$method" != open ]] || args=(--open)
+        env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" WAYLAND_DISPLAY=wayland-test \
+            XDG_CURRENT_DESKTOP="$desktop" TEST_CALLS="$tmp/calls" PATH="$tmp/bin:$PATH" \
+            bash "$ROOT/config/awtarchy/scripts/theme_select.sh" "${args[@]}"
+        grep -Fxq -- "-c $instance ipc call themes $method" "$tmp/calls" || fail "Wrong compositor/method: $pair $method"
+        [[ "$(wc -l <"$tmp/calls")" -eq 2 ]] || fail 'Unexpected IPC calls'
+    done
+done
+: >"$tmp/calls"
+if env HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" WAYLAND_DISPLAY=wayland-test \
+    XDG_CURRENT_DESKTOP=unknown TEST_CALLS="$tmp/calls" PATH="$tmp/bin:$PATH" \
+    bash "$ROOT/config/awtarchy/scripts/theme_select.sh" --open; then
+    fail 'Unknown compositor must not start another shell'
+fi
+[[ ! -s "$tmp/calls" ]] || fail 'Unknown compositor issued IPC'
+
 require_managed_hash "$PICKER" '.config/quickshell/awtarchy/ThemePicker.qml'
+for source in Theme.qml Bar.qml BarButton.qml; do
+    require_managed_hash "$ROOT/config/quickshell/awtarchy/$source" ".config/quickshell/awtarchy/$source"
+done
 require_managed_hash "$CATALOG" '.config/hypr/scripts/quickshell_theme_catalog.sh'
 require_managed_hash "$SHELL_QML" '.config/quickshell/awtarchy/shell.qml'
 (( managed_history_missing == 0 )) || exit 1

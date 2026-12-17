@@ -32,7 +32,7 @@ Rectangle {
         width: Math.max(0, parent.width - 8)
         text: root.label
         color: Theme.foreground
-        font.family: Theme.fontFamily
+        font.family: Theme.textFontFamily(root.label)
         font.pixelSize: root.textSize
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

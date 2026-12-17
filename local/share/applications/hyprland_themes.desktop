@@ -1,10 +1,11 @@
-# github.com/dillacorn/awtarchy/tree/main/local/share/applications
-# ~/.local/share/applications/hyprland_themes.desktop
-
+# Awtarchy-managed theme manager. Retain the historical desktop ID to avoid duplicates.
 [Desktop Entry]
 Type=Application
-Name=Themes (Hyprland)
-Exec=/bin/sh -c "$HOME/.config/hypr/scripts/theme_select.sh"
-Icon=utilities-terminal
+Name=Themes
+GenericName=Theme Manager
+Comment=Browse and apply themes for the current desktop
+Exec=/bin/sh -c "bash \\"\\${XDG_CONFIG_HOME:-\\$HOME/.config}/awtarchy/scripts/theme_select.sh\\" --open"
+Icon=preferences-desktop-theme
 Terminal=false
-Categories=Utility;
+Categories=Settings;Utility;
+StartupNotify=false

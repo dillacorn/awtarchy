@@ -79,10 +79,29 @@ PY_THEME_NAME
         exit 2
     }
     theme_file="$config_home/hypr/themes/$theme_name"
-    [[ -f "$theme_file" && ! -L "$theme_file" ]] || {
-        printf 'Missing Sway theme source: %s\n' "$theme_file" >&2
-        exit 1
-    }
+    engine="$config_home/awtarchy/scripts/theme_engine.py"
+    stock_modified=0
+    if [[ -e "$theme_file" || -L "$theme_file" ]]; then
+        [[ -f "$theme_file" && ! -L "$theme_file" && -O "$theme_file" ]] || {
+            printf 'Unsafe Sway theme source: %s\n' "$theme_file" >&2
+            exit 1
+        }
+        if [[ -e "$engine" || -L "$engine" ]]; then
+            [[ -f "$engine" && ! -L "$engine" && -O "$engine" ]] || exit 1
+            stock_modified="$(python3 -I "$engine" stock-modified "$theme_name")"
+            [[ "$stock_modified" =~ ^[01]$ ]] || exit 1
+        fi
+    fi
+    if [[ ! -f "$theme_file" || "$stock_modified" == 1 ]]; then
+        [[ -f "$engine" && ! -L "$engine" && -O "$engine" ]] || {
+            printf 'Missing Sway theme source: %s\n' "$theme_file" >&2
+            exit 1
+        }
+        theme_stage="$(mktemp -d)"
+        trap 'rm -rf -- "$theme_stage"' EXIT
+        python3 "$engine" materialize "$theme_name" "$theme_stage"
+        theme_file="$theme_stage/theme"
+    fi
     for pair in NEW_ACTIVE_BORDER:active NEW_INACTIVE_BORDER:inactive \
                 QS_BACKGROUND:background QS_FOREGROUND:foreground QS_URGENT:urgent; do
         key="${pair%%:*}"

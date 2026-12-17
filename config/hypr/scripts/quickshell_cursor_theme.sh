@@ -36,14 +36,14 @@ variant_theme() {
 }
 
 saved_variant() {
-    local value="ice"
+    local value="classic"
     if [[ -s "$STATE_FILE" ]] && command -v jq >/dev/null 2>&1; then
-        value="$(jq -r '.cursor_variant // "ice"' "$STATE_FILE" 2>/dev/null || printf '%s' ice)"
+        value="$(jq -r '.cursor_variant // "classic"' "$STATE_FILE" 2>/dev/null || printf '%s' classic)"
     fi
     if variant_theme "$value" >/dev/null 2>&1; then
         printf '%s\n' "$value"
     else
-        printf '%s\n' ice
+        printf '%s\n' classic
     fi
 }
 

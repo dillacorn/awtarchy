@@ -138,10 +138,11 @@ for variant in \
     "${variant} did not switch the live Hyprland cursor"
 done
 
-# Rounded normal Ice remains the release/default state and legacy key.
+# Ice remains a valid explicit selection and legacy state key after Classic
+# became the release default.
 env "${cursor_env[@]}" "$CURSOR_SCRIPT" set ice
 contains "$config_home/hypr/hyprland.lua" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' \
-  'default Ice no longer maps to Bibata Modern Ice'
+  'Ice no longer maps to Bibata Modern Ice'
 
 # Preserve a user's cursor sizes and arbitrary settings. A rejected native
 # command must not update the saved preference or any managed cursor file.

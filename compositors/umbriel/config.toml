@@ -150,7 +150,7 @@ curve = "0.4,0.1,0.2,1.0"
 # Uncomment native cursor settings below as needed. Cursor size stays native.
 # If switching ownership during a session: umbriel config unset input.cursor.theme
 # [input.cursor]
-# theme = "Bibata-Modern-Ice"
+# theme = "Bibata-Modern-Classic"
 # size = 24
 
 [input]
@@ -932,6 +932,16 @@ corner_radius = 0
 title_bar = "off"
 shadow = false
 block_capture = true
+
+# Theme manager is a normal non-sensitive, capturable XDG toplevel.
+# Only this exact app-id/title pair is exempt from shell capture protection.
+[[window_rule]]
+match.app_id = "^awtarchy-umbriel-quickshell$"
+match.title = "^Awtarchy Theme Manager$"
+default_floating = true
+border_width = 2
+default_position = { x = 0, y = 0, anchor = "center" }
+block_capture = false
 
 # VPN opens in its final usable-area position. The initial XDG title
 # includes the bar edge, so Umbriel places it BEFORE its first visible frame;

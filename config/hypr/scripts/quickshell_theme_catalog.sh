@@ -6,7 +6,7 @@ set -Eeuo pipefail
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 THEME_DIR="${CONFIG_HOME}/hypr/themes"
 
-python3 - "$THEME_DIR" <<'PY'
+python3 - "$THEME_DIR" "$CONFIG_HOME/awtarchy/scripts/theme_engine.py" <<'PY'
 from __future__ import annotations
 
 from pathlib import Path
@@ -99,11 +99,23 @@ def parse_theme(path: Path) -> dict[str, object]:
 paths = [
     path
     for path in theme_dir.iterdir()
-    if path.is_file() and not fnmatch.fnmatch(path.name, "*.backup*")
+    if path.is_file() and not path.is_symlink() and not fnmatch.fnmatch(path.name, "*.backup*")
 ]
 paths.sort(key=lambda path: os.fsencode(path.name))
 
 catalog = [parse_theme(path) for path in paths]
+engine = Path(sys.argv[2])
+if engine.exists() or engine.is_symlink():
+    if engine.is_symlink() or not engine.is_file() or engine.stat().st_uid != os.geteuid():
+        raise SystemExit("theme catalog: unsafe theme engine")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("awtarchy_theme_engine", engine)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        catalog = module.Library(create=False).installed_catalog(catalog)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"theme catalog: {error}", file=sys.stderr)
 json.dump(catalog, sys.stdout, ensure_ascii=False, separators=(",", ":"))
 sys.stdout.write("\n")
 PY

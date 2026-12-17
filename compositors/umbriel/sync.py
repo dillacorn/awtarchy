@@ -247,7 +247,10 @@ def desired_files(repo: Path, home: Path, stage: Path, *,
         "awtarchy_umbriel_colors", src / "theme-colors.py")
     theme_module = importlib.util.module_from_spec(theme_spec)
     theme_spec.loader.exec_module(theme_module)
-    theme = theme_module.palette(home)
+    engine_path = repo / "config/awtarchy/scripts/theme_engine.py"
+    if engine_path.is_symlink() or not engine_path.is_file():
+        raise ValueError("Missing or unsafe shared theme engine")
+    theme = theme_module.palette(home, engine_path=engine_path)
     result[target_config / "theme.toml"] = theme_module.render_toml(theme)
     initial_quickshell_palette = theme_module.quickshell_palette(theme)
     # On the first Umbriel install, reflect the user's last selected
@@ -259,7 +262,7 @@ def desired_files(repo: Path, home: Path, stage: Path, *,
         name = shared_theme.read_text(encoding="utf-8").strip()
         if theme_module.valid_theme_name(name):
             try:
-                theme_module.theme_source(home, name)
+                theme_module.palette(home, name, engine_path=engine_path)
             except ValueError:
                 pass
             else:
@@ -307,6 +310,14 @@ def desired_files(repo: Path, home: Path, stage: Path, *,
     if shared_restore.is_symlink() or not shared_restore.is_file():
         raise ValueError("Missing or unsafe shared theme restore helper")
     result[home / ".config/awtarchy/scripts/quickshell_theme_restore.sh"] = shared_restore.read_bytes()
+    shared_themes = repo / "config/awtarchy/scripts/theme_select.sh"
+    if shared_themes.is_symlink() or not shared_themes.is_file():
+        raise ValueError("Missing or unsafe shared theme launcher")
+    result[home / ".config/awtarchy/scripts/theme_select.sh"] = shared_themes.read_bytes()
+    shared_engine = repo / "config/awtarchy/scripts/theme_engine.py"
+    if shared_engine.is_symlink() or not shared_engine.is_file():
+        raise ValueError("Missing or unsafe shared theme engine")
+    result[home / ".config/awtarchy/scripts/theme_engine.py"] = shared_engine.read_bytes()
     shared_state = repo / "config/awtarchy/scripts/quickshell_application_state.sh"
     if shared_state.is_symlink() or not shared_state.is_file():
         raise ValueError("Missing or unsafe shared application state helper")

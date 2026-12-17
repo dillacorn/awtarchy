@@ -143,6 +143,19 @@ with tempfile.TemporaryDirectory() as temp:
               if rule.get("match", {}).get("title") == "^Choose (login|lock|unlock) sound$"]
     assert len(picker) == 1 and picker[0]["default_floating"] is True
 
+# The rc.2 config must accept the narrowly scoped screenshot exception while
+# preserving unrelated local layout preferences.
+with tempfile.TemporaryDirectory() as temp:
+    rc2 = (SOURCE / "config-history" / "3c690548f3b8292cfdd4b102069cbda6bec0083655f53a34e29f41231f60b72a.toml").read_bytes()
+    personal = rc2.replace(b"gap = 6\n", b"gap = 12\n", 1)
+    merged, _ = merge_config(ROOT, Path(temp), hashlib.sha256(rc2).hexdigest(), personal, stock)
+    cfg = tomllib.loads(merged.decode())
+    assert cfg["layout"]["gap"] == 12
+    rule = next(r for r in cfg["window_rule"]
+                if r.get("match", {}).get("title") == "^Awtarchy Theme Manager$")
+    assert rule["match"]["app_id"] == "^awtarchy-umbriel-quickshell$"
+    assert rule["block_capture"] is False
+
 # A user updating from the previous stock with unrelated personal settings
 # must receive the silent move changes without losing those settings.
 previous = (SOURCE / "config-history" / "507a77719baf610b56bb0852ee4e3e1a7f18c8d035ea4f87304c1ee153fb1cc3.toml").read_bytes()

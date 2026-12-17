@@ -85,8 +85,26 @@ with tempfile.TemporaryDirectory(prefix="sway-theme-colors-") as temp:
     profile.write_text("# Awtarchy border colors ownership: quick-settings\n")
     assert run("test").returncode == 0
     assert len(log.read_text().splitlines()) == 16
+    import json
+    import shutil
+    (config / "awtarchy/scripts").mkdir(parents=True)
+    (config / "foot/themes").mkdir(parents=True)
+    shutil.copy2(root / "config/awtarchy/scripts/theme_engine.py", config / "awtarchy/scripts/theme_engine.py")
+    shutil.copy2(root / "config/hypr/themes/iron_forge", theme_dir / "iron_forge")
+    shutil.copy2(root / "config/foot/themes/iron_forge.ini", config / "foot/themes/iron_forge.ini")
+    data = base / "data/awtarchy/themes"
+    data.mkdir(parents=True)
+    env["XDG_DATA_HOME"] = str(base / "data")
+    (data / "library.json").write_text(json.dumps({
+        "version": 1, "themes": {}, "order": [],
+        "stock_overrides": {"iron_forge": {"border.active": "#abcdef", "shell.background": "#123456"}}
+    }))
+    result = run("iron_forge")
+    assert result.returncode == 0, result.stderr
+    assert "client.focused #abcdefff #123456" in log.read_text().splitlines()[-4]
+    assert len(log.read_text().splitlines()) == 20
     env["XDG_CURRENT_DESKTOP"] = "Hyprland"
     assert run("test").returncode != 0
-    assert len(log.read_text().splitlines()) == 16
+    assert len(log.read_text().splitlines()) == 20
 
 print("PASS: Sway theme border palette and input validation, no Hyprland IPC")

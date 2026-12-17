@@ -199,7 +199,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
         '  elif [[ "${FAKE_UMBRIEL_EFFECTIVE_OVERRIDE:-0}" == 1 ]]; then\n'
         '    printf \'{"value":[{"match":{"app_id":"^awtarchy-umbriel-quickshell$"},"block_capture":true},{"block_capture":false}],"override":true}\\n\'\n'
         '  else\n'
-        '    printf \'{"value":[{"match":{"app_id":"^awtarchy-umbriel-quickshell$"},"block_capture":true}],"override":false}\\n\'\n'
+        '    printf \'{"value":[{"match":{"app_id":"^awtarchy-umbriel-quickshell$"},"block_capture":true},{"match":{"app_id":"^awtarchy-umbriel-quickshell$","title":"^Awtarchy Theme Manager$"},"block_capture":false}],"override":false}\\n\'\n'
         '  fi\n'
         'elif [[ "$1" == msg && "$2" == config-reload ]]; then\n'
         '  if [[ "__DOLLAR__{FAKE_UMBRIEL_FAIL:-0}" == 1 ]]; then\n'
@@ -244,6 +244,9 @@ with tempfile.TemporaryDirectory(prefix="umbriel-vpn-xdg-gate-") as temp:
         'shadow = false\nblock_capture = true\n',
         'shadow = false\nblock_capture = false\n', 1))
     assert gate().returncode != 0, "Unprotected XDG VPN must fail closed"
+    native.write_text(original_config)
+    native.write_text(original_config.replace('^Awtarchy Theme Manager$', '^Awtarchy.*$'))
+    assert gate().returncode != 0, "A widened manager exemption must fail closed"
     native.write_text(original_config)
     network_file.write_text("readonly property bool vpnLayerCaptureSupported: true\n")
     assert gate().returncode != 0, "A layer-shell VPN must remain unmapped"
@@ -330,8 +333,15 @@ public_rules = [r for r in config["window_rule"]
                 if r.get("match", {}).get("app_id") ==
                     "^awtarchy-umbriel-quickshell$"
                 and r.get("block_capture") is False]
-assert len(public_rules) == 1
-assert public_rules[0]["match"]["title"] == (
+assert len(public_rules) == 2
+theme_manager = next(r for r in public_rules
+                     if r["match"]["title"] == "^Awtarchy Theme Manager$")
+assert theme_manager["match"] == {"app_id": "^awtarchy-umbriel-quickshell$",
+                                 "title": "^Awtarchy Theme Manager$"}
+assert config["window_rule"].index(theme_manager) > config["window_rule"].index(protected_shell)
+assert theme_manager["default_floating"] is True
+public_eye = next(r for r in public_rules if r is not theme_manager)
+assert public_eye["match"]["title"] == (
     "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
     "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
     "|vpn (center|top|bottom|left|right|top-center|bottom-center|"
@@ -688,6 +698,12 @@ with tempfile.TemporaryDirectory(prefix="umbriel-integration-test-") as temp:
     assert (rendered / "UmbrielBridge.qml").is_file()
     assert "native portal" in (rendered / "ScreenSharePicker.qml").read_text()
     assert "/sway/awtarchy-trial/" not in (rendered / "ScreenSharePicker.qml").read_text()
+    picker = (rendered / "ThemePicker.qml").read_text()
+    assert 'FloatingWindow {\n        id: pickerWindow' in picker
+    assert 'id: pickerSurface\n            Keys.onEscapePressed: root.close()' in picker
+    assert 'id: appColorsMenu' in picker and 'parent: pickerSurface' in picker
+    assert 'id: themeWallpaperMenu' in picker
+    assert 'id: gridViewport' in picker
     network = (rendered / "NetworkMenu.qml").read_text()
     assert 'readonly property bool vpnLayerCaptureSupported: false' in network
     assert 'if (!vpnLayerCaptureSupported) {' not in network

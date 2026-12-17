@@ -874,7 +874,7 @@ PanelWindow {
             visible: width > 0
             text: Hyprland.activeToplevel ? Hyprland.activeToplevel.title : ""
             color: Theme.foreground
-            font.family: Theme.fontFamily
+            font.family: Theme.barFontFamily
             font.pixelSize: Theme.fontPixelSize
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter

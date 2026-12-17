@@ -204,7 +204,7 @@ ShellRoot {
             return;
         }
         if (ThemePicker.open) {
-            ThemePicker.close();
+            ThemePicker.dismissTop();
             return;
         }
         closeActiveFloatingSurface();

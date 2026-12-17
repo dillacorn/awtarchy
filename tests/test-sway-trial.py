@@ -178,7 +178,7 @@ assert "toggleLockscreenEditor" in (
 
 for rule in (
     "floating_modifier Mod4 normal",
-    "seat seat0 xcursor_theme Bibata-Modern-Ice 24",
+    "seat seat0 xcursor_theme Bibata-Modern-Classic 24",
     "seat seat0 hide_cursor 0",
     "gaps inner 6", "gaps outer 9",
     "# AWTARCHY-SWAY-OUTPUTS-BEGIN",
@@ -198,7 +198,7 @@ for key, value in (
     ("QT_QPA_PLATFORMTHEME", "qt5ct:qt6ct"),
     ("QT6CT_PLATFORM_PLUGIN", "qt6ct"),
     ("GTK_THEME", "Materia-dark"),
-    ("XCURSOR_THEME", "Bibata-Modern-Ice"),
+    ("XCURSOR_THEME", "Bibata-Modern-Classic"),
 ):
     assert f"export {key}={value}" in SESSION_LAUNCH
 # D-Bus activated apps must see the same dark theme as direct Sway exec.

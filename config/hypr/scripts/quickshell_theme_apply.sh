@@ -4,10 +4,19 @@
 set -euo pipefail
 
 login_restore=0
-if [[ "${1:-}" == --login-restore ]]; then
-    login_restore=1
+skip_toolkits=0
+skip_foot=0
+skip_micro=0
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --login-restore) login_restore=1 ;;
+        --skip-toolkits) skip_toolkits=1 ;;
+        --skip-foot) skip_foot=1 ;;
+        --skip-micro) skip_micro=1 ;;
+        *) exit 2 ;;
+    esac
     shift
-fi
+done
 [[ $# -eq 1 ]] || exit 2
 name="$1"
 [[ -n "$name" && "$name" != */* && "$name" != .* ]] || exit 2
@@ -22,49 +31,76 @@ HYPR_CONF="$CONFIG_HOME/hypr/hyprland.conf"
 MICRO_SETTINGS="$CONFIG_HOME/micro/settings.json"
 FOOT_CONF="$CONFIG_HOME/foot/foot.ini"
 
-[[ -f "$THEME" ]] || exit 1
+# Global application opt-outs are user-owned and also honored during login.
+theme_foot=1
+theme_micro=1
+engine="$CONFIG_HOME/awtarchy/scripts/theme_engine.py"
+if [[ -e "$engine" || -L "$engine" ]]; then
+    [[ -f "$engine" && ! -L "$engine" && -O "$engine" ]] || exit 1
+    app_policy="$(python3 -I "$engine" app-policy)"
+    [[ "$app_policy" =~ ^[01]\ [01]$ ]] || exit 1
+    read -r theme_foot theme_micro <<<"$app_policy"
+fi
+if (( skip_foot )); then theme_foot=0; fi
+if (( skip_micro )); then theme_micro=0; fi
 
-theme_value() {
-    local key="$1" fallback="$2" value
-    value="$(awk -F= -v key="$key" '$1 == key { value=$0; sub(/^[^=]*=/, "", value); gsub(/^[[:space:]]*["\047]|["\047][[:space:]]*$/, "", value); print value; exit }' "$THEME")"
-    printf '%s\n' "${value:-$fallback}"
-}
+FOOT_PALETTE="$CONFIG_HOME/foot/themes/${name}.ini"
+stock_modified=0
+if [[ -e "$THEME" || -L "$THEME" ]]; then
+    [[ -f "$THEME" && ! -L "$THEME" && -O "$THEME" ]] || exit 1
+    if [[ -f "$engine" ]]; then
+        stock_modified="$(python3 -I "$engine" stock-modified "$name")"
+        [[ "$stock_modified" =~ ^[01]$ ]] || exit 1
+    fi
+fi
+if [[ ! -f "$THEME" || "$stock_modified" == 1 ]]; then
+    engine="$CONFIG_HOME/awtarchy/scripts/theme_engine.py"
+    [[ -f "$engine" && ! -L "$engine" && -O "$engine" ]] || exit 1
+    theme_stage="$(mktemp -d)"
+    trap 'rm -rf -- "$theme_stage"' EXIT
+    python3 "$engine" materialize "$name" "$theme_stage"
+    THEME="$theme_stage/theme"
+    FOOT_PALETTE="$theme_stage/foot.ini"
+fi
 
-extract_theme_metadata() {
-    python3 - "$THEME" "$1" <<'PY'
-from pathlib import Path
-import re
-import sys
+# Read the trusted theme's known assignment keys in one pass. Values remain
+# data; never source or evaluate a theme file.
+declare -A theme_values=()
+theme_rows="$(awk -F= '
+    $1 ~ /^(NEW_ACTIVE_BORDER|NEW_INACTIVE_BORDER|QS_BACKGROUND|QS_HOVER|QS_FOCUS|QS_ACTIVE|QS_URGENT|QS_CHARGING|QS_CRITICAL|QS_FOREGROUND|QS_DARK|QS_MUTED|MICRO_COLORSCHEME)$/ && !seen[$1]++ {
+        key=$1; value=$0
+        sub(/^[^=]*=/, "", value)
+        gsub(/^[[:space:]]*["\047]|["\047][[:space:]]*$/, "", value)
+        printf "%s\t%s\n", key, value
+    }' "$THEME")"
+while IFS=$'\t' read -r key value; do
+    [[ -n "$key" ]] || continue
+    theme_values["$key"]="$value"
+done <<<"$theme_rows"
 
-text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
-kind = sys.argv[2]
-patterns = {
-    "micro": r'"colorscheme"\s*:\s*"([^"]+)"',
-}
-match = re.search(patterns[kind], text)
-print(match.group(1).strip() if match else "")
-PY
-}
+active_border="${theme_values[NEW_ACTIVE_BORDER]:-a0a0a0ff}"
+inactive_border="${theme_values[NEW_INACTIVE_BORDER]:-4b4b4bff}"
 
-active_border="$(theme_value NEW_ACTIVE_BORDER 'a0a0a0ff')"
-inactive_border="$(theme_value NEW_INACTIVE_BORDER '4b4b4bff')"
-
-background="$(theme_value QS_BACKGROUND '#353535')"
-hover="$(theme_value QS_HOVER '#404040')"
-focus="$(theme_value QS_FOCUS '#4a4a4a')"
-active="$(theme_value QS_ACTIVE '#2b2b2b')"
-urgent="$(theme_value QS_URGENT '#ff5555')"
-charging="$(theme_value QS_CHARGING '#6a9955')"
-critical="$(theme_value QS_CRITICAL '#ff5555')"
-foreground="$(theme_value QS_FOREGROUND '#d0d0d0')"
-dark="$(theme_value QS_DARK '#1a1a1a')"
-muted="$(theme_value QS_MUTED "$hover")"
+background="${theme_values[QS_BACKGROUND]:-#353535}"
+hover="${theme_values[QS_HOVER]:-#404040}"
+focus="${theme_values[QS_FOCUS]:-#4a4a4a}"
+active="${theme_values[QS_ACTIVE]:-#2b2b2b}"
+urgent="${theme_values[QS_URGENT]:-#ff5555}"
+charging="${theme_values[QS_CHARGING]:-#6a9955}"
+critical="${theme_values[QS_CRITICAL]:-#ff5555}"
+foreground="${theme_values[QS_FOREGROUND]:-#d0d0d0}"
+dark="${theme_values[QS_DARK]:-#1a1a1a}"
+muted="${theme_values[QS_MUTED]:-$hover}"
 lock_accent="$foreground"
 if [[ $active_border =~ ^[[:xdigit:]]{8}$ ]]; then
     lock_accent="#${active_border:0:6}"
 fi
 
-micro_scheme="$(theme_value MICRO_COLORSCHEME 'geany')"
+micro_scheme="${theme_values[MICRO_COLORSCHEME]:-geany}"
+if [[ "$theme_micro" == 1 && -f "$MICRO_SETTINGS" && ! -f "$THEME_DIR/$name" ]]; then
+    micro_scheme="$(python3 -I "$engine" prepare-micro "$name")"
+    [[ "$micro_scheme" == awtarchy-managed-tc ]] || exit 1
+fi
 
 
 if [[ -f "$HYPR_LUA" ]]; then
@@ -98,7 +134,7 @@ elif [[ -f "$HYPR_CONF" ]]; then
         "$HYPR_CONF"
 fi
 
-if [[ -n "$micro_scheme" && -f "$MICRO_SETTINGS" ]]; then
+if [[ "$theme_micro" == 1 && -n "$micro_scheme" && -f "$MICRO_SETTINGS" ]]; then
     python3 - "$MICRO_SETTINGS" "$micro_scheme" <<'PY'
 from pathlib import Path
 import json
@@ -120,10 +156,10 @@ path.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
 PY
 fi
 
-if [[ -f "$FOOT_CONF" ]]; then
+if [[ "$theme_foot" == 1 && -f "$FOOT_CONF" ]]; then
     # Exact 18-color palettes migrated from Awtarchy's former Alacritty themes.
     # Custom themes without a Foot palette retain the Quickshell-derived fallback.
-    python3 - "$FOOT_CONF" "$CONFIG_HOME/foot/themes/${name}.ini" "$background" "$foreground" "$urgent" "$charging" "$focus" "$lock_accent" <<'PY'
+    python3 - "$FOOT_CONF" "$FOOT_PALETTE" "$background" "$foreground" "$urgent" "$charging" "$focus" "$lock_accent" <<'PY'
 from pathlib import Path
 import re
 import sys
@@ -169,7 +205,7 @@ fi
 # terminals or the isolated PolicyKit authentication frontend. Newly opened
 # Foot windows read the updated foot.ini normally.
 FOOT_LIVE_THEME="$CONFIG_HOME/awtarchy/scripts/foot_theme_live.py"
-if [[ -f "$FOOT_CONF" && -f "$FOOT_LIVE_THEME" ]]; then
+if [[ "$theme_foot" == 1 && -f "$FOOT_CONF" && -f "$FOOT_LIVE_THEME" ]]; then
     python3 "$FOOT_LIVE_THEME" "$FOOT_CONF" || \
         printf '%s\n' 'Foot live recoloring failed; new Foot windows still use the updated theme.' >&2
 fi
@@ -202,13 +238,17 @@ finally:
         os.unlink(tmp)
 PY
 
+if (( skip_toolkits == 0 )) && [[ -f "$engine" ]]; then
+    python3 -I "$engine" prepare-toolkits "$name" >/dev/null
+fi
+
 printf '%s\n' "$name" >"$STATE_DIR/active-theme"
 
 if (( login_restore == 0 )); then
 # The PolicyKit terminal uses a trusted root-owned base config plus sanitized
 # visual overrides from the user's current Foot config. Restart the hidden
 # agent after a theme change so its next prompt reflects the new theme.
-if command -v systemctl >/dev/null 2>&1 \
+if [[ "$theme_foot" == 1 ]] && command -v systemctl >/dev/null 2>&1 \
     && systemctl --user is-active --quiet awtarchy-polkit-agent.service 2>/dev/null;
 then
     systemctl --user try-restart awtarchy-polkit-agent.service >/dev/null 2>&1 || true

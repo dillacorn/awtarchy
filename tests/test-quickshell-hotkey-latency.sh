@@ -11,7 +11,8 @@ BIN="$TMP/bin"
 LOG="$TMP/calls.log"
 COUNT="$TMP/qs-count"
 
-mkdir -p "$CONFIG_HOME/hypr/scripts" "$BIN"
+mkdir -p "$CONFIG_HOME/hypr/scripts" "$CONFIG_HOME/awtarchy/scripts" "$BIN"
+cp "$ROOT/config/awtarchy/scripts/theme_select.sh" "$CONFIG_HOME/awtarchy/scripts/theme_select.sh"
 
 fail() {
     printf 'FAIL: %s\n' "$*" >&2
@@ -39,7 +40,9 @@ if [[ ${AWTARCHY_TEST_QS_FAIL_FIRST:-0} == 1 && $count -eq 1 ]]; then
     exit 1
 fi
 
-if [[ -n ${AWTARCHY_TEST_QS_RESULT:-} ]]; then
+if [[ " $* " == *" control ping "* ]]; then
+    printf 'ok\n'
+elif [[ -n ${AWTARCHY_TEST_QS_RESULT:-} ]]; then
     printf '%s\n' "$AWTARCHY_TEST_QS_RESULT"
 fi
 EOF_QS
@@ -67,6 +70,8 @@ TEST_ENV=(
     "AWTARCHY_TEST_LOG=$LOG"
     "AWTARCHY_TEST_QS_COUNT=$COUNT"
     "AWTARCHY_TEST_QS_RESULT=true"
+    "WAYLAND_DISPLAY=wayland-test"
+    "XDG_CURRENT_DESKTOP=Hyprland"
 )
 
 run_script() {

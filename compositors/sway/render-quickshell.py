@@ -255,7 +255,7 @@ def render(source: Path, destination: Path, trial: Path):
                     text = text.replace(old, new, 1)
                 if path.name == "CursorThemeSettings.qml":
                     replacements = (
-                        ('property string cursorVariant: "ice"', 'property string cursorVariant: ""\n    property bool nativeCursor: false', 1),
+                        ('property string cursorVariant: "classic"', 'property string cursorVariant: ""\n    property bool nativeCursor: false', 1),
                         ('if (writer.running || variant === cursorVariant',
                          'if (writer.running || statusRunner.running || root.nativeCursor', 1),
                         ('if (root.supportedVariants.indexOf(value) >= 0)\n                    root.cursorVariant = value;',
@@ -419,8 +419,8 @@ def render(source: Path, destination: Path, trial: Path):
                             raise ValueError("Flyout ownership protocol changed")
                         text = text.replace(old, new, 1)
                 if path.name == "ThemePicker.qml":
-                    # Overlay picker is a real layer-shell flyout too. Closing
-                    # all other flyouts must also close an older theme picker.
+                    # The theme manager is a native toplevel but still owns
+                    # the themes overlay in the shared flyout coordinator.
                     marker = '    IpcHandler {\n        target: "themes"'
                     if text.count(marker) != 1:
                         raise ValueError("Theme picker IPC source changed")
@@ -615,24 +615,28 @@ def render(source: Path, destination: Path, trial: Path):
                     if text.count(state_name) != 1:
                         raise ValueError("ThemePicker active state location changed")
                     text = text.replace(state_name, '/awtarchy/active-theme-sway')
-                    # Qt ApplicationShortcut does not reliably cross separate
-                    # Sway layer-shell windows. Handle Escape in the focused
-                    # theme input and bubble it to the active panel as well.
-                    needle = '                            Keys.onPressed: event => {\n'
+                    # Preserve the local Escape route for Sway/Umbriel.
+                    # Target the named native window surface, not a generic
+                    # rectangle shape shared by other controls and popups.
+                    # The needle includes the search handler's first body
+                    # line so the wallpaper grid's identical opener does not
+                    # match here.
+                    needle = (
+                        '                            Keys.onPressed: event => {\n'
+                        '                                if (event.key === Qt.Key_Down '
+                        '&& event.modifiers === Qt.NoModifier) {\n'
+                    )
                     if text.count(needle) != 1:
                         raise ValueError("Theme search keyboard handler changed")
                     text = text.replace(
                         needle,
                         '                            Keys.onEscapePressed: root.close()\n\n'
                         + needle, 1)
-                    panel = '        Rectangle {\n            anchors.fill: parent\n            color: Theme.popupBackground\n'
+                    panel = '        Rectangle {\n            id: pickerSurface\n'
                     if text.count(panel) != 1:
-                        raise ValueError("Theme panel changed")
+                        raise ValueError("Theme window surface changed")
                     text = text.replace(
-                        panel,
-                        '        Rectangle {\n            anchors.fill: parent\n'
-                        '            Keys.onEscapePressed: root.close()\n'
-                        '            color: Theme.popupBackground\n', 1)
+                        panel, panel + '            Keys.onEscapePressed: root.close()\n', 1)
                 if path.name == "KeyboardLockState.qml":
                     # Umbriel inherits this adapter and rewrites only its private
                     # script path. The stock Hyprland singleton stays unchanged.

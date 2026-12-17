@@ -31,7 +31,13 @@ Singleton {
         }
     }
 
+    // The editor owns this transient overlay. It is never written to theme.json.
+    property var previewPalette: ({})
+
     function value(name, fallback) {
+        const preview = previewPalette[name];
+        if (typeof preview === "string" && /^#[0-9a-fA-F]{6}$/.test(preview))
+            return preview;
         const theme = data();
         return theme[name] || fallback;
     }
@@ -60,5 +66,71 @@ Singleton {
     readonly property color popupButtonHover: Qt.rgba(focus.r, focus.g, focus.b, 0.92)
 
     readonly property string fontFamily: "NotoSansM Nerd Font Mono"
+    readonly property string barFontPath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/awtarchy/bar-font.json"
+
+    FileView {
+        id: barFontFile
+        path: root.barFontPath
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+    }
+
+    function refreshBarFont() { barFontFile.reload(); }
+
+    readonly property string barFontFamily: {
+        try {
+            const preferences = JSON.parse(barFontFile.text() || "{}");
+            const family = preferences.bar_font;
+            if (typeof family === "string" && family.length > 0 && family.length <= 160
+                    && Array.from(Qt.fontFamilies()).indexOf(family) >= 0)
+                return family;
+        } catch (error) {
+            // Missing or invalid appearance preferences retain the stock font.
+        }
+        return fontFamily;
+    }
+    readonly property string fontPreferencesPath: barFontPath.replace(/bar-font\.json$/, "font-preferences.json")
+    readonly property string terminalFontPath: barFontPath.replace(/bar-font\.json$/, "foot-font.json")
+    FileView {
+        id: appearanceFonts
+        path: root.fontPreferencesPath
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+    }
+    FileView {
+        id: terminalFonts
+        path: root.terminalFontPath
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+    }
+    function refreshAppearanceFonts() {
+        appearanceFonts.reload();
+        terminalFonts.reload();
+    }
+    function fontState(file) {
+        try { return JSON.parse(file.text() || "{}") || ({}); }
+        catch (error) { return ({}); }
+    }
+    function availableFont(family) {
+        return typeof family === "string" && family.length > 0 && family.length <= 160
+            && Array.from(Qt.fontFamilies()).indexOf(family) >= 0 ? family : fontFamily;
+    }
+    readonly property string interfaceFontFamily: availableFont(fontState(appearanceFonts).interface_font)
+    readonly property string monospaceFontFamily: availableFont(fontState(appearanceFonts).monospace_font)
+    readonly property string terminalFontFamily: availableFont(fontState(terminalFonts).family)
+    readonly property int terminalFontSize: {
+        const size = Number(fontState(terminalFonts).size);
+        return Number.isInteger(size) && size >= 6 && size <= 40 ? size : 12;
+    }
+    function textFontFamily(text) {
+        return /[\uF000-\uF8FF\u{F0000}-\u{FFFFF}]/u.test(String(text))
+            ? fontFamily : interfaceFontFamily;
+    }
     readonly property int fontPixelSize: 14
 }

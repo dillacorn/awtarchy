@@ -11,6 +11,15 @@ set -euo pipefail
 
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/awtarchy"
+# New installations restore the selected theme under the same locks and
+# rollback contract as interactive selection. Keep the legacy fallback only
+# for installations that have not yet received the engine.
+engine="$config_home/awtarchy/scripts/theme_engine.py"
+if [[ -e "$engine" || -L "$engine" ]]; then
+    [[ -f "$engine" && ! -L "$engine" && -O "$engine" ]] || exit 1
+    python3 -I "$engine" session-restore >/dev/null
+    exit
+fi
 desktop="${XDG_CURRENT_DESKTOP:-}"
 desktop="${desktop,,}"
 case "$desktop" in
@@ -61,10 +70,23 @@ then
     exit 1
 fi
 theme_file="$config_home/hypr/themes/$theme"
-[[ -f "$theme_file" && ! -L "$theme_file" && -O "$theme_file" ]] || {
-    printf 'Missing or unsafe Awtarchy theme source: %s\n' "$theme" >&2
-    exit 1
-}
+if [[ -e "$theme_file" || -L "$theme_file" ]]; then
+    [[ -f "$theme_file" && ! -L "$theme_file" && -O "$theme_file" ]] || {
+        printf 'Unsafe Awtarchy theme source: %s\n' "$theme" >&2
+        exit 1
+    }
+else
+    engine="$config_home/awtarchy/scripts/theme_engine.py"
+    if [[ -f "$engine" && ! -L "$engine" && -O "$engine" ]]; then
+        python3 "$engine" bundle "$theme" >/dev/null || {
+            printf 'Missing or unsafe Awtarchy theme source: %s\n' "$theme" >&2
+            exit 1
+        }
+    else
+        printf 'Missing or unsafe Awtarchy theme source: %s\n' "$theme" >&2
+        exit 1
+    fi
+fi
 [[ -f "$backend" && ! -L "$backend" && -O "$backend" ]] || {
     printf 'Missing or unsafe compositor theme backend: %s\n' "$backend" >&2
     exit 1

@@ -89,13 +89,14 @@ try:
         refuse("native Quickshell app-id block_capture rule missing")
     if matching[0].get("default_floating") is not True:
         refuse("protected VPN window floating rule missing")
-    # The only permitted downgrade is a deliberate eye-click title ending in
-    # Public; the VPN initially maps Protected with its target position in
-    # the title. No post-map movement/reveal phase is needed.
+    # Permit the exact public-eye override and non-sensitive theme manager.
+    # Neither matches a Protected VPN title. Reject all other downgrades.
     exceptions = [r for r in rules if r.get("block_capture") is False]
     if len([r for r in exceptions if r.get("match", {}) ==
             {"app_id": appid, "title": public_title}]) != 1:
         refuse("exact public eye override missing")
+    permitted = ({"app_id": appid, "title": public_title},
+                 {"app_id": appid, "title": "^Awtarchy Theme Manager$"})
     for candidate in rules:
         if candidate.get("block_capture") is not False:
             continue
@@ -107,7 +108,7 @@ try:
                 refuse("uninspectable capture override")
             try:
                 if re.search(expression, "awtarchy-umbriel-quickshell"):
-                    if match != {"app_id": appid, "title": public_title}:
+                    if match not in permitted:
                         refuse("native rule overrides VPN capture exclusion")
             except re.error:
                 refuse("invalid native capture override")
@@ -185,13 +186,15 @@ try:
                 raise ValueError("unrecognized active app-id pattern")
             applies = any(re.search(p, app_id) for p in patterns)
         if applies:
-            # The explicit Public titles do not match the protected VPN
-            # window. Keep rejecting all other runtime capture downgrades.
-            if rule["block_capture"] is False and match == {
-                "app_id": "^awtarchy-umbriel-quickshell$",
-                "title": public_title,
-            }:
-                continue
+            # Neither exact exception matches the Protected VPN window.
+            # Every other effective downgrade is a privacy preflight failure.
+            if rule["block_capture"] is False:
+                if match in (
+                    {"app_id": "^awtarchy-umbriel-quickshell$", "title": public_title},
+                    {"app_id": "^awtarchy-umbriel-quickshell$", "title": "^Awtarchy Theme Manager$"},
+                ):
+                    continue
+                raise ValueError("unexpected capture override")
             protected.append(rule["block_capture"])
     if not protected or protected[-1] is not True:
         raise ValueError("active Quickshell XDG capture exclusion not in force")

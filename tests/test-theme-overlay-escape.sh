@@ -34,8 +34,12 @@ contains "$PICKER" 'FlyoutManager.claimOverlay("themes");' \
     'Theme Picker does not claim the themes overlay when opened'
 contains "$PICKER" 'FlyoutManager.releaseOverlay("themes");' \
     'Theme Picker does not release the themes overlay when closed'
-contains "$PICKER" 'WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive' \
-    'Theme Picker does not take exclusive keyboard focus while visually above Quick Settings'
+contains "$PICKER" 'FloatingWindow {' \
+    'Theme Picker does not use a compositor-managed native window'
+contains "$PICKER" 'onClosed: root.close()' \
+    'Native window close does not release the overlay and preview'
+not_contains "$PICKER" 'WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive' \
+    'Native Theme Picker must not grab layer-shell keyboard focus'
 not_contains "$PICKER" 'focusable: true' \
     'Theme Picker still relies on ambiguous on-demand PanelWindow focus'
 not_contains "$PICKER" 'Keys.onEscapePressed:' \
@@ -54,7 +58,7 @@ route_end = text.index('\n    }', route_start) + 6
 route = text[route_start:route_end]
 for required in (
     'if (ThemePicker.open)',
-    'ThemePicker.close();',
+    'ThemePicker.dismissTop();',
     'return;',
     'closeActiveFloatingSurface();',
 ):

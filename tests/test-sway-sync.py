@@ -31,6 +31,15 @@ with tempfile.TemporaryDirectory(prefix="sway-update-test-") as tmp:
     with tempfile.TemporaryDirectory(prefix="sway-render-test-") as stage:
         desired = sway_sync.expected_files(ROOT, home, Path(stage))
 
+    # Confirm the generated native theme manager retains the named
+    # surface used by both menus and the compositor-specific Escape route.
+    picker = desired[home / ".config/quickshell/awtarchy-sway/ThemePicker.qml"].decode()
+    assert 'FloatingWindow {\n        id: pickerWindow' in picker
+    assert 'id: pickerSurface\n            Keys.onEscapePressed: root.close()' in picker
+    assert 'id: appColorsMenu' in picker and 'parent: pickerSurface' in picker
+    assert 'id: themeWallpaperMenu' in picker
+    assert 'id: gridViewport' in picker
+
     desktop_tools = home / ".config/sway/awtarchy/scripts/desktop-tools.py"
     assert desired[desktop_tools] == (ROOT / "compositors/desktop-tools.py").read_bytes()
 

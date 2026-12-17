@@ -29,10 +29,12 @@ wake_lock_change = (
     "export MOZ_WAKE_LOCK_TYPE=WaylandIdleInhibit\n"
 )
 assert session.count(wake_lock_change) == 1
-# Historical stock launched the flat profile. Preserve its exact IDs
-# while the current wrapper points to the organized native config/ tree.
+# Historical stock launched the flat profile with the Ice cursor theme.
+# Preserve its exact IDs while the current wrapper points to the organized
+# native config/ tree and a later commit defaulted the cursor to Classic.
 historical_session = session.replace(
-    "/sway/awtarchy/config/config", "/sway/awtarchy-trial/config")
+    "/sway/awtarchy/config/config", "/sway/awtarchy-trial/config"
+).replace("Bibata-Modern-Classic", "Bibata-Modern-Ice")
 previous_stock = historical_session.replace(wake_lock_change, "")
 previous_hash = subprocess.run(["git", "hash-object", "--stdin"], input=previous_stock,
                                text=True, capture_output=True, check=True).stdout.strip()

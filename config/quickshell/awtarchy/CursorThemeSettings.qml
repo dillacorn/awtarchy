@@ -9,20 +9,20 @@ Item {
     id: root
 
     property bool active: false
-    property string cursorVariant: "ice"
-    property string pendingVariant: "ice"
+    property string cursorVariant: "classic"
+    property string pendingVariant: "classic"
     property string message: ""
     property string runnerError: ""
 
     readonly property var supportedVariants: [
-        "ice", "classic", "amber",
-        "ice-sharp", "classic-sharp", "amber-sharp",
-        "ice-right", "classic-right", "amber-right",
-        "ice-sharp-right", "classic-sharp-right", "amber-sharp-right"
+        "classic", "ice", "amber",
+        "classic-sharp", "ice-sharp", "amber-sharp",
+        "classic-right", "ice-right", "amber-right",
+        "classic-sharp-right", "ice-sharp-right", "amber-sharp-right"
     ]
-    readonly property string cursorColor: cursorVariant.startsWith("classic")
-        ? "classic"
-        : (cursorVariant.startsWith("amber") ? "amber" : "ice")
+    readonly property string cursorColor: cursorVariant.startsWith("ice")
+        ? "ice"
+        : (cursorVariant.startsWith("amber") ? "amber" : "classic")
     readonly property bool cursorSharp: cursorVariant.indexOf("-sharp") >= 0
     readonly property bool cursorRightHand: cursorVariant.endsWith("-right")
 

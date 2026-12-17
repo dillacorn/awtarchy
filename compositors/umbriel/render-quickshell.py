@@ -53,7 +53,7 @@ def render(repo: Path, destination: Path):
                     ('/hypr/scripts/quickshell_cursor_theme.sh',
                      '/umbriel/awtarchy/scripts/cursor-theme.py', 1),
                     ('["bash", root.cursorScript,', '["python3", root.cursorScript,', 2),
-                    ('property string cursorVariant: "ice"', 'property string cursorVariant: ""\n    property bool nativeCursor: false', 1),
+                    ('property string cursorVariant: "classic"', 'property string cursorVariant: ""\n    property bool nativeCursor: false', 1),
                     ('if (writer.running || variant === cursorVariant',
                      'if (writer.running || statusRunner.running || root.nativeCursor', 1),
                     ('if (root.supportedVariants.indexOf(value) >= 0)\n                    root.cursorVariant = value;',

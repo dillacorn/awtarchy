@@ -30,7 +30,7 @@ export GDK_SCALE=1
 export QT_SCALE_FACTOR=1
 export XCURSOR_SIZE=24
 export GTK_THEME=Materia-dark
-export XCURSOR_THEME=Bibata-Modern-Ice
+export XCURSOR_THEME=Bibata-Modern-Classic
 export GAMESCOPE_WSI=vk_wayland
 # Upstream Sway displays a proprietary-NVIDIA support notice. Suppress only
 # that notice when the NVIDIA kernel driver is loaded; do not change GPUs.

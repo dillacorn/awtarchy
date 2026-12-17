@@ -34,7 +34,7 @@ def theme_source(home: Path, name: str) -> Path:
     return path
 
 
-def palette(home: Path, name: str | None = None) -> dict:
+def palette(home: Path, name: str | None = None, *, engine_path: Path | None = None) -> dict:
     """Return conservative defaults if no selected theme is available.
 
     Explicitly selected themes must exist; never silently apply the wrong one.
@@ -68,9 +68,42 @@ def palette(home: Path, name: str | None = None) -> dict:
     try:
         path = theme_source(home, name)
     except ValueError:
-        if name:
+        if not valid_theme_name(name):
             raise
+        stock = home / ".config/hypr/themes" / name
+        if stock.exists() or stock.is_symlink():
+            raise
+        import importlib.util
+        helper = engine_path or home / ".config/awtarchy/scripts/theme_engine.py"
+        if helper.is_symlink() or not helper.is_file() or (engine_path is None and helper.stat().st_uid != os.geteuid()):
+            raise ValueError("Missing or unsafe theme engine")
+        spec = importlib.util.spec_from_file_location("awtarchy_theme_engine", helper)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") if home == Path.home() else home / ".local/share"
+        library = module.Library(root=data_home / "awtarchy/themes", create=False)
+        rendered = module.render(module.effective_colors(library.item(name)))
+        colors.update(rendered["palette"])
+        colors["active_border"] = rendered["borders"]["active"]
+        colors["inactive_border"] = rendered["borders"]["inactive"]
         return colors
+    helper = engine_path or home / ".config/awtarchy/scripts/theme_engine.py"
+    if helper.exists() or helper.is_symlink():
+        if helper.is_symlink() or not helper.is_file() or (engine_path is None and helper.stat().st_uid != os.geteuid()):
+            raise ValueError("Unsafe theme engine")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("awtarchy_theme_engine", helper)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") if home == Path.home() else home / ".local/share"
+        library = module.Library(root=data_home / "awtarchy/themes", create=False)
+        changes = module.stock_overrides(library.load(), name)
+        if changes:
+            shell, borders, _, _ = module.stock_render(name, changes, home / ".config")
+            colors.update(shell)
+            colors["active_border"] = borders["active"]
+            colors["inactive_border"] = borders["inactive"]
+            return colors
     for line in path.read_text(encoding="utf-8").splitlines():
         match = re.match(r"^\s*(NEW_ACTIVE_BORDER|NEW_INACTIVE_BORDER|QS_BACKGROUND|QS_FOREGROUND|QS_HOVER|QS_FOCUS|QS_ACTIVE|QS_URGENT|QS_CHARGING|QS_CRITICAL|QS_DARK|QS_MUTED)\s*=\s*(.*?)\s*$", line)
         if not match:

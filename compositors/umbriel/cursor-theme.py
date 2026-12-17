@@ -118,7 +118,7 @@ def main(args):
                 inherited = os.environ.get("XCURSOR_THEME", "")
                 if inherited and not variant_for(inherited):
                     return
-                variant = variant_for(inherited) or "ice"
+                variant = variant_for(inherited) or "classic"
             apply(variant, False)
         else:
             saved_variant()  # Refuse corrupt shared state before native writes.

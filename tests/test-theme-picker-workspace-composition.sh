@@ -26,7 +26,7 @@ contains "$PICKER" 'function activateThemeCard(index)' \
     'ThemePicker has no selected-card activation helper'
 contains "$PICKER" 'if (selectedIndex === index)' \
     'ThemePicker does not distinguish a second click on the selected card'
-contains "$PICKER" 'onClicked: root.activateThemeCard(card.index)' \
+contains "$PICKER" 'root.activateThemeCard(card.index)' \
     'Theme card click does not use selected-card activation behavior'
 
 contains "$BAR_STATE" 'readonly property var workspaceIconStylePresets:' \

@@ -53,19 +53,19 @@ contains "$RUNTIME" 'bibata-cursor-theme-bin' \
 not_contains "$RUNTIME" 'xcursor-comix' \
   'retired xcursor-comix is still present in the current install runtime'
 
-# Stock configuration defaults must all agree on Bibata Modern Ice.
-contains "$HYPR" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' \
-  'Hyprland does not default to Bibata Modern Ice for XCursor'
-contains "$HYPR" 'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")' \
-  'Hyprland does not default to Bibata Modern Ice for hyprcursor'
+# Stock configuration defaults must all agree on Bibata Modern Classic.
+contains "$HYPR" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")' \
+  'Hyprland does not default to Bibata Modern Classic for XCursor'
+contains "$HYPR" 'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")' \
+  'Hyprland does not default to Bibata Modern Classic for hyprcursor'
 contains "$HYPR" 'hl.env("HYPRCURSOR_SIZE", "24")' \
   'Hyprland does not persist the hyprcursor size'
-contains "$GTK3" 'gtk-cursor-theme-name=Bibata-Modern-Ice' \
-  'GTK3 does not default to Bibata Modern Ice'
-contains "$NWG" 'cursor-theme=Bibata-Modern-Ice' \
-  'nwg-look does not default to Bibata Modern Ice'
-contains "$XRESOURCES" 'Xcursor.theme: Bibata-Modern-Ice' \
-  'Xresources does not default to Bibata Modern Ice'
+contains "$GTK3" 'gtk-cursor-theme-name=Bibata-Modern-Classic' \
+  'GTK3 does not default to Bibata Modern Classic'
+contains "$NWG" 'cursor-theme=Bibata-Modern-Classic' \
+  'nwg-look does not default to Bibata Modern Classic'
+contains "$XRESOURCES" 'Xcursor.theme: Bibata-Modern-Classic' \
+  'Xresources does not default to Bibata Modern Classic'
 
 # Cursor preferences belong to the Awtarchy card only; the generic Quick
 # Settings cog must not duplicate them.
@@ -282,14 +282,14 @@ printf '%s\n' 'name = Bibata-Modern-Classic' 'cursors_directory = hyprcursors' \
 printf '%s\n' \
   'hl.env("XCURSOR_SIZE", "24")' \
   'hl.env("HYPRCURSOR_SIZE", "24")' \
-  'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' \
-  'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")' \
+  'hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")' \
+  'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")' \
   >"$config_home/hypr/hyprland.lua"
-printf '%s\n' '[Settings]' 'gtk-cursor-theme-name=Bibata-Modern-Ice' \
+printf '%s\n' '[Settings]' 'gtk-cursor-theme-name=Bibata-Modern-Classic' \
   >"$config_home/gtk-3.0/settings.ini"
-printf '%s\n' 'cursor-theme=Bibata-Modern-Ice' \
+printf '%s\n' 'cursor-theme=Bibata-Modern-Classic' \
   >"$data_home/nwg-look/gsettings"
-printf '%s\n' 'Xcursor.theme: Bibata-Modern-Ice' 'Xcursor.size: 24' \
+printf '%s\n' 'Xcursor.theme: Bibata-Modern-Classic' 'Xcursor.size: 24' \
   >"$cursor_home/.Xresources"
 printf '%s\n' '{"enabled":true,"monitors":{}}' \
   >"$cache_home/awtarchy/quickshell-state.json"
@@ -317,65 +317,65 @@ cursor_env=(
 )
 
 status="$(env "${cursor_env[@]}" "$CURSOR_SCRIPT" status)"
-[[ $status == ice ]] || fail "cursor status default is not Ice: ${status}"
+[[ $status == classic ]] || fail "cursor status default is not Classic: ${status}"
 
-env "${cursor_env[@]}" "$CURSOR_SCRIPT" set classic
-[[ $(jq -r '.cursor_variant // empty' "$cache_home/awtarchy/quickshell-state.json") == classic ]] \
-  || fail 'Classic cursor preference was not persisted in quickshell-state.json'
-contains "$config_home/hypr/hyprland.lua" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")' \
-  'Classic XCursor was not persisted into Hyprland config'
-contains "$config_home/hypr/hyprland.lua" 'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")' \
-  'Classic hyprcursor was not persisted into Hyprland config'
+env "${cursor_env[@]}" "$CURSOR_SCRIPT" set ice
+[[ $(jq -r '.cursor_variant // empty' "$cache_home/awtarchy/quickshell-state.json") == ice ]] \
+  || fail 'Ice cursor preference was not persisted in quickshell-state.json'
+contains "$config_home/hypr/hyprland.lua" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' \
+  'Ice XCursor was not persisted into Hyprland config'
+contains "$config_home/hypr/hyprland.lua" 'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")' \
+  'Ice hyprcursor was not persisted into Hyprland config'
 contains "$config_home/hypr/hyprland.lua" 'hl.env("HYPRCURSOR_SIZE", "24")' \
   'hyprcursor size was not persisted into Hyprland config'
-contains "$config_home/gtk-3.0/settings.ini" 'gtk-cursor-theme-name=Bibata-Modern-Classic' \
-  'Classic cursor was not applied to GTK3 settings'
-contains "$data_home/nwg-look/gsettings" 'cursor-theme=Bibata-Modern-Classic' \
-  'Classic cursor was not applied to nwg-look settings'
-contains "$cursor_home/.Xresources" 'Xcursor.theme: Bibata-Modern-Classic' \
-  'Classic cursor was not applied to Xresources'
-[[ -f "$data_home/icons/Bibata-Modern-Classic/cursors/marker" ]] \
-  || fail 'selected Bibata Classic was not exposed in the user icon directory'
-contains "$data_home/icons/default/index.theme" 'Inherits=Bibata-Modern-Classic' \
-  'Classic cursor was not applied to the user XCursor fallback alias'
-contains "$command_log" 'gsettings set org.gnome.desktop.interface cursor-theme Bibata-Modern-Classic' \
-  'Classic cursor was not applied through GTK gsettings'
-contains "$command_log" 'flatpak override --user --env=GTK_CURSOR_THEME=Bibata-Modern-Classic' \
-  'Classic cursor was not applied to the existing Flatpak cursor override'
+contains "$config_home/gtk-3.0/settings.ini" 'gtk-cursor-theme-name=Bibata-Modern-Ice' \
+  'Ice cursor was not applied to GTK3 settings'
+contains "$data_home/nwg-look/gsettings" 'cursor-theme=Bibata-Modern-Ice' \
+  'Ice cursor was not applied to nwg-look settings'
+contains "$cursor_home/.Xresources" 'Xcursor.theme: Bibata-Modern-Ice' \
+  'Ice cursor was not applied to Xresources'
+[[ -f "$data_home/icons/Bibata-Modern-Ice/cursors/marker" ]] \
+  || fail 'selected Bibata Ice was not exposed in the user icon directory'
+contains "$data_home/icons/default/index.theme" 'Inherits=Bibata-Modern-Ice' \
+  'Ice cursor was not applied to the user XCursor fallback alias'
+contains "$command_log" 'gsettings set org.gnome.desktop.interface cursor-theme Bibata-Modern-Ice' \
+  'Ice cursor was not applied through GTK gsettings'
+contains "$command_log" 'flatpak override --user --env=GTK_CURSOR_THEME=Bibata-Modern-Ice' \
+  'Ice cursor was not applied to the existing Flatpak cursor override'
 contains "$command_log" 'hyprctl reload' \
   'Hyprland was not reloaded after changing the persisted XCursor environment'
-contains "$command_log" 'hyprctl setcursor Bibata-Modern-Classic 24' \
-  'Classic cursor was not switched in the current Hyprland session'
+contains "$command_log" 'hyprctl setcursor Bibata-Modern-Ice 24' \
+  'Ice cursor was not switched in the current Hyprland session'
 
 status="$(env "${cursor_env[@]}" "$CURSOR_SCRIPT" status)"
-[[ $status == classic ]] || fail 'cursor preference did not survive a Quickshell-style status reload'
+[[ $status == ice ]] || fail 'cursor preference did not survive a Quickshell-style status reload'
 
-# Simulate an updater restoring the stock Ice config. Reapply must restore the
-# persisted Classic choice without changing state.
+# Simulate an updater restoring the stock Classic config. Reapply must restore
+# the persisted Ice choice without changing state.
 printf '%s\n' \
   'hl.env("XCURSOR_SIZE", "24")' \
   'hl.env("HYPRCURSOR_SIZE", "24")' \
-  'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' \
-  'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")' \
+  'hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")' \
+  'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")' \
   >"$config_home/hypr/hyprland.lua"
 env "${cursor_env[@]}" "$CURSOR_SCRIPT" reapply
-contains "$config_home/hypr/hyprland.lua" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")' \
-  'persisted Classic XCursor was not reapplied after a stock config reset'
-contains "$config_home/hypr/hyprland.lua" 'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")' \
-  'persisted Classic hyprcursor was not reapplied after a stock config reset'
-
-# Switching back to the release default must persist and apply Ice.
-env "${cursor_env[@]}" "$CURSOR_SCRIPT" set ice
-[[ $(jq -r '.cursor_variant // empty' "$cache_home/awtarchy/quickshell-state.json") == ice ]] \
-  || fail 'Ice cursor preference was not persisted'
 contains "$config_home/hypr/hyprland.lua" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' \
-  'Ice XCursor was not reapplied to Hyprland config'
+  'persisted Ice XCursor was not reapplied after a stock config reset'
 contains "$config_home/hypr/hyprland.lua" 'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Ice")' \
-  'Ice hyprcursor was not reapplied to Hyprland config'
-contains "$data_home/icons/default/index.theme" 'Inherits=Bibata-Modern-Ice' \
-  'Ice cursor was not reapplied to the user XCursor fallback alias'
-[[ -f "$data_home/icons/Bibata-Modern-Ice/cursors/marker" ]] \
-  || fail 'selected Bibata Ice was not exposed in the user icon directory'
+  'persisted Ice hyprcursor was not reapplied after a stock config reset'
+
+# Switching back to the release default must persist and apply Classic.
+env "${cursor_env[@]}" "$CURSOR_SCRIPT" set classic
+[[ $(jq -r '.cursor_variant // empty' "$cache_home/awtarchy/quickshell-state.json") == classic ]] \
+  || fail 'Classic cursor preference was not persisted'
+contains "$config_home/hypr/hyprland.lua" 'hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")' \
+  'Classic XCursor was not reapplied to Hyprland config'
+contains "$config_home/hypr/hyprland.lua" 'hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")' \
+  'Classic hyprcursor was not reapplied to Hyprland config'
+contains "$data_home/icons/default/index.theme" 'Inherits=Bibata-Modern-Classic' \
+  'Classic cursor was not reapplied to the user XCursor fallback alias'
+[[ -f "$data_home/icons/Bibata-Modern-Classic/cursors/marker" ]] \
+  || fail 'selected Bibata Classic was not exposed in the user icon directory'
 
 if env "${cursor_env[@]}" "$CURSOR_SCRIPT" set unsupported >/dev/null 2>&1; then
   fail 'cursor helper accepted an unsupported Bibata variant'

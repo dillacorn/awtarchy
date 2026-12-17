@@ -103,7 +103,7 @@ font pango:monospace 10
 # to native to use your native cursor settings without a saved UI override.
 # Awtarchy cursor ownership: quick-settings
 # Cursor: explicit XCursor theme instead of the unverified Jay rendering path.
-seat seat0 xcursor_theme Bibata-Modern-Ice 24
+seat seat0 xcursor_theme Bibata-Modern-Classic 24
 seat seat0 hide_cursor 0
 # Match the Hyprland input profile: raw/flat mouse input at zero gain.
 # The mouse manager selects flat input for Maccel, or native flat/adaptive when inactive.
@@ -771,6 +771,7 @@ for_window [window_role="^(dialog|pop-up|task_dialog)$"] floating enable
 # Awtarchy's PanelWindow bars / theme overlays use layer shell, not xdg-toplevel.
 # The exact app ID still needs confirmation from a live Sway get_tree.
 for_window [app_id="(?i)^(quickshell|awtarchy-sway|awtarchy-sway-quickshell)$"] floating enable, border none
+for_window [title="^Awtarchy Theme Manager$"] floating enable, border normal 1, move position center
 for_window [title="^Awtarchy Application Search$"] floating enable, border pixel 1, resize set 420 px 582 px, move position center
 for_window [title="^Awtarchy Clipboard History$"] floating enable, border pixel 1, resize set 880 px 760 px, move position center
 for_window [title="^Awtarchy Notification Center$"] floating enable, border pixel 1, resize set 520 px 760 px, move position center

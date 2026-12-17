@@ -141,7 +141,12 @@ Rectangle {
     }
 
     function partFontFamily(part) {
-        return Theme.fontFamily;
+        // Keep private-use Nerd Font glyphs and custom workspace icons on
+        // the established icon font, even when the text font is not patched.
+        if (/[\uF000-\uF8FF\u{F0000}-\u{FFFFF}]/u.test(part)
+                || (workspaceButton && !/^\d+$/.test(part)))
+            return Theme.fontFamily;
+        return Theme.barFontFamily;
     }
 
     function workspacePartYOffset(part) {

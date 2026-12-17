@@ -4407,7 +4407,7 @@ copy_awtarchy_configs_stage() {
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        for helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py obs_output_active.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+        for helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh theme_engine.py quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py obs_output_active.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
           shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
           shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
           [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
@@ -4505,12 +4505,12 @@ copy_awtarchy_configs_stage() {
   install -d -m 755 /usr/share/icons/default
   cat > /usr/share/icons/default/index.theme <<'EOF'
 [Icon Theme]
-Inherits=Bibata-Modern-Ice
+Inherits=Bibata-Modern-Classic
 EOF
   chmod 644 /usr/share/icons/default/index.theme
 
   if have flatpak; then
-    run_as_target flatpak override --user --env=GTK_CURSOR_THEME=Bibata-Modern-Ice || true
+    run_as_target flatpak override --user --env=GTK_CURSOR_THEME=Bibata-Modern-Classic || true
   fi
 
   create_directory "${HOME_DIR}/Pictures/wallpapers"
@@ -4536,7 +4536,7 @@ EOF
   fi
   # Shared scripts are executable; user preferences remain private.
   local shared_helper
-  for shared_helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py obs_output_active.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+  for shared_helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh theme_engine.py quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py obs_output_active.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
     if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
           ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
       run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||
@@ -6784,6 +6784,11 @@ infer_active_theme() {
   local repo_dir="$1" theme="" speed="${HOME_DIR}/.config/SpeedCrunch/SpeedCrunch.ini"
   if [[ -r "$ACTIVE_THEME_FILE" ]]; then
     IFS= read -r theme <"$ACTIVE_THEME_FILE" || true
+    if [[ "$theme" =~ ^(community-[0-9a-f]{24}|personal-[0-9a-f]{32})$ ]]; then
+      # Resolve the user library at staging time, never fall back silently.
+      printf '%s\n' "$theme"
+      return 0
+    fi
     if valid_theme_name "$theme" && [[ -f "${repo_dir}/config/hypr/themes/${theme}" ]]; then
       printf '%s\n' "$theme"
       return 0
@@ -6803,128 +6808,175 @@ infer_active_theme() {
 
 
 render_theme_target() {
-  local theme_file="$1" target_home="$2" theme="$3"
-  python3 - "$theme_file" "$target_home" "$theme" <<'PY'
+  local theme_file="$1" target_home="$2" theme="$3" staged_foot="${4:-}" app_policy="${5:-}"
+  python3 - "$theme_file" "$target_home" "$theme" "$staged_foot" "$app_policy" <<'PY'
 from pathlib import Path
 import json
 import re
 import sys
 
-theme_path = Path(sys.argv[1])
+theme_path = Path(sys.argv[1]) if sys.argv[1] else None
 home = Path(sys.argv[2])
 theme_name = sys.argv[3]
+app_policy = {"foot": True, "micro": True, "foot_palette": None}
+stock_overrides = {}
+qt_colors = {}
+foot_fonts = {}
+if sys.argv[5]:
+    policy_file = Path(sys.argv[5])
+    if policy_file.stat().st_size > 32768:
+        raise SystemExit("oversized application theme preferences")
+    app_policy = json.loads(policy_file.read_text(encoding="utf-8"))
+    if not isinstance(app_policy, dict) or not {"foot", "micro", "foot_palette"} <= set(app_policy) <= {"foot", "micro", "foot_palette", "stock_overrides", "qt_colors", "foot_fonts"} or any(type(app_policy[k]) is not bool for k in ("foot", "micro")):
+        raise SystemExit("invalid application theme preferences")
+    stock_overrides = app_policy.get("stock_overrides", {})
+    stock_keys = {"shell." + k for k in ("background", "foreground", "hover", "focus", "active", "urgent", "charging", "critical", "dark", "muted")} | {"border.active", "border.inactive"} | {"foot." + k for k in ("background", "foreground", *(f"regular{i}" for i in range(8)), *(f"bright{i}" for i in range(8)))}
+    if not isinstance(stock_overrides, dict) or not set(stock_overrides) <= stock_keys or any(not isinstance(v, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", v) for v in stock_overrides.values()):
+        raise SystemExit("invalid built-in overrides")
+    qt_colors = app_policy.get("qt_colors", {})
+    if not isinstance(qt_colors, dict) or not set(qt_colors) <= {"5", "6"}:
+        raise SystemExit("invalid excluded Qt palette versions")
+    for values in qt_colors.values():
+        if (not isinstance(values, dict) or set(values) != {"color_scheme_path", "custom_palette"}
+                or any(not isinstance(v, str) or len(v) > 2048 or any(ch in v for ch in "\r\n\0") for v in values.values())
+                or values["custom_palette"].lower() not in ("true", "false")):
+            raise SystemExit("invalid excluded Qt palette settings")
+    foot_fonts = app_policy.get("foot_fonts", {})
+    if "foot_fonts" in app_policy and (
+            not isinstance(foot_fonts, dict) or set(foot_fonts) != {"font", "font-bold", "font-italic", "font-bold-italic"}
+            or any(not isinstance(v, str) or not v or len(v) > 2048
+                   or any(ord(ch) < 32 or ord(ch) == 127 for ch in v) for v in foot_fonts.values())):
+        raise SystemExit("invalid staged Foot font settings")
+    excluded = app_policy["foot_palette"]
+    if excluded is not None:
+        if app_policy["foot"] or not isinstance(excluded, dict) or set(excluded) != {"background", "foreground", *(f"regular{i}" for i in range(8)), *(f"bright{i}" for i in range(8))} or any(not isinstance(v, str) or not re.fullmatch(r"[0-9a-fA-F]{6}", v) for v in excluded.values()):
+            raise SystemExit("invalid excluded Foot palette")
 
-if theme_path.stat().st_size > 131072:
-    raise SystemExit("theme data exceeds the safety limit")
+if theme_path is not None:
+    if theme_path.stat().st_size > 131072:
+        raise SystemExit("theme data exceeds the safety limit")
 
-allowed = {
-    "NEW_ACTIVE_BORDER", "NEW_INACTIVE_BORDER",
-    "QS_BACKGROUND", "QS_HOVER", "QS_FOCUS", "QS_ACTIVE",
-    "QS_URGENT", "QS_CHARGING", "QS_CRITICAL", "QS_FOREGROUND",
-    "QS_DARK", "QS_MUTED", "MICRO_COLORSCHEME",
-    # Read-only compatibility keys from pre-Quickshell Awtarchy themes.
-    "W_BG", "W_COLOR", "W_CUSTOM_HOVER_BG", "W_FOCUS_BG",
-    "W_ACTIVE_BG", "W_URGENT_BG", "W_BATT_CHARGING_BG",
-    "W_BATT_CRITICAL_BG", "W_ACTIVE_COLOR", "W_MUTED",
-}
-values = {}
-text = theme_path.read_text(encoding="utf-8", errors="replace")
-for raw in text.splitlines():
-    if len(raw) > 4096:
-        raise SystemExit("theme data contains an oversized line")
-    match = re.match(r"^([A-Z_][A-Z0-9_]*)=(.*)$", raw.strip())
-    if not match or match.group(1) not in allowed:
-        continue
-    key, value = match.groups()
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-        value = value[1:-1]
-    values.setdefault(key, value)
+    allowed = {
+        "NEW_ACTIVE_BORDER", "NEW_INACTIVE_BORDER",
+        "QS_BACKGROUND", "QS_HOVER", "QS_FOCUS", "QS_ACTIVE",
+        "QS_URGENT", "QS_CHARGING", "QS_CRITICAL", "QS_FOREGROUND",
+        "QS_DARK", "QS_MUTED", "MICRO_COLORSCHEME",
+        # Read-only compatibility keys from pre-Quickshell Awtarchy themes.
+        "W_BG", "W_COLOR", "W_CUSTOM_HOVER_BG", "W_FOCUS_BG",
+        "W_ACTIVE_BG", "W_URGENT_BG", "W_BATT_CHARGING_BG",
+        "W_BATT_CRITICAL_BG", "W_ACTIVE_COLOR", "W_MUTED",
+    }
+    values = {}
+    text = theme_path.read_text(encoding="utf-8", errors="replace")
+    for raw in text.splitlines():
+        if len(raw) > 4096:
+            raise SystemExit("theme data contains an oversized line")
+        match = re.match(r"^([A-Z_][A-Z0-9_]*)=(.*)$", raw.strip())
+        if not match or match.group(1) not in allowed:
+            continue
+        key, value = match.groups()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        values.setdefault(key, value)
 
-def first(*keys, default):
-    for key in keys:
-        value = values.get(key, "").strip()
-        if value:
-            return value
-    return default
+    def first(*keys, default):
+        for key in keys:
+            value = values.get(key, "").strip()
+            if value:
+                return value
+        return default
 
-def color(*keys, default, border=False):
-    value = first(*keys, default=default)
-    pattern = r"[0-9A-Fa-f]{8}" if border else r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?"
-    if not re.fullmatch(pattern, value):
-        raise SystemExit(f"invalid theme color for {keys[0]}")
-    return value
+    def color(*keys, default, border=False):
+        value = first(*keys, default=default)
+        pattern = r"[0-9A-Fa-f]{8}" if border else r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?"
+        if not re.fullmatch(pattern, value):
+            raise SystemExit(f"invalid theme color for {keys[0]}")
+        return value
 
-def safe_name(value, label, suffix=None):
-    if not value or len(value) > 128 or any(c in value for c in "/\\\n\r\t\0"):
-        raise SystemExit(f"invalid {label}")
-    if suffix and not value.endswith(suffix):
-        raise SystemExit(f"invalid {label}")
-    return value
+    def safe_name(value, label, suffix=None):
+        if not value or len(value) > 128 or any(c in value for c in "/\\\n\r\t\0"):
+            raise SystemExit(f"invalid {label}")
+        if suffix and not value.endswith(suffix):
+            raise SystemExit(f"invalid {label}")
+        return value
 
-active_border = color("NEW_ACTIVE_BORDER", default="a0a0a0ff", border=True)
-inactive_border = color("NEW_INACTIVE_BORDER", default="4b4b4bff", border=True)
-palette = {
-    "background": color("QS_BACKGROUND", "W_BG", default="#353535"),
-    "hover": color("QS_HOVER", "W_CUSTOM_HOVER_BG", default="#404040"),
-    "focus": color("QS_FOCUS", "W_FOCUS_BG", default="#4a4a4a"),
-    "active": color("QS_ACTIVE", "W_ACTIVE_BG", default="#2b2b2b"),
-    "urgent": color("QS_URGENT", "W_URGENT_BG", default="#ff5555"),
-    "charging": color("QS_CHARGING", "W_BATT_CHARGING_BG", default="#6a9955"),
-    "critical": color("QS_CRITICAL", "W_BATT_CRITICAL_BG", default="#ff5555"),
-    "foreground": color("QS_FOREGROUND", "W_COLOR", default="#d0d0d0"),
-    "dark": color("QS_DARK", "W_ACTIVE_COLOR", default="#1a1a1a"),
-    "muted": color("QS_MUTED", "W_MUTED", default="#404040"),
-    "lockAccent": f"#{active_border[:6]}",
-}
+    active_border = color("NEW_ACTIVE_BORDER", default="a0a0a0ff", border=True)
+    inactive_border = color("NEW_INACTIVE_BORDER", default="4b4b4bff", border=True)
+    palette = {
+        "background": color("QS_BACKGROUND", "W_BG", default="#353535"),
+        "hover": color("QS_HOVER", "W_CUSTOM_HOVER_BG", default="#404040"),
+        "focus": color("QS_FOCUS", "W_FOCUS_BG", default="#4a4a4a"),
+        "active": color("QS_ACTIVE", "W_ACTIVE_BG", default="#2b2b2b"),
+        "urgent": color("QS_URGENT", "W_URGENT_BG", default="#ff5555"),
+        "charging": color("QS_CHARGING", "W_BATT_CHARGING_BG", default="#6a9955"),
+        "critical": color("QS_CRITICAL", "W_BATT_CRITICAL_BG", default="#ff5555"),
+        "foreground": color("QS_FOREGROUND", "W_COLOR", default="#d0d0d0"),
+        "dark": color("QS_DARK", "W_ACTIVE_COLOR", default="#1a1a1a"),
+        "muted": color("QS_MUTED", "W_MUTED", default="#404040"),
+        "lockAccent": f"#{active_border[:6]}",
+    }
 
-micro = values.get("MICRO_COLORSCHEME", "").strip()
-if not micro:
-    match = re.search(r'"colorscheme"\s*:\s*"([^"]+)"', text)
-    micro = match.group(1).strip() if match else "geany"
-micro = safe_name(micro, "Micro colorscheme")
+    for role, value in stock_overrides.items():
+        if role.startswith("shell."):
+            palette[role[6:]] = value
+        elif role == "border.active":
+            active_border = value[1:] + active_border[6:]
+            palette["lockAccent"] = value
+        elif role == "border.inactive":
+            inactive_border = value[1:] + inactive_border[6:]
 
-hypr_lua = home / ".config/hypr/hyprland.lua"
-hypr_conf = home / ".config/hypr/hyprland.conf"
-if hypr_lua.is_file():
-    content = hypr_lua.read_text(encoding="utf-8")
-    for key, value in {
-        "active_border": f"rgba({active_border})",
-        "inactive_border": f"rgba({inactive_border})",
-    }.items():
-        pattern = re.compile(
-            r'(^[ \t]*(?!--)[^\n]*?\b' + re.escape(key)
-            + r'\s*=\s*)"[^"\\]*(?:\\.[^"\\]*)*"',
-            re.MULTILINE,
-        )
-        content, count = pattern.subn(lambda m, v=value: m.group(1) + json.dumps(v), content)
-        if count == 0:
-            raise SystemExit(f"did not find Hyprland Lua key: {key}")
-    hypr_lua.write_text(content, encoding="utf-8")
-elif hypr_conf.is_file():
-    content = hypr_conf.read_text(encoding="utf-8")
-    content = re.sub(r"(?m)^ *col\.active_border *= *.*$", f"col.active_border = rgba({active_border})", content)
-    content = re.sub(r"(?m)^ *col\.inactive_border *= *.*$", f"col.inactive_border = rgba({inactive_border})", content)
-    hypr_conf.write_text(content, encoding="utf-8")
+    micro = values.get("MICRO_COLORSCHEME", "").strip()
+    if not micro:
+        match = re.search(r'"colorscheme"\s*:\s*"([^"]+)"', text)
+        micro = match.group(1).strip() if match else "geany"
+    micro = safe_name(micro, "Micro colorscheme")
 
-micro_settings = home / ".config/micro/settings.json"
-if micro_settings.is_file():
-    content = micro_settings.read_text(encoding="utf-8")
-    try:
-        data = json.loads(content)
-    except json.JSONDecodeError:
-        data = json.loads(re.sub(r",(\s*[}\]])", r"\1", content))
-    data["colorscheme"] = micro
-    micro_settings.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
+    hypr_lua = home / ".config/hypr/hyprland.lua"
+    hypr_conf = home / ".config/hypr/hyprland.conf"
+    if hypr_lua.is_file():
+        content = hypr_lua.read_text(encoding="utf-8")
+        for key, value in {
+            "active_border": f"rgba({active_border})",
+            "inactive_border": f"rgba({inactive_border})",
+        }.items():
+            pattern = re.compile(
+                r'(^[ \t]*(?!--)[^\n]*?\b' + re.escape(key)
+                + r'\s*=\s*)"[^"\\]*(?:\\.[^"\\]*)*"',
+                re.MULTILINE,
+            )
+            content, count = pattern.subn(lambda m, v=value: m.group(1) + json.dumps(v), content)
+            if count == 0:
+                raise SystemExit(f"did not find Hyprland Lua key: {key}")
+        hypr_lua.write_text(content, encoding="utf-8")
+    elif hypr_conf.is_file():
+        content = hypr_conf.read_text(encoding="utf-8")
+        content = re.sub(r"(?m)^ *col\.active_border *= *.*$", f"col.active_border = rgba({active_border})", content)
+        content = re.sub(r"(?m)^ *col\.inactive_border *= *.*$", f"col.inactive_border = rgba({inactive_border})", content)
+        hypr_conf.write_text(content, encoding="utf-8")
+
+    micro_settings = home / ".config/micro/settings.json"
+    if app_policy["micro"] and micro_settings.is_file():
+        content = micro_settings.read_text(encoding="utf-8")
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError:
+            data = json.loads(re.sub(r",(\s*[}\]])", r"\1", content))
+        data["colorscheme"] = micro
+        micro_settings.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
 
 foot_ini = home / ".config/foot/foot.ini"
 if foot_ini.is_file():
     content = foot_ini.read_text(encoding="utf-8")
     # Match the full ANSI palette of the previously selected Alacritty theme.
-    foot_palette = home / ".config/foot/themes" / (theme_name + ".ini")
+    foot_palette = Path(sys.argv[4]) if sys.argv[4] else home / ".config/foot/themes" / (theme_name + ".ini")
     foot_keys = ("background", "foreground", *(f"regular{i}" for i in range(8)), *(f"bright{i}" for i in range(8)))
     palette_options = {}
-    if foot_palette.is_file():
+    if not app_policy["foot"]:
+        palette_options = app_policy["foot_palette"] or {}
+    elif theme_path is None:
+        pass  # Keep the release palette when there is no selected theme.
+    elif foot_palette.is_file():
         for raw in foot_palette.read_text(encoding="utf-8").splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
@@ -6945,6 +6997,10 @@ if foot_ini.is_file():
             "regular4": palette["focus"].lstrip("#")[:6],
             "regular5": palette["lockAccent"].lstrip("#")[:6],
         }
+    if app_policy["foot"] and theme_path is not None:
+        for role, value in stock_overrides.items():
+            if role.startswith("foot."):
+                palette_options[role[5:]] = value[1:]
     for key, value in palette_options.items():
         content, count = re.subn(
             rf"(?m)^({re.escape(key)}=)[0-9A-Fa-f]{{6}}$",
@@ -6953,22 +7009,141 @@ if foot_ini.is_file():
         )
         if count != 1:
             raise SystemExit(f"Foot configuration missing exact {key} palette entry")
+    if foot_fonts:
+        lines = content.splitlines(keepends=True)
+        section = "main"
+        seen = set()
+        for index, line in enumerate(lines):
+            header = re.fullmatch(r"[ \t]*\[([^\]\r\n]+)\][ \t]*(?:\r?\n)?", line)
+            if header:
+                section = header[1]
+                continue
+            if section != "main":
+                continue
+            entry = re.fullmatch(r"([ \t]*(font|font-bold|font-italic|font-bold-italic)[ \t]*=[ \t]*)([^\r\n]*)(\r?\n)?", line)
+            if entry:
+                key = entry[2]
+                if key in seen:
+                    raise SystemExit("duplicate staged Foot font key")
+                seen.add(key)
+                lines[index] = entry[1] + foot_fonts[key] + (entry[4] or "")
+        if seen != set(foot_fonts):
+            raise SystemExit("incomplete staged Foot font keys")
+        content = "".join(lines)
     foot_ini.write_text(content, encoding="utf-8")
 
-theme_json = home / ".config/quickshell/awtarchy/theme.json"
-theme_json.parent.mkdir(parents=True, exist_ok=True)
-theme_json.write_text(json.dumps(palette, indent=2) + "\n", encoding="utf-8")
+# Qt exclusions preserve only the two selected palette keys. The local
+# generated scheme itself is not in the release manifest and is not replaced.
+for major, values in qt_colors.items():
+    path = home / f".config/qt{major}ct/qt{major}ct.conf"
+    if path.is_symlink():
+        raise SystemExit("unsafe staged Qt config")
+    if not path.is_file():
+        continue
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    section = ""
+    count = 0
+    found = set()
+    for index, line in enumerate(lines):
+        header = re.fullmatch(r"\s*\[([^\]\r\n]+)\]\s*", line)
+        if header:
+            section = header[1]
+            count += int(section == "Appearance")
+            continue
+        if section != "Appearance":
+            continue
+        match = re.fullmatch(r"([ \t]*)(color_scheme_path|custom_palette)([ \t]*=[ \t]*)([^\r\n]*)(\r?\n)?", line)
+        if match:
+            key = match[2]
+            if key in found:
+                raise SystemExit("duplicate staged Qt palette setting")
+            found.add(key)
+            lines[index] = match[1] + key + match[3] + values[key] + (match[5] or "")
+    if count != 1 or found != set(values):
+        raise SystemExit("unsupported staged Qt appearance configuration")
+    path.write_text("".join(lines), encoding="utf-8")
+
+if theme_path is not None:
+    theme_json = home / ".config/quickshell/awtarchy/theme.json"
+    theme_json.parent.mkdir(parents=True, exist_ok=True)
+    theme_json.write_text(json.dumps(palette, indent=2) + "\n", encoding="utf-8")
 PY
 }
 
 apply_theme_to_target() {
   local repo_dir="$1" target_home="$2" theme="$3"
-  [[ -n "$theme" ]] || return 0
   local theme_script="${repo_dir}/config/hypr/themes/${theme}"
-  [[ -f "$theme_script" ]] || {
-    warn "Selected theme no longer exists in this release: ${theme}"
-    return 1
-  }
+  local staged_foot="" bundle_dir="" app_policy="" engine="$repo_dir/config/awtarchy/scripts/theme_engine.py"
+  if [[ -f "$engine" && ! -L "$engine" ]]; then
+    app_policy="$(mktemp "${TMPD}/theme-app-policy.XXXXXXXX")" || return 1
+    if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+        python3 -I - stage-app-policy --theme "$theme" <"$engine" >"$app_policy"; then
+      warn "Cannot safely preserve excluded application colors."
+      return 1
+    fi
+  fi
+  if [[ -z "$theme" ]]; then
+    [[ -n "$app_policy" ]] || return 0
+    render_theme_target "" "$target_home" "" "" "$app_policy" >/dev/null
+    return
+  fi
+  if [[ ! -f "$theme_script" ]]; then
+    [[ "$theme" =~ ^(community-[0-9a-f]{24}|personal-[0-9a-f]{32})$ &&
+       -f "$engine" && ! -L "$engine" ]] || {
+      warn "Selected theme is unsupported by this release: ${theme}. Select a built-in theme first."
+      return 1
+    }
+    bundle_dir="$(mktemp -d "${TMPD}/theme-bundle.XXXXXXXX")" || return 1
+    # TMPD may be root-private. Execute the trusted release source as the
+    # target user via stdin, and validate the generated data before staging.
+    if ! run_target env "HOME=${HOME_DIR}" "XDG_CONFIG_HOME=${HOME_DIR}/.config" \
+        python3 -I - bundle "$theme" <"$engine" >"$bundle_dir/bundle.json"; then
+      warn "Cannot read selected user theme: ${theme}"
+      return 1
+    fi
+    python3 - "$bundle_dir" <<'PY_THEME_BUNDLE' || return 1
+from pathlib import Path
+import json
+import re
+import sys
+
+root = Path(sys.argv[1])
+source = root / "bundle.json"
+if source.stat().st_size > 16384:
+    raise SystemExit("oversized theme bundle")
+bundle = json.loads(source.read_text(encoding="utf-8"))
+if not isinstance(bundle, dict) or set(bundle) != {"legacy", "foot"}:
+    raise SystemExit("invalid theme bundle")
+roles = {"QS_" + key for key in ("BACKGROUND", "FOREGROUND", "HOVER", "FOCUS",
+                                 "ACTIVE", "URGENT", "DARK", "CHARGING", "CRITICAL", "MUTED")}
+borders = {"NEW_ACTIVE_BORDER", "NEW_INACTIVE_BORDER"}
+seen = set()
+for line in bundle["legacy"].splitlines():
+    match = re.fullmatch(r'([A-Z_]+)="([^"]+)"', line)
+    if not match:
+        raise SystemExit("invalid theme assignment")
+    key, value = match.groups()
+    if key in seen or not (key in roles and re.fullmatch(r"#[0-9a-fA-F]{6}", value)
+                           or key in borders and re.fullmatch(r"[0-9a-fA-F]{8}", value)
+                           or key == "MICRO_COLORSCHEME" and value == "geany"):
+        raise SystemExit("invalid theme value")
+    seen.add(key)
+if seen != roles | borders | {"MICRO_COLORSCHEME"}:
+    raise SystemExit("incomplete theme bundle")
+seen = set()
+for line in bundle["foot"].splitlines():
+    match = re.fullmatch(r"(background|foreground|regular[0-7]|bright[0-7])=([0-9a-fA-F]{6})", line)
+    if not match or match.group(1) in seen:
+        raise SystemExit("invalid Foot palette")
+    seen.add(match.group(1))
+if len(seen) != 18:
+    raise SystemExit("incomplete Foot palette")
+(root / "theme").write_text(bundle["legacy"], encoding="utf-8")
+(root / "foot.ini").write_text(bundle["foot"], encoding="utf-8")
+PY_THEME_BUNDLE
+    theme_script="$bundle_dir/theme"
+    staged_foot="$bundle_dir/foot.ini"
+  fi
 
   local support_manifest="${TMPD}/theme-support.paths"
   : >"$support_manifest"
@@ -6995,7 +7170,7 @@ EOF
 
   log "Generating release target with theme: ${theme}"
   local rc=0 support_rel=""
-  render_theme_target "$theme_script" "$target_home" "$theme" >/dev/null || rc=$?
+  render_theme_target "$theme_script" "$target_home" "$theme" "$staged_foot" "$app_policy" >/dev/null || rc=$?
 
   while IFS= read -r support_rel; do
     [[ -n "$support_rel" ]] || continue
@@ -8591,6 +8766,7 @@ apply_plan() {
          [[ "$rel" == ".config/awtarchy/scripts/play_pause.sh" ]] ||
          [[ "$rel" == ".config/hypr/scripts/quickshell_theme_restore.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/quickshell_theme_restore.sh" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/theme_engine.py" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/quickshell_application_state.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/idle_inhibitor_global.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/idle_media_guard.py" ]] ||
@@ -8843,23 +9019,23 @@ commit_baseline() {
 refresh_cursor_assets() {
   [[ "${AWTARCHY_TEST_SKIP_CURSOR_REFRESH:-0}" == "1" ]] && return 0
 
-  mkdir -p -- "${HOME_DIR}/.local/share/icons/Bibata-Modern-Ice"
-  if [[ -d /usr/share/icons/Bibata-Modern-Ice ]]; then
-    cp -a --no-preserve=ownership /usr/share/icons/Bibata-Modern-Ice/. \
-      "${HOME_DIR}/.local/share/icons/Bibata-Modern-Ice/" 2>/dev/null || true
-    [[ "${EUID}" -eq 0 ]] && chown -R "${TARGET_USER}:${TARGET_USER}" \
-      "${HOME_DIR}/.local/share/icons/Bibata-Modern-Ice" 2>/dev/null || true
-  fi
-
-  if [[ "${EUID}" -eq 0 ]]; then
-    install -d -m 0755 /usr/share/icons/default
-    printf '%s\n' '[Icon Theme]' 'Inherits=Bibata-Modern-Ice' >/usr/share/icons/default/index.theme
-    chmod 0644 /usr/share/icons/default/index.theme
-  fi
-
-  if command -v flatpak >/dev/null 2>&1; then
-    run_target flatpak override --user --env=GTK_CURSOR_THEME=Bibata-Modern-Ice >/dev/null 2>&1 || true
-  fi
+  # Refresh only the packaged Bibata assets, mirroring the fresh-install
+  # dual-copy loop. The system default icon alias and the user's Flatpak
+  # GTK_CURSOR_THEME override are release baselines established by the
+  # installer; overwriting them here would destroy explicit cursor
+  # preferences, custom/native cursor ownership, personalized aliases, and
+  # Flatpak overrides on existing installations. The saved-variant selection
+  # is applied through the compositor theme adapter reapply path instead.
+  local cursor_theme icon_root="${AWTARCHY_CURSOR_ICON_ROOT:-/usr/share/icons}"
+  for cursor_theme in Bibata-Modern-Classic Bibata-Modern-Ice; do
+    mkdir -p -- "${HOME_DIR}/.local/share/icons/${cursor_theme}"
+    if [[ -d "${icon_root}/${cursor_theme}" ]]; then
+      cp -a --no-preserve=ownership "${icon_root}/${cursor_theme}/." \
+        "${HOME_DIR}/.local/share/icons/${cursor_theme}/" 2>/dev/null || true
+      [[ "${EUID}" -eq 0 ]] && chown -R "${TARGET_USER}:${TARGET_USER}" \
+        "${HOME_DIR}/.local/share/icons/${cursor_theme}" 2>/dev/null || true
+    fi
+  done
 }
 
 write_version_stamp() {
@@ -11167,6 +11343,8 @@ main() {
     apply_theme_to_target "$repo_dir" "$target_home" "$active_theme"       || die "Theme generation failed for ${active_theme}; no live files were changed."
   else
     warn "No trusted active-theme state was found. The release defaults will be used."
+    apply_theme_to_target "$repo_dir" "$target_home" "" ||
+      die "Could not safely preserve application appearance preferences; no live files were changed."
   fi
 
   prepare_quickshell_update_target "$target_home"
