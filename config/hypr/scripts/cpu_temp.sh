@@ -5,12 +5,29 @@ set -euo pipefail
 export LC_ALL=C
 
 PREF_CHIPS=(k10temp coretemp zenpower cpu_thermal x86_pkg_temp)
+# Test hooks mirror system_temperatures.sh; production always uses real sysfs.
+HWMON_ROOT="${AWTARCHY_HWMON_ROOT:-/sys/class/hwmon}"
+THERMAL_ROOT="${AWTARCHY_THERMAL_ROOT:-/sys/class/thermal}"
+# Thermal zones whose type verifiably identifies a CPU package/SoC sensor.
+# Other zones (ACPI/EC, chassis, board) are plausible-but-wrong "CPU" values
+# and must never be reported (issue #88).
+CPU_THERMAL_TYPES=(x86_pkg_temp cpu_thermal soc_thermal k10temp coretemp zenpower)
 
 trim() { sed -e 's/^[[:space:]]\+//' -e 's/[[:space:]]\+$//'; }
 
+zone_is_cpu() {
+  local d="$1" t want
+  [[ -r "$d/type" ]] || return 1
+  t="$(tr -d '\0\r\n' < "$d/type")"
+  for want in "${CPU_THERMAL_TYPES[@]}"; do
+    [[ "$t" == "$want" ]] && return 0
+  done
+  return 1
+}
+
 pick_hwmon_dir() {
   local d name want
-  for d in /sys/class/hwmon/*; do
+  for d in "$HWMON_ROOT"/*; do
     [[ -r "$d/name" ]] || continue
     name="$(<"$d/name")"
     for want in "${PREF_CHIPS[@]}"; do
@@ -55,9 +72,10 @@ get_temp() {
   if d="$(pick_hwmon_dir)"; then
     read_hwmon_celsius "$d" && return 0
   fi
-  for d in /sys/class/thermal/thermal_zone*; do
+  for d in "$THERMAL_ROOT"/thermal_zone*; do
     t="$d/temp"
     [[ -r "$t" ]] || continue
+    zone_is_cpu "$d" || continue
     v="$(<"$t")"
     [[ "$v" =~ ^[0-9]+$ ]] || continue
     if (( v >= 1000 )); then

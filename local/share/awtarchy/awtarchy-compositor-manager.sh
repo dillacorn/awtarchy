@@ -15,6 +15,28 @@ session_file=/usr/share/wayland-sessions/awtarchy-sway-trial.desktop
 fail() { printf 'Awtarchy compositor: %s\n' "$*" >&2; return 1; }
 installed() { pacman -Qq "$1" >/dev/null 2>&1; }
 owned() { [[ -f "$ledger" && ! -L "$ledger" ]] && grep -Fxq -- "$1" "$ledger"; }
+# Packages shared by another managed compositor profile. swayidle is used by
+# both the Sway trial and Umbriel idle policies and hyprpicker is explicitly
+# required by both Sway and Umbriel (#65); neither may be removed as an
+# optional dependency of another compositor. Preview and apply share this list.
+shared_dep() {
+  case "$1" in
+    quickshell|foot|mako|grim|slurp|wl-clipboard|cliphist|xdg-desktop-portal-gtk|jq|python|pipewire|playerctl|swayidle|hyprpicker)
+      return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# A removal may proceed only when another compositor remains installed.
+# Umbriel and umbriel-git count as valid remaining compositors (#65); the
+# running-session and ownership guards are unaffected by this check.
+another_compositor_installed() {
+  local pkg
+  for pkg in hyprland sway umbriel umbriel-git; do
+    [[ "$pkg" == "$1" ]] && continue
+    installed "$pkg" && return 0
+  done
+  return 1
+}
 status() {
   for pkg in hyprland sway; do
     if installed "$pkg"; then printf '%s: installed\n' "$pkg"; else printf '%s: absent\n' "$pkg"; fi
@@ -101,6 +123,7 @@ else
   fi
   for pkg in $packages; do
     if ! installed "$pkg"; then printf 'Absent: %s\n' "$pkg"
+    elif shared_dep "$pkg"; then printf 'Preserving shared dependency: %s\n' "$pkg"
     elif owned "$pkg"; then printf 'Eligible (Awtarchy-owned): %s\n' "$pkg"
     else printf 'PRESERVE untracked: %s\n' "$pkg"; fi
   done
@@ -246,14 +269,12 @@ else
   desktop_name=""
   if [[ -n "${XDG_CURRENT_DESKTOP:-}" ]]; then desktop_name="$XDG_CURRENT_DESKTOP"; fi
   if [[ "$operation" == remove-sway ]]; then
-    other=hyprland
     target=sway
     [[ "$desktop_name" != sway ]] || { fail 'Cannot remove running Sway'; exit 1; }
     if command -v pgrep >/dev/null 2>&1 && pgrep -u "$(id -u)" -x sway >/dev/null 2>&1; then
       fail 'Sway is still running on another TTY. Stop that session before removal.'; exit 1
     fi
   else
-    other=sway
     target=hyprland
     [[ "$desktop_name" != Hyprland && "$desktop_name" != hyprland ]] ||
       { fail 'Cannot remove running Hyprland'; exit 1; }
@@ -261,7 +282,10 @@ else
       fail 'Hyprland is still running on another TTY. Stop that session before removal.'; exit 1
     fi
   fi
-  installed "$other" || { fail "Cannot remove last compositor; install $other first"; exit 1; }
+  # Any other installed compositor counts as a valid remaining session;
+  # Umbriel/umbriel-git qualify alongside Sway and Hyprland (#65).
+  another_compositor_installed "$target" ||
+    { fail 'Cannot remove last compositor; install hyprland, sway or umbriel first'; exit 1; }
   # A removal must not start with optional components and only later find that
   # the compositor cannot be removed. Remove the compositor first.
   if installed "$target" && ! owned "$target"; then
@@ -276,11 +300,10 @@ else
     for pkg in $packages; do
       [[ "$pkg" == "$target" ]] && continue
       # Keep explicitly shared runtime dependencies, even when tracked.
-      case "$pkg" in
-        quickshell|foot|mako|grim|slurp|wl-clipboard|cliphist|xdg-desktop-portal-gtk|jq|python|pipewire|playerctl)
-          printf 'Preserving shared dependency: %s\n' "$pkg"
-          continue ;;
-      esac
+      if shared_dep "$pkg"; then
+        printf 'Preserving shared dependency: %s\n' "$pkg"
+        continue
+      fi
       drop_pkg "$pkg"
     done
   fi

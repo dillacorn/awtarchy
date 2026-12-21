@@ -138,6 +138,9 @@ Singleton {
     function popupTextScale() { return viewForScreen(popupWindow.screen).textScale; }
     function popupIconScale() { return viewForScreen(popupWindow.screen).iconScale; }
 
+    // Issue #102: the popup limit is intentionally a single global setting
+    // (BarState.notificationPopupLimit); the settings control is labeled
+    // accordingly because it lives inside the per-monitor display panel.
     function popupLimitForMonitor(name) {
         return BarState.notificationPopupLimit();
     }
@@ -1363,7 +1366,7 @@ Singleton {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: "Maximum popups"
+                                text: "Maximum popups (all monitors)"
                                 color: Theme.foreground
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 10

@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-shared-foot-") as directory:
     missing = legacy_run("--class", "smtty", "--", "smtty")
     assert missing.returncode != 0
     assert not log.exists()
-    assert "Missing safe shared Awtarchy terminal helper" in missing.stderr
+    assert "missing or unsafe shared terminal helper" in missing.stderr
     outside = home / "custom-foot"
     outside.write_bytes(SHARED.read_bytes())
     target.symlink_to(outside)

@@ -21,6 +21,10 @@ Singleton {
     property bool idleInhibited: false
     property string idleMode: "off"
     property bool alwaysAwakePersistent: false
+    property bool idleDisplayTimeoutAllowed: false
+    property string idleDisplayDuration: "unavailable"
+    property string idleDisplayDurationMessage: ""
+    readonly property bool idleDisplayDurationBusy: displayDurationRead.running || displayDurationWrite.running
     property bool idleBroken: false
     property bool idleReconcilePending: false
     property var coreUsage: ({})
@@ -98,31 +102,87 @@ Singleton {
 
     Process {
         id: idleStatusProcess
-        command: ["sh", "-c", "if [ -x '" + root.idleScript + "' ]; then '" + root.idleScript + "'; fi"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (idleReconcilePending)
-                    return;
-                try {
-                    const status = JSON.parse(text.trim());
-                    const classes = status.class || [];
-                    const active = classes.indexOf("activated") >= 0;
-                    root.idleMode = root.normalizeIdleMode(status.mode || (active ? "keep-awake" : "off"));
-                    root.idleInhibited = root.idleMode !== "off";
-                    root.alwaysAwakePersistent = root.idleMode === "always-awake" && status.persistent === true;
-                    root.idleBroken = classes.indexOf("error") >= 0;
-                } catch (error) {
-                    root.idleMode = "off";
-                    root.idleInhibited = false;
-                    root.alwaysAwakePersistent = false;
-                    root.idleBroken = false;
-                }
+        // A missing script emits an explicit unavailable status instead of
+        // empty stdout indistinguishable from a parse failure (issue #99).
+        command: ["sh", "-c", "if [ -x '" + root.idleScript + "' ]; then '" + root.idleScript + "'; else printf '%s\\n' '{\"class\":[\"error\"],\"reason\":\"script-unavailable\"}'; fi"]
+        stdout: StdioCollector { id: idleStatusOutput; waitForEnd: true }
+        onExited: (exitCode, exitStatus) => {
+            if (root.idleReconcilePending && !idleToggleProcess.running) {
+                root.refreshIdleAfterToggle();
+                return;
+            }
+            if (root.idleReconcilePending)
+                return;
+            const text = idleStatusOutput.text.trim();
+            if (exitCode !== 0 || exitStatus !== 0 || text.length === 0) {
+                // An unverifiable state is never a confident "deactivated".
+                root.markIdleStatusUnknown();
+                return;
+            }
+            try {
+                const status = JSON.parse(text);
+                const classes = status.class || [];
+                const active = classes.indexOf("activated") >= 0;
+                root.idleMode = root.normalizeIdleMode(status.mode || (active ? "keep-awake" : "off"));
+                root.idleInhibited = root.idleMode !== "off";
+                root.alwaysAwakePersistent = root.idleMode === "always-awake" && status.persistent === true;
+                root.idleDisplayTimeoutAllowed = status.displayTimeout === "on";
+                root.idleBroken = classes.indexOf("error") >= 0;
+            } catch (error) {
+                root.markIdleStatusUnknown();
             }
         }
-        onExited: {
-            if (root.idleReconcilePending && !idleToggleProcess.running)
-                root.refreshIdleAfterToggle();
+    }
+
+    // The active compositor's native policy is authoritative. Show only
+    // acknowledged readback, and re-read when Quick Settings opens.
+    Process {
+        id: displayDurationRead
+        command: [root.idleScript, "display-duration"]
+        stdout: StdioCollector { id: displayDurationOutput; waitForEnd: true }
+        onExited: (code, status) => {
+            const value = displayDurationOutput.text.trim();
+            root.idleDisplayDuration = code === 0 && status === 0
+                && (value === "never" || /^[1-9][0-9]*$/.test(value))
+                ? value : "unavailable";
         }
+    }
+
+    Process {
+        id: displayDurationWrite
+        stdout: StdioCollector { id: displayDurationAck; waitForEnd: true }
+        stderr: StdioCollector { id: displayDurationError; waitForEnd: true }
+        onExited: (code, status) => {
+            root.idleDisplayDurationMessage = code === 0 && status === 0
+                ? displayDurationAck.text.trim()
+                : (displayDurationError.text.trim() || "Could not update display timeout");
+            Qt.callLater(root.refreshDisplayDuration);
+        }
+    }
+
+    function refreshDisplayDuration() {
+        if (!root.idleDisplayDurationBusy)
+            displayDurationRead.running = true;
+    }
+
+    function setDisplayDuration(value) {
+        if (root.idleDisplayDurationBusy || root.idleDisplayDuration === "unavailable")
+            return;
+        const requested = String(value);
+        if (requested !== "never" && (!/^[1-9][0-9]*$/.test(requested)
+            || Number(requested) > 86400))
+            return;
+        root.idleDisplayDurationMessage = "Applying…";
+        displayDurationWrite.exec([root.idleScript, "set-display-duration", requested]);
+    }
+
+    function displayDurationLabel() {
+        if (root.idleDisplayDuration === "never")
+            return "Never";
+        if (root.idleDisplayDuration === "unavailable")
+            return "Unavailable";
+        const seconds = Number(root.idleDisplayDuration);
+        return seconds % 60 === 0 ? String(seconds / 60) + " min" : String(seconds) + " sec";
     }
 
     Process {
@@ -380,6 +440,18 @@ Singleton {
         return "off";
     }
 
+    // Issue #99: empty, malformed or failed idle-status output means the
+    // real state is unknown. Surface the distinct broken state instead of
+    // a confident "deactivated" reading; the script-side suspend decision
+    // chain stays fail-closed independently of this display.
+    function markIdleStatusUnknown() {
+        root.idleMode = "off";
+        root.idleInhibited = false;
+        root.alwaysAwakePersistent = false;
+        root.idleDisplayTimeoutAllowed = false;
+        root.idleBroken = true;
+    }
+
     function refreshIdleAfterToggle() {
         if (!root.idleReconcilePending || idleToggleProcess.running || idleStatusProcess.running)
             return;
@@ -408,6 +480,19 @@ Singleton {
         root.idleReconcilePending = true;
         idleToggleProcess.exec([idleScript,
             root.alwaysAwakePersistent ? "lock-always-awake" : "unlock-always-awake"]);
+    }
+
+    // Issue #70: persistent "Allow screen timeout while idle inhibitor is on"
+    // preference. The shared idle inhibitor backend owns the state; the next
+    // status poll reconciles the optimistic value with the persisted result.
+    function setIdleDisplayTimeoutAllowed(allowed) {
+        if (idleToggleProcess.running)
+            return;
+        root.idleDisplayTimeoutAllowed = Boolean(allowed);
+        root.idleBroken = false;
+        root.idleReconcilePending = true;
+        idleToggleProcess.exec([idleScript,
+            "set-display-timeout", root.idleDisplayTimeoutAllowed ? "on" : "off"]);
     }
 
     function toggleIdle() {

@@ -28,6 +28,7 @@ expected = {
     "NetworkMenu.qml": ("networkWindow", "network", "placement"),
     "BluetoothMenu.qml": ("bluetoothWindow", "bluetooth", "placement"),
     "BatteryMenu.qml": ("batteryWindow", "battery", "placement"),
+    "AiMenu.qml": ("aiWindow", "ai", "placement"),
 }
 assert renderer.SWAY_LAYER_FLYOUTS == expected
 shell_helper = (TRIAL / "SwayFlyoutWindow.qml").read_text(encoding="utf-8")
@@ -226,4 +227,4 @@ assert "render-quickshell.py" in sync
 assert "render-quickshell.py" in setup
 assert '"$temp/awtarchy-sway/"*' in setup
 
-print("PASS: seven Sway flyouts map directly as layer-shell, with no tiled intermediary")
+print("PASS: eight Sway flyouts map directly as layer-shell, with no tiled intermediary")

@@ -45,7 +45,9 @@ assert gate.classify([]) == ([], [])
 
 # Historical approved v4.4.0/v4.4.1 exceptions and a separate *proposed*
 # v4.4.2-only carry-forward set requiring final exact-version approval.
-# Default/no-version and any later release still fail closed.
+# Default/no-version and any later release still fail closed. The stale
+# v4.4.7/v4.4.8 "Proposed" keys and the unrecorded v4.4.9 approval were
+# removed (#94): published versions inherit nothing.
 deferred = frozenset({347, 348, 349, 352, 354, 355,
                       383, 384, 386, 389, 396, 397})
 proposed_v441 = frozenset({383, 386, 397})
@@ -57,10 +59,17 @@ assert gate.VERSION_DEFERRED_ISSUES == {
     "v4.4.4": frozenset({397}),
     "v4.4.5": frozenset({397}),
     "v4.4.6": frozenset({397}),
-    "v4.4.7": frozenset({397, 432, 433}),
-    "v4.4.8": frozenset({397, 432, 433}),
-    "v4.4.9": frozenset({432}),
 }
+
+# Governance contract (#94): every version-specific deferral key must have a
+# matching AGENTS.md release-governance record, so an approval can never
+# exist only in code.
+agents_headings = [line for line in
+                   (ROOT / "AGENTS.md").read_text(encoding="utf-8").splitlines()
+                   if line.startswith("### ")]
+for version in gate.VERSION_DEFERRED_ISSUES:
+    assert any(version in heading for heading in agents_headings), (
+        f"VERSION_DEFERRED_ISSUES[{version!r}] has no AGENTS.md record")
 assert gate.classify([issue(n) for n in sorted(deferred)],
                      version="v4.4.0") == ([], [])
 assert gate.classify([issue(n) for n in sorted(deferred)],
@@ -89,20 +98,15 @@ assert gate.classify([issue(229), issue(295), issue(397)], version="v4.4.6") == 
 assert gate.classify([issue(397), issue(423), issue(424, pr=True)],
                      version="v4.4.6") == ([423], [424])
 assert gate.classify([issue(397, pr=True)], version="v4.4.6") == ([], [397])
+# The removed v4.4.7/v4.4.8/v4.4.9 keys fail closed like any unnamed
+# version: their former deferral sets block again (#94).
 assert gate.classify([issue(229), issue(295), issue(397), issue(432), issue(433)],
-                     version="v4.4.7") == ([], [])
+                     version="v4.4.7") == ([397, 432, 433], [])
+assert gate.classify([issue(229), issue(295)], version="v4.4.7") == ([], [])
 assert gate.classify([issue(397), issue(432), issue(433), issue(428),
-                      issue(435, pr=True)], version="v4.4.7") == ([428], [435])
-assert gate.classify([issue(433, pr=True)], version="v4.4.7") == ([], [433])
-assert gate.classify([issue(229), issue(295), issue(397), issue(432), issue(433)],
-                     version="v4.4.8") == ([], [])
-assert gate.classify([issue(397), issue(432), issue(433), issue(438),
-                      issue(440), issue(439, pr=True), issue(441, pr=True)],
-                     version="v4.4.8") == ([438, 440], [439, 441])
-assert gate.classify([issue(433, pr=True)], version="v4.4.8") == ([], [433])
-assert gate.classify([issue(397), issue(432), issue(433)],
-                     version="v4.4.9") == ([397, 433], [])
-assert gate.classify([issue(229), issue(295), issue(432)], version="v4.4.9") == ([], [])
+                      issue(435, pr=True)], version="v4.4.8") == (
+                          [397, 428, 432, 433], [435])
+assert gate.classify([issue(432)], version="v4.4.9") == ([432], [])
 assert gate.classify([issue(432, pr=True)], version="v4.4.9") == ([], [432])
 assert gate.classify([issue(432)], version="v4.4.10") == ([432], [])
 assert gate.classify([issue(383), issue(386), issue(397),

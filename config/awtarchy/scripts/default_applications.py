@@ -8,7 +8,9 @@ the updater-managed tree. No global MIME associations are modified.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import curses
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -148,9 +150,30 @@ def set_default(category: str, app: str) -> None:
     """Save one installed choice without disturbing other app preferences."""
     if category not in CATALOG or app not in choices(category):
         raise ValueError(f"{app} is not an installed supported {category}")
-    current = load()
-    current[category] = app
-    save(current)
+    # Serialize the read-modify-write across processes so two concurrent
+    # writers cannot silently drop each other's category change (issue #89).
+    # The lock follows the screenshot_sound.sh pattern: a dedicated,
+    # non-symlink, current-user-owned lock file beside the preferences.
+    with _locked_preferences():
+        current = load()
+        current[category] = app
+        save(current)
+
+
+@contextlib.contextmanager
+def _locked_preferences():
+    path = config_file()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_path = path.parent / "default-applications.lock"
+    safe_state_path(lock_path)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
+                 | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "rb+") as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise ValueError("Unsafe default-applications lock")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def label(category: str, app: str) -> str:

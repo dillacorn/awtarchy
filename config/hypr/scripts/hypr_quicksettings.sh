@@ -90,11 +90,25 @@ MENU_ITEMS=(
 
 launch_terminal() {
   local self
+  local toggle_rc=0
   self="$(readlink -f "${BASH_SOURCE[0]}")"
 
-  if close_existing_quicksettings; then
-    return 0
-  fi
+  # Tri-state contract from the core script: 0 closed, 1 no match,
+  # 2 query/close failure (never launch a duplicate on 2; issue #111).
+  close_existing_quicksettings || toggle_rc=$?
+  case "$toggle_rc" in
+    0)
+      return 0
+      ;;
+    1)
+      ;;
+    *)
+      hypr_notify 'Quick Settings: window state unavailable; not launching a duplicate'
+      printf '%s\n' \
+        'quick settings: could not verify existing windows; not launching a duplicate' >&2
+      return 2
+      ;;
+  esac
 
   if [[ -t 1 ]]; then
     exec "$self" --ui

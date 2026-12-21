@@ -473,6 +473,13 @@ must_focused_info() {
   printf '%s\n' "$line"
 }
 
+ddc_values_usable() {
+  # A monitor reporting a non-numeric current value or a max of 0 is a read
+  # failure, not a cacheable measurement: the worker divides by max, and the
+  # status/set paths must fail closed instead of propagating max=0.
+  [[ "$1" =~ ^[0-9]+$ && "$2" =~ ^[1-9][0-9]*$ ]]
+}
+
 ddc_get_curmax() {
   local bus="$1"
   local -a ddc=()
@@ -481,7 +488,7 @@ ddc_get_curmax() {
   mapfile -d '' -t ddc < <(build_ddc_base_cmd "$bus")
   vcp="$(timeout "$GET_TIMEOUT" "${ddc[@]}" getvcp 0x10 2>/dev/null || true)"
   read -r cur max < <(printf '%s\n' "$vcp" | parse_vcp_any)
-  if [[ -n "${cur:-}" && -n "${max:-}" ]]; then
+  if ddc_values_usable "${cur:-}" "${max:-}"; then
     printf '%s %s\n' "$cur" "$max"
     return 0
   fi
@@ -489,7 +496,7 @@ ddc_get_curmax() {
   mapfile -d '' -t ddc < <(build_ddc_safe_cmd "$bus")
   vcp="$(timeout 5 "${ddc[@]}" getvcp 0x10 2>/dev/null || true)"
   read -r cur max < <(printf '%s\n' "$vcp" | parse_vcp_any)
-  [[ -n "${cur:-}" && -n "${max:-}" ]] || return 1
+  ddc_values_usable "${cur:-}" "${max:-}" || return 1
   printf '%s %s\n' "$cur" "$max"
 }
 

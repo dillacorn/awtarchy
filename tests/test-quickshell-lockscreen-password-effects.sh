@@ -26,7 +26,12 @@ require_text "$SURFACE" 'property int previousPasswordLength: 0' 'secure surface
 require_text "$SURFACE" 'const nextLength = text.length;' 'typing feedback is not based on password length'
 require_text "$SURFACE" 'nextLength > root.previousPasswordLength' 'backspace/in-place changes can trigger typing effects'
 require_text "$SURFACE" 'root.passwordTypingEpoch += 1;' 'typing does not trigger presentation epoch'
-require_text "$SURFACE" 'passwordFeedbackEpoch: root.passwordTypingEpoch' 'secure scene does not receive typing epoch'
+# The scene receives the typing epoch through the routed-feedback wiring:
+# routeFeedback picks the shared epoch, the direct path keeps the local one.
+require_text "$SURFACE" 'passwordFeedbackEpoch: root.routeFeedback' \
+    'secure scene does not receive routed typing-epoch wiring'
+require_text "$SURFACE" ': root.passwordTypingEpoch' \
+    'direct (non-routed) path no longer delivers the local typing epoch'
 reject_text "$SURFACE" 'passwordFeedbackText:' 'password contents are passed to presentation'
 reject_text "$SURFACE" 'passwordFeedbackEpoch: password.text' 'password contents drive presentation directly'
 

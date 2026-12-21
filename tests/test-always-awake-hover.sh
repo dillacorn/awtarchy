@@ -30,8 +30,6 @@ require_file_text "$TOOLTIP" 'readonly property bool idleControl:' \
     'bar tooltip does not identify the idle-eye control'
 require_file_text "$TOOLTIP" 'text: "Always Awake"' \
     'idle-eye hover card does not expose the Always Awake control'
-require_file_text "$TOOLTIP" 'text: "Keeps the session unlocked and displays on after 4 hours idle."' \
-    'idle-eye hover card does not explain the stronger mode'
 require_file_text "$TOOLTIP" '"Enable Always Awake (Not Recommended)"' \
     'Always Awake enable action lacks the not-recommended warning'
 require_file_text "$TOOLTIP" '"Recommended: click the eye to toggle Keep Awake. The 4-hour safety stays active."' \
@@ -40,6 +38,18 @@ require_file_text "$TOOLTIP" 'SystemState.setIdleMode(' \
     'idle-eye hover card cannot select the shared Always Awake mode'
 require_file_text "$TOOLTIP" 'SystemState.idleMode === "always-awake" ? "off" : "always-awake"' \
     'idle-eye hover card does not toggle the explicit Always Awake mode'
+require_file_text "$TOOLTIP" 'text: SystemState.idleDisplayTimeoutAllowed' \
+    'idle-eye hover card does not adapt the Always Awake description to the display-timeout option'
+require_file_text "$TOOLTIP" '"Displays may still power off at the normal idle timeout; automatic sleep stays blocked."' \
+    'idle-eye hover card lacks the display-timeout Always Awake description'
+require_file_text "$TOOLTIP" '"Keeps the session unlocked and displays on after 4 hours idle."' \
+    'idle-eye hover card does not explain the stronger mode'
+require_file_text "$TOOLTIP" 'text: "Allow screen timeout while idle inhibitor is on"' \
+    'idle-eye hover card lacks the explicit display-timeout option label'
+require_file_text "$TOOLTIP" 'SystemState.setIdleDisplayTimeoutAllowed(' \
+    'idle-eye hover card display-timeout option cannot toggle shared persistence state'
+require_file_text "$TOOLTIP" 'SystemState.idleDisplayTimeoutAllowed ? "On" : "Off"' \
+    'idle-eye hover card display-timeout option does not expose its state'
 require_file_text "$TOOLTIP" 'text: SystemState.alwaysAwakePersistent ? "" : ""' \
     'Always Awake does not expose locked/unlocked persistence icons'
 require_file_text "$TOOLTIP" 'color: SystemState.alwaysAwakePersistent ? Theme.urgent : Theme.foreground' \

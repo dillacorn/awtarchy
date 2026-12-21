@@ -125,6 +125,15 @@ cat >"${fakebin}/systemctl" <<'EOF'
 exit 1
 EOF
 
+# Hermetic journal sink so sleep-transition jlog lines never reach the real
+# journal during tests.
+cat >"${fakebin}/systemd-cat" <<'EOF'
+#!/usr/bin/env bash
+out="${AWTARCHY_TEST_EVENT_LOG:-}"
+[[ -n "$out" ]] || exit 0
+cat >>"$out.journal"
+EOF
+
 cat >"${fakebin}/resume-hook" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -133,7 +142,7 @@ EOF
 
 chmod +x "${fakebin}/hyprctl" "${fakebin}/qs" "${fakebin}/restore" \
     "${fakebin}/bluetooth-state" "${fakebin}/manager" "${fakebin}/systemctl" \
-    "${fakebin}/resume-hook"
+    "${fakebin}/resume-hook" "${fakebin}/systemd-cat"
 
 printf '%s\n' '[{"name":"LVDS-1","focused":true,"disabled":false}]' >"$monitor_file"
 

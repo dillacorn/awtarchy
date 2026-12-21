@@ -242,7 +242,9 @@ log_event "slurp-exit" "rc=$slurp_rc geometry=$quoted_geom cursor=$(cursor_snaps
 
 CURRENT_STAGE="grim"
 TMPFILE="$(mktemp "$TMP_DIR/satty-shot-XXXXXX.png")"
-OUTFILE="$OUTPUT_DIR/$(date +%m%d%Y-%I%p-%S).png"
+# Minutes are part of the name: captures in different minutes can share the
+# same seconds, and without %M those distinct captures would collide.
+OUTFILE="$OUTPUT_DIR/$(date +%m%d%Y-%I%p-%M%S).png"
 
 log_event "grim-start" "geometry=$quoted_geom tmpfile=$TMPFILE"
 grim -g "$GEOM" "$TMPFILE" 9>&-

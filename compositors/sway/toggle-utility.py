@@ -16,6 +16,12 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
 HYPR_SCRIPTS = CONFIG / "hypr/scripts"
 SHARED_SCRIPTS = CONFIG / "awtarchy/scripts"
 
+# The Tips TUI is staged in the shared directory for Sway-only installs; the
+# historical Hyprland path remains a compatibility fallback (issue #107).
+TIPS_SCRIPT = SHARED_SCRIPTS / "awtarchy-tips-tui.sh"
+if not (TIPS_SCRIPT.is_file() and not TIPS_SCRIPT.is_symlink()):
+    TIPS_SCRIPT = HYPR_SCRIPTS / "awtarchy-tips-tui.sh"
+
 # Identity, executable argv and whether a manually tiled instance blocks launch.
 UTILITIES = {
     "opencode": (("awtarchy-opencode-float",),
@@ -48,7 +54,7 @@ UTILITIES = {
         ("Pulsemixer",), ("foot", "--app-id", "Pulsemixer", "pulsemixer"), False),
     "awtarchy-tips-tui": (
         ("awtarchy-tips-tui",), ("foot", "--app-id", "awtarchy-tips-tui",
-                               str(HYPR_SCRIPTS / "awtarchy-tips-tui.sh")), False),
+                               str(TIPS_SCRIPT)), False),
 }
 
 def ipc(*argv):

@@ -51,8 +51,10 @@ require_text "$EDITOR" 'onActivated: root.save()' \
     'Ctrl+S is not routed through the existing save path'
 require_text "$EDITOR" 'sequence: "Escape"' \
     'lockscreen editor lost the Escape cancel shortcut'
-require_text "$EDITOR" 'onActivated: root.close()' \
-    'Escape no longer uses the existing cancel/close path'
+require_text "$EDITOR" 'function handleEscape()' \
+    'lockscreen editor lost the consolidated Escape cancel/close handler'
+require_text "$EDITOR" 'onActivated: root.handleEscape()' \
+    'Escape no longer uses the consolidated cancel/close path'
 [[ "$(grep -Fc -- 'readonly property real dragActivationThresholdPx: 5' "$EDITOR")" -eq 1 ]] \
     || fail 'editor drag activation threshold is declared more than once'
 [[ "$(grep -Fc -- 'sequence: "Ctrl+S"' "$EDITOR")" -eq 1 ]] \

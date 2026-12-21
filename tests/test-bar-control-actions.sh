@@ -123,7 +123,7 @@ grep -Fq 'root.idleInhibited = !root.idleInhibited;' "$SYSTEM_STATE" \
   || fail "idle inhibitor click does not update the existing UI state immediately"
 grep -Fq 'idleToggleProcess.exec([idleScript, "toggle"]);' "$SYSTEM_STATE" \
   || fail "idle inhibitor toggle is not managed by a QML Process"
-grep -Fq 'if (idleReconcilePending)' "$SYSTEM_STATE" \
+grep -Fq 'if (root.idleReconcilePending)' "$SYSTEM_STATE" \
   || fail "idle status does not reject stale results during reconciliation"
 grep -Fq 'root.refreshIdleAfterToggle();' "$SYSTEM_STATE" \
   || fail "idle toggle completion does not reconcile with authoritative backend status"

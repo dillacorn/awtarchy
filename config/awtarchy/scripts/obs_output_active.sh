@@ -77,6 +77,10 @@ obs_current_log() {
     printf '%s\n' "$newest"
 }
 
+# Verdict contract (issue #86): rc 0 = states parsed (output may be empty),
+# rc 1 = definitively inactive (OBS process absent), rc 2 = unknown (OBS is
+# running or process checks are disabled, but the output log cannot be
+# resolved, so activity is unverifiable). Callers must treat rc 2 as defer.
 obs_output_states() {
     local log_file
 
@@ -86,7 +90,7 @@ obs_output_states() {
         return 1
     fi
 
-    log_file="$(obs_current_log)" || return 1
+    log_file="$(obs_current_log)" || return 2
 
     awk '
         /==== Recording Start/ {
@@ -175,15 +179,24 @@ obs_output_states() {
     ' "$log_file"
 }
 
+# Exit contract: 0 = active output, 1 = inactive, 2 = unknown (fail-closed;
+# callers must defer on 2 or any other non-zero status).
 obs_output_is_active() {
-    local states
+    local states rc=0
 
-    states="$(
-        obs_output_states 2>/dev/null ||
-            true
-    )"
-
-    [[ -n "$states" ]]
+    states="$(obs_output_states 2>/dev/null)" || rc=$?
+    case "$rc" in
+        0)
+            [[ -n "$states" ]] && return 0
+            return 1
+            ;;
+        1)
+            return 1
+            ;;
+        *)
+            return 2
+            ;;
+    esac
 }
 
 case "${1:-}" in

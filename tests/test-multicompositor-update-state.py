@@ -11,6 +11,25 @@ RUNTIME = ROOT / "local/share/awtarchy/awtarchy-runtime.sh"
 COMMAND = ROOT / "local/bin/awtarchy"
 
 
+def hosted_real_sudo():
+    """True only when a real non-root passwordless sudo is actually usable.
+
+    The private Forgejo integration wrapper replaces sudo with a non-root
+    stub while GITHUB_ACTIONS is set for runner compatibility, so the
+    hosted-CI environment marker alone is no longer a valid precondition
+    for the root handoff fixture. Probe the sudo the PATH resolves (#93
+    full-CI triage).
+    """
+    if os.geteuid() == 0:
+        return False
+    try:
+        probe = subprocess.run(["sudo", "-n", "true"],
+                               capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode == 0
+
+
 def function(path, name):
     source = path.read_text()
     marker = "\n" + name + "() {\n"
@@ -159,8 +178,8 @@ class ComponentTests(unittest.TestCase):
         self.record("umbriel", "pending", "v4.4.6", self.b, success=False)
         self.assertEqual(outside.read_text(), "do not change")
 
-    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true" and os.geteuid() != 0,
-                         "root handoff fixture runs only on hosted non-root CI")
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true" and hosted_real_sudo(),
+                         "root handoff fixture runs only on hosted non-root CI with a real sudo")
     def test_root_update_preserves_desktop_user_ownership(self):
         import pwd
         user = pwd.getpwuid(os.getuid()).pw_name

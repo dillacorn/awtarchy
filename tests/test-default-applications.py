@@ -239,19 +239,23 @@ def run_navigation(keys, mouse_events=(), failing=False):
         snapshots.append((mode, cat, option, filter_text, searching,
                           dict(pending), notice))
 
-    with mock.patch.object(apps, "load", side_effect=read_state), \
-         mock.patch.object(apps, "save", side_effect=persist), \
-         mock.patch.object(apps, "installed",
-                           side_effect=lambda cat: installed_by_category[cat]), \
-         mock.patch.object(apps, "draw", side_effect=capture), \
-         mock.patch.object(apps, "setup_colors"), \
-         mock.patch.object(apps, "setup_mouse"), \
-         mock.patch.object(apps.curses, "mousemask"), \
-         mock.patch.object(apps.curses, "curs_set"), \
-         mock.patch.object(apps.curses, "noecho"), \
-         mock.patch.object(apps.curses, "getmouse",
-                           side_effect=lambda: next(events)):
-        apps.tui(screen)
+    # set_default now takes a real lock file beside the preferences; keep it
+    # inside a temp dir so navigation tests never touch the real home.
+    with tempfile.TemporaryDirectory(prefix="awtarchy-defaults-tui-") as xdg:
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": xdg}):
+            with mock.patch.object(apps, "load", side_effect=read_state), \
+                 mock.patch.object(apps, "save", side_effect=persist), \
+                 mock.patch.object(apps, "installed",
+                                   side_effect=lambda cat: installed_by_category[cat]), \
+                 mock.patch.object(apps, "draw", side_effect=capture), \
+                 mock.patch.object(apps, "setup_colors"), \
+                 mock.patch.object(apps, "setup_mouse"), \
+                 mock.patch.object(apps.curses, "mousemask"), \
+                 mock.patch.object(apps.curses, "curs_set"), \
+                 mock.patch.object(apps.curses, "noecho"), \
+                 mock.patch.object(apps.curses, "getmouse",
+                                   side_effect=lambda: next(events)):
+                apps.tui(screen)
     return snapshots, writes, saved
 
 

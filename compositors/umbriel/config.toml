@@ -908,7 +908,7 @@ default_position = { x = 0, y = 0, anchor = "center" }
 # case. Never grant capture access by title alone: the canonical app-id
 # Public exception below is still the only permitted opt-in.
 [[window_rule]]
-match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center) (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|ai) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center) (Pending|Protected|Public)$"
 default_floating = true
 default_maximize = false
 default_fullscreen = false
@@ -1091,47 +1091,47 @@ default_position = { x = 0, y = 0, anchor = "right" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) center (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "center" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) top-center (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) top-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "top" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) bottom-center (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) bottom-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "bottom" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) left-center (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) left-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "left" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) right-center (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) right-center (Pending|Protected|Public)$"
 default_position = { x = 0, y = 0, anchor = "right" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) top (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) top (Pending|Protected|Public)$"
 default_position = { x = 8, y = 0, anchor = "top_right" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) bottom (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) bottom (Pending|Protected|Public)$"
 default_position = { x = 8, y = 0, anchor = "bottom_right" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) left (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) left (Pending|Protected|Public)$"
 default_position = { x = 0, y = 8, anchor = "bottom_left" }
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout (network|bluetooth|battery) right (Pending|Protected|Public)$"
+match.title = "^Awtarchy Flyout (network|bluetooth|battery|ai) right (Pending|Protected|Public)$"
 default_position = { x = 0, y = 8, anchor = "bottom_right" }
 # Notification windows use a native initial anchor rather than waiting
 # for Python window discovery, a compositor move, and a reveal timer.
@@ -1189,12 +1189,12 @@ default_position = { x = 0, y = 0, anchor = "right" }
 # Quickshell fades in only the panel contents at their final positions.
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|ai) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Pending$"
 opacity = 0.0
 
 [[window_rule]]
 match.app_id = "^awtarchy-umbriel-quickshell$"
-match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
+match.title = "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|ai) (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)|vpn (center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)) Public$"
 block_capture = false
 
 # The existing WireGuard profile editor launches Foot with this exact app-id.

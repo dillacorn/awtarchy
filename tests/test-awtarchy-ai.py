@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline AI CLI regression: no real packages, services, models or user data."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -91,7 +92,7 @@ printf 'memory verified\n'
 '''
 assert "memory verified" in menu_shell(memory_probe)
 
-def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=None):
+def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=None, argv=None, fixture_env=None):
     import errno
     import fcntl
     import pty
@@ -109,9 +110,9 @@ def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=No
         body = 'if result=$(single_select_menu "Test menu" 0 --groups "0:First|4:Second|8:Third" "$@"); then printf "\\nRESULT=%s\\n" "$result"; else printf "\\nCANCELLED\\n"; fi'
     cmd = 'source <(sed "\\$d" "$1"); shift; ' + body
     process = subprocess.Popen(
-        ["bash", "-c", cmd, "_", str(CLI), *menu_items],
+        argv if argv is not None else ["bash", "-c", cmd, "_", str(CLI), *menu_items],
         stdin=slave, stdout=slave, stderr=slave, preexec_fn=controlling_tty,
-        env={**os.environ, "TERM": term, "NO_COLOR": "1"})
+        env={**(fixture_env if fixture_env is not None else os.environ), "TERM": term, "NO_COLOR": "1"})
     os.close(slave)
     output = bytearray()
     deadline = time.monotonic() + 12
@@ -139,7 +140,8 @@ def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=No
                 new_rows, new_width, key = key
                 fcntl.ioctl(master, termios.TIOCSWINSZ,
                             struct.pack("HHHH", new_rows, new_width, 0, 0))
-            os.write(master, key)
+            if key is not None:
+                os.write(master, key)
             if i+1 < len(keys):
                 wait_for_prompt(previous)
         if interrupt is not None:
@@ -224,19 +226,44 @@ printf 'hit regions verified\n'
 assert "hit regions verified" in menu_shell(map_probe)
 # Actual grouped AI menu, parent/child re-entry and selected-row restoration.
 # Only read-only state and the informational comparison action are mocked.
+# Application cursor mode (SS3) is accepted as well as ordinary CSI.
+assert "RESULT=1" in menu_keys([b"\x1bOB", b"\r"])
+assert "RESULT=11" in menu_keys([b"\x1bOA", b"\r"])
+# Force a refresh to occur before a second key using the menu test PTY.
+live_body = r'''
+MENU_LIVE_TITLE=ai_thermal_live_title
+ai_thermal_live_title() { printf 'Live readings\n'; }
+if result=$(single_select_menu "Initial" 0 "$@"); then printf '\nRESULT=%s\n' "$result"; fi
+'''
+assert "RESULT=1" in menu_keys([b"\x1b[B", None, b"\r"], body=live_body)
+assert "RESULT=11" in menu_keys([b"1", None, b"2", b"\r"], body=live_body)
+
 ai_navigation = r'''
 have() { [[ $1 == opencode ]]; }
 ai_local_service_state() { printf Running; }
-ai_config() { printf 'http://127.0.0.1:11434\n'; }
+ai_llama_service_state() { printf None; }
+ai_thermal_summary() { printf 'Not configured'; }
+ai_sleep_guard_label() { printf 'not installed'; }
+ai_config() { case "$1" in provider-status) printf 'local\n' ;; default-status) printf 'native (unset)\n' ;; *) printf 'http://127.0.0.1:11434\n' ;; esac; }
 ai_options() { printf 'COMPARE\n'; }
 pause_menu() { :; }
 ai_menu
 printf '\nRETURNED\n'
 '''
-view = menu_keys([b"1", b"6", b"\r", b"2", b"\r", b"3", b"\r",
+# Issue #72 inserted GPU thermal protection at component position 13, and
+# Issue #80 inserted the AI sleep guard at component position 14, so the
+# Help & guidance number key moved from 19 to 20 to 21. The number buffer
+# accumulates digits ("2" then "1") and Enter commits the listed position.
+view = menu_keys([b"2", b"1", b"\r", b"2", b"\r", b"3", b"\r",
                   b"\r", b"q", b"q"], rows=40, body=ai_navigation)
 assert "  -- OpenCode --" in view and "  -- Support --" in view, view
-assert view.count("> [16] Help & guidance") >= 2, view
+assert "[10] llama.cpp service (None)" in view, view
+assert "[11] Strata backend (CLI not installed)" in view, view
+assert "[12] Basalt backend (not installed)" in view, view
+assert "[13] GPU thermal protection (Not configured)" in view, view
+assert "[14] AI sleep guard (not installed)" in view, view
+assert "Default model: native (unset)" in view, view
+assert view.count("> [21] Help & guidance") >= 2, view
 assert view.count("> [2] Compare AI options") >= 2, view
 assert "COMPARE" in view and "RETURNED" in view
 # Contextual installation actions never offer removal for independent
@@ -323,7 +350,10 @@ assert "configured off" in remote_controls and "remote controls verified" in rem
 sharing_navigation = r'''
 have() { [[ $1 == opencode ]]; }
 ai_local_service_state() { printf Running; }
-ai_config() { printf 'http://127.0.0.1:11434\n'; }
+ai_llama_service_state() { printf None; }
+ai_thermal_summary() { printf 'Not configured'; }
+ai_sleep_guard_label() { printf 'not installed'; }
+ai_config() { case "$1" in provider-status) printf 'local\n' ;; default-status) printf 'native (unset)\n' ;; *) printf 'http://127.0.0.1:11434\n' ;; esac; }
 ai_remote_state() { printf 'Disabled (configured)'; }
 ai_share_menu() {
     menu_choose selected mock-inference "Ollama inference server sharing" 0 \
@@ -332,24 +362,331 @@ ai_share_menu() {
 ai_menu
 printf '\nRETURNED\n'
 '''
-remote_view = menu_keys([b"1", b"0", b"\r", b"3", b"\r", b"q", b"q", b"q"],
+# Issue #72 shifted Remote access & sharing from listed position 13 to 14,
+# and Issue #80's AI sleep guard at 14 shifted it to 15.
+remote_view = menu_keys([b"1", b"5", b"\r", b"3", b"\r", b"q", b"q", b"q"],
                         rows=40, body=sharing_navigation)
 assert "Pair phone / browser remotely (QR)" in remote_view
 assert "Ollama server sharing (LAN / VPN)" in remote_view
 assert "> [ 3] Ollama server sharing" in remote_view or "> [3] Ollama server sharing" in remote_view
-assert "> [10] Remote access & sharing" in remote_view
+assert "> [15] Remote access & sharing" in remote_view
 assert "Tailscale sharing" in remote_view and "WireGuard sharing" in remote_view
 assert "RETURNED" in remote_view
 
+# The default-model picker lists actually configured provider models, keeps
+# the live Ollama inventory flow, and routes each choice correctly.
+default_menu_probe = r'''
+ai_config() {
+    case "$1" in
+      provider-inventory)
+        printf 'ollama\tdefault\t-\tunset\tqwen3.5:9b, fixture:latest\n'
+        printf 'llama.cpp\thttp://127.0.0.1:18080\tlocal\tunset\tqwen4-35b-a3b\n'
+        printf 'empty\tdefault\t-\tunset\t-\n'
+        ;;
+      select-default) printf 'SELECTED:%s:%s\n' "$2" "$3" ;;
+      *) return 1 ;;
+    esac
+}
+ai_pick_model() { printf 'http://127.0.0.1:11434\nfixture:latest\n'; }
+ai_models() { printf 'LIVE:%s:%s\n' "$1" "$2"; }
+single_select_menu() {
+    local title="$1" default="$2"
+    shift 2
+    # Validate the exact picker contents; stdout stays the bare selection.
+    [[ $title == "Select preferred OpenCode model" && $default == 0 ]] || return 1
+    [[ $# == 5 && $1 == "ollama: qwen3.5:9b" && $2 == "ollama: fixture:latest"
+       && $3 == "llama.cpp: qwen4-35b-a3b" && $4 == "Ollama server inventory (live)..."
+       && $5 == Back ]] || return 1
+    printf '%s\n' "$fixture_answer"
+}
+fixture_answer=0
+ai_default_model_menu
+fixture_answer=2
+ai_default_model_menu
+fixture_answer=3
+ai_default_model_menu
+fixture_answer=4
+ai_default_model_menu
+'''
+default_menu = menu_shell(default_menu_probe)
+assert "SELECTED:ollama:qwen3.5:9b" in default_menu, default_menu
+assert "SELECTED:llama.cpp:qwen4-35b-a3b" in default_menu, default_menu
+assert "LIVE:select:fixture:latest" in default_menu, default_menu
+assert default_menu.count("SELECTED:") == 2 and default_menu.count("LIVE:") == 1, default_menu
+
+# The llama.cpp service menu offers the state-appropriate action and stays
+# informational when no verified unit or an ambiguous state exists.
+llama_menu_probe = r'''
+fixture_log=$(mktemp)
+fixture_counter=$(mktemp)
+ai_llama_service_state() { printf '%s' "$fixture_state"; }
+ai_llama_detect() {
+    case "${1:-}" in
+        --list) printf 'UNIT\tllama-a.service\tinactive\tdisabled\t127.0.0.1\t8081\nUNIT\tllama-b.service\tactive\tenabled\t127.0.0.1\t8082\n' ;;
+        llama-a.service) printf 'UNIT\tllama-a.service\tinactive\tdisabled\t127.0.0.1\t8081\n' ;;
+        *) return 1 ;;
+    esac
+}
+clear_screen() { :; }
+pause_menu() { :; }
+ai_llama_service() { printf 'ACTION:%s\n' "$1"; }
+single_select_menu() {
+    local joined="" item calls
+    for item in "${@:3}"; do joined+="$item|"; done
+    # Labels go to the cumulative log; stdout stays the bare selection like
+    # the real menu. The counter file survives the command-substitution
+    # subshell, so the first call answers and later calls choose Back.
+    printf 'TITLE:%s\nITEMS:%s\n' "$1" "$joined" >>"$fixture_log"
+    calls=$(cat "$fixture_counter")
+    calls=$((calls + 1))
+    printf '%s' "$calls" >"$fixture_counter"
+    if (( calls == 1 )); then printf '%s\n' "$fixture_answer"; else printf '%s\n' 1; fi
+}
+printf 0 >"$fixture_counter"
+fixture_state=Running
+fixture_answer=0
+ai_llama_service_menu
+printf 0 >"$fixture_counter"
+fixture_state=Stopped
+fixture_answer=0
+ai_llama_service_menu
+printf 0 >"$fixture_counter"
+fixture_state=Failed
+fixture_answer=0
+ai_llama_service_menu
+printf 0 >"$fixture_counter"
+fixture_state=None
+fixture_answer=0
+ai_llama_service_menu
+printf 0 >"$fixture_counter"
+fixture_state=Ambiguous
+fixture_answer=0
+ai_llama_service_menu
+cat "$fixture_log"
+rm -f "$fixture_log" "$fixture_counter"
+'''
+llama_menu = menu_shell(llama_menu_probe)
+assert "ITEMS:Stop llama.cpp service|Back|" in llama_menu, llama_menu
+assert "ITEMS:Start llama.cpp service|Back|" in llama_menu, llama_menu
+assert "ITEMS:Back|" in llama_menu, llama_menu
+assert llama_menu.count("ACTION:") == 3, llama_menu
+assert "ACTION:stop" in llama_menu and llama_menu.count("ACTION:start") == 2, llama_menu
+assert "No verified llama-server user service" in llama_menu, llama_menu
+assert "ITEMS:llama-a.service (Stopped)|llama-b.service (Running)|Back|" in llama_menu, llama_menu
+
+# Strata lifecycle support is deliberately narrow: native status, confirmed
+# interactive setup/start, and confirmed stop. Cancellation and a missing CLI
+# perform no engine action, while native failures remain visible.
+strata_probe = r'''
+fixture_log=$(mktemp)
+fixture_present=yes
+fixture_confirm=yes
+have() { [[ $fixture_present == yes ]]; }
+timeout() { shift; "$@"; }
+strata() {
+    local IFS=' '
+    printf 'STRATA:%s\n' "$*" >>"$fixture_log"
+    case "$*" in
+        "launch --status")
+            if [[ ${fixture_status_failure:-no} == yes ]]; then return 1; fi
+            printf 'Strata fixture: not serving\n' ;;
+        "launch")
+            if [[ ${fixture_start_failure:-no} == yes ]]; then return 1; fi
+            printf 'Strata fixture native setup finished (serving not verified)\n' ;;
+        "launch --stop")
+            if [[ ${fixture_stop_failure:-no} == yes ]]; then return 1; fi
+            printf 'Strata fixture stopped\n' ;;
+        *) return 99 ;;
+    esac
+}
+ai_confirm() { [[ $fixture_confirm == yes ]]; }
+[[ $(ai_strata_backend_state) == 'CLI installed' ]]
+ai_strata_service status
+fixture_confirm=no
+ai_strata_service start
+fixture_confirm=yes
+ai_strata_service stop
+fixture_status_failure=yes
+if (ai_strata_service status); then false; fi
+fixture_present=no
+[[ $(ai_strata_backend_state) == 'CLI not installed' ]]
+if (ai_strata_service status); then false; fi
+printf 'CALLS:\n'
+cat "$fixture_log"
+rm -f "$fixture_log"
+'''
+strata_backend = menu_shell(strata_probe)
+assert strata_backend.count("STRATA:launch --status") == 2, strata_backend
+assert "STRATA:launch\n" not in strata_backend, strata_backend
+assert strata_backend.count("STRATA:launch --stop") == 1, strata_backend
+
+# The menu separates saved presets from native setup and never installs Strata.
+strata_menu_probe = r'''
+fixture_log=$(mktemp)
+fixture_counter=$(mktemp)
+printf 0 >"$fixture_counter"
+fixture_present=yes
+fixture_confirm=yes
+have() { [[ $fixture_present == yes ]]; }
+timeout() { shift; "$@"; }
+strata() { local IFS=' '; printf 'STRATA:%s\n' "$*" >>"$fixture_log"; }
+ai_confirm() { [[ $fixture_confirm == yes ]]; }
+clear_screen() { :; }
+pause_menu() { :; }
+ai_web_menu() { printf 'WEB:%s\n' "$1" >>"$fixture_log"; }
+single_select_menu() {
+    local calls joined="" item
+    for item in "${@:3}"; do joined+="$item|"; done
+    printf 'TITLE:%s\nITEMS:%s\n' "$1" "$joined" >>"$fixture_log"
+    calls=$(cat "$fixture_counter")
+    calls=$((calls + 1))
+    printf '%s' "$calls" >"$fixture_counter"
+    if (( calls == 1 )); then printf '%s\n' "$fixture_answer"; else printf '%s\n' 7; fi
+}
+fixture_answer=0
+ai_strata_menu
+printf 0 >"$fixture_counter"
+fixture_confirm=no
+fixture_answer=6
+ai_strata_menu
+printf 0 >"$fixture_counter"
+fixture_answer=2
+ai_strata_menu
+printf 0 >"$fixture_counter"
+fixture_answer=3
+ai_strata_menu
+cat "$fixture_log"
+rm -f "$fixture_log" "$fixture_counter"
+'''
+strata_menu = menu_shell(strata_menu_probe)
+assert "ITEMS:Native status|Start saved preset|Stop (confirmed)|Installation / hardware guidance|List saved presets|List native models|Open native setup (may download)|Back|" in strata_menu, strata_menu
+assert strata_menu.count("STRATA:launch --status") == 1, strata_menu
+assert "STRATA:launch\n" not in strata_menu, strata_menu
+assert "STRATA:launch --stop" not in strata_menu, strata_menu
+assert "WEB:Strata documentation" in strata_menu, strata_menu
+
+preset_probe = r'''
+have() { [[ $1 == strata ]]; }
+timeout() { shift; "$@"; }
+strata() { local IFS=' '; printf 'STRATA:%s\n' "$*"; }
+ai_confirm() { [[ $fixture_confirm == yes ]]; }
+fixture_confirm=no
+ai_strata_start_preset "coding"
+fixture_confirm=yes
+ai_strata_start_preset "coding"
+'''
+preset_output = menu_shell(preset_probe)
+assert preset_output.count("STRATA:launch --preset coding --plan") == 2
+assert preset_output.count("STRATA:launch --preset coding --yes --no-tui") == 1
+assert "--restart" not in preset_output
+picker_probe = r'''
+have() { [[ $1 == strata ]]; }
+timeout() { shift; "$@"; }
+strata() {
+    local IFS=' '
+    [[ "$*" == "launch --list-presets --output json" ]] || return 1
+    printf '%s\n' "$fixture_json"
+}
+single_select_menu() {
+    [[ $1 == "Start Strata preset" && $3 == "Qwen 4" && $4 == "Coding" && $5 == Back ]] || return 1
+    printf '%s\n' "$fixture_choice"
+}
+ai_strata_start_preset() { printf 'SELECTED:<%s>\n' "$1"; }
+fixture_json='{"schema_version":1,"ok":true,"presets":[{"name":"Qwen 4","api_key":"DO_NOT_PRINT"},{"name":"Coding"},{"name":"--restart"},{"name":"Coding"}]}'
+fixture_choice=0
+ai_strata_choose_preset
+fixture_choice=1
+ai_strata_choose_preset
+fixture_choice=2
+ai_strata_choose_preset
+'''
+picker = menu_shell(picker_probe)
+assert picker.count("SELECTED:") == 2 and "SELECTED:<Qwen 4>" in picker and "SELECTED:<Coding>" in picker
+assert "DO_NOT_PRINT" not in picker and "--restart" not in picker
+
+
+performance_probe = r'''
+ai_ollama_policy() { printf 'Backend: vulkan\nContext: 16384\n'; }
+single_select_menu() { printf '%s\n' "$@" >&2; printf '4\n'; }
+menu_choose() {
+    local result_var="$1"
+    shift 4
+    printf '%s\n' "$@"
+    printf -v "$result_var" '%s' 4
+}
+ai_inference_menu
+'''
+performance_output = menu_shell(performance_probe)
+assert "GPU backend (vulkan)" in performance_output
+assert "Server default context (16384)" in performance_output
+
+# Basalt remains guidance-only. The hardware helper is stubbed here so this
+# offline probe cannot inspect real GPU hardware; the integration fixture below
+# exercises the actual read-only report through a mocked nvidia-smi.
+basalt_probe = r'''
+fixture_log=$(mktemp)
+fixture_counter=$(mktemp)
+printf 0 >"$fixture_counter"
+fixture_present=no
+have() { [[ $fixture_present == yes && $1 == "$fixture_command" ]]; }
+ai_basalt_hardware_report() { printf 'HARDWARE:fixture\n'; }
+clear_screen() { :; }
+pause_menu() { :; }
+ai_web_menu() { printf 'WEB:%s\n' "$1" >>"$fixture_log"; }
+single_select_menu() {
+    local calls joined="" item
+    for item in "${@:3}"; do joined+="$item|"; done
+    printf 'TITLE:%s\nITEMS:%s\n' "$1" "$joined" >>"$fixture_log"
+    calls=$(cat "$fixture_counter")
+    calls=$((calls + 1))
+    printf '%s' "$calls" >"$fixture_counter"
+    if (( calls == 1 )); then printf '%s\n' "$fixture_answer"; else printf '%s\n' 3; fi
+}
+fixture_command=basalt-inference
+[[ $(ai_basalt_backend_state) == 'not installed' ]]
+ai_basalt_status
+if (ai_basalt_doctor); then false; fi
+fixture_answer=0
+ai_basalt_menu
+printf 0 >"$fixture_counter"
+fixture_answer=1
+ai_basalt_menu
+printf 0 >"$fixture_counter"
+fixture_answer=2
+ai_basalt_menu
+fixture_present=yes
+fixture_command=basalt
+[[ $(ai_basalt_backend_state) == 'command available, unmanaged' ]]
+fixture_command=basalt-inference
+[[ $(ai_basalt_backend_state) == 'command available, unmanaged' ]]
+cat "$fixture_log"
+rm -f "$fixture_log" "$fixture_counter"
+'''
+basalt_backend = menu_shell(basalt_probe)
+assert "ITEMS:Status / hardware guidance|Run native Basalt doctor|Installation / compatibility guidance|Back|" in basalt_backend, basalt_backend
+assert "Basalt command is not installed" in basalt_backend, basalt_backend
+assert "Basalt is user-installed" in basalt_backend, basalt_backend
+assert "HARDWARE:fixture" in basalt_backend, basalt_backend
+assert "WEB:Basalt documentation" in basalt_backend, basalt_backend
+
 MOCK = r'''#!/usr/bin/env python3
-import json, os, pathlib, subprocess, sys
+import fcntl, json, os, pathlib, subprocess, sys, time
 root = pathlib.Path(os.environ["AI_FIXTURE"])
 state_path = root / "fixture.json"
-state = json.loads(state_path.read_text())
+# Concurrent probe processes also need to synchronize their initial read,
+# not just the later read/modify/write section. Otherwise an unrelated mock
+# may observe a truncated JSON file while a writer holds the exclusive lock.
+with (root / "fixture.lock").open("a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_SH)
+    state = json.loads(state_path.read_text())
+    fcntl.flock(lock, fcntl.LOCK_UN)
 command = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 def save():
-    state_path.write_text(json.dumps(state))
+    with (root / "fixture.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state_path.write_text(json.dumps(state))
+        fcntl.flock(lock, fcntl.LOCK_UN)
 def fail():
     sys.exit(1)
 def emit(value):
@@ -455,6 +792,89 @@ elif command == "sudo":
     state["transactions"].append([executable, *sys.argv[3:]])
     save()
 elif command == "systemctl":
+    if args[:1] == ["--user"]:
+        # User-level llama.cpp fixture: native systemd metadata only.
+        uargs = args[1:]
+        units = state.get("llama_units", [])
+        def llama_find(name):
+            return next((u for u in units if u["unit"] == name), None)
+        if uargs[:1] in (["list-units"], ["list-unit-files"]):
+            listing = uargs[0] == "list-units"
+            expected = (["list-units", "--all", "--type=service", "--plain", "--no-legend"] if listing
+                        else ["list-unit-files", "--type=service", "--plain", "--no-legend"])
+            assert uargs == expected, uargs
+            for u in units:
+                if listing and (u.get("transient") is not True and u.get("loaded") is False):
+                    continue
+                if not listing and u.get("transient") is True:
+                    continue
+                if listing:
+                    print(f"{u['unit']} loaded {u['active']} servers fixture")
+                else:
+                    print(f"{u['unit']} simple {u['file']} - -")
+            sys.exit(0)
+        if uargs[0] == "show":
+            if "-p" in uargs:
+                name = uargs[1]
+                prop = uargs[uargs.index("-p") + 1]
+                assert uargs[-1] == "--value" and prop in ("ExecStart", "ActiveState"), uargs
+                u = llama_find(name)
+                if prop == "ExecStart":
+                    if u is not None:
+                        print("{ path=" + u["exec"].split()[0] + " ; argv[]=" + u["exec"] + " ; ignore_errors=no ; }")
+                    else:
+                        print("")
+                else:
+                    print(u["active"] if u is not None else "")
+                sys.exit(0)
+            assert uargs[1:3] == ["--all", "--property=Id,Names,LoadState,ActiveState,UnitFileState,ExecStart"], uargs
+            missing = False
+            for name in uargs[3:]:
+                if state.get("llama_partial_show") and len(uargs[3:]) > 1 and name == "unrelated.service":
+                    missing = True
+                    continue
+                if name.endswith("@.service"):
+                    fail()
+                u = llama_find(name)
+                if u is None:
+                    print(f"Id={name}")
+                    print("LoadState=not-found")
+                    print("ActiveState=")
+                    print("UnitFileState=")
+                    print("ExecStart=")
+                else:
+                    print("ExecStart={ path=" + u["exec"].split()[0] + " ; argv[]=" + u["exec"] + " ; ignore_errors=no ; }")
+                    print(f"Id={name}")
+                    print("LoadState=loaded")
+                    print(f"ActiveState={u['active']}")
+                    print(f"UnitFileState={u['file']}")
+                print()
+            if missing:
+                fail()
+            if state.get("llama_mutate_after_show"):
+                # Simulate the unit changing between detection and action.
+                state.pop("llama_mutate_after_show")
+                target = llama_find(state.get("llama_mutate_unit", ""))
+                if target is not None:
+                    if state.get("llama_mutate_remove"):
+                        units.remove(target)
+                    else:
+                        target["exec"] = state.get("llama_mutate_exec", "/usr/bin/other-binary --port 1")
+                save()
+            sys.exit(0)
+        if uargs[0] in ("start", "stop", "restart") and len(uargs) == 2:
+            u = llama_find(uargs[1])
+            if u is None:
+                fail()
+            if uargs[0] == "start" and state.get("llama_start_failure"):
+                fail()
+            if uargs[0] == "start" and state.get("llama_stays_failed"):
+                sys.exit(0)
+            u["active"] = "inactive" if uargs[0] == "stop" else "active"
+            state.setdefault("llama_actions", []).append([uargs[0], uargs[1]])
+            save()
+            sys.exit(0)
+        fail()
     if args[0] == "is-active":
         active = (state["active"] if args[-1] == "ollama.service" else
                   state.get("netbird_active", False) if args[-1] == "netbird@main.service" else
@@ -535,17 +955,41 @@ elif command == "curl":
             fail()
         sys.stdout.write((root / "personality.md").read_text() + "\n200")
         sys.exit(0)
-    assert url.startswith(state["endpoint"] + "/api/") or (state.get("lan") and url == "http://192.168.50.10:11435/api/version"), url
+    if url.endswith("/v1/models"):
+        # Bounded OpenAI-compatible models probe for an eligible local provider.
+        # Concurrent CLI probes share the fixture, so serialize read/modify/write.
+        with (root / "fixture.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state.clear()
+            state.update(json.loads(state_path.read_text()))
+            state.setdefault("probes", []).append(url)
+            state_path.write_text(json.dumps(state))
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        if state.get("offline"):
+            fail()
+        if state.get("models_invalid"):
+            emit({"object": "list", "data": [{"id": 5, "object": "model"}]})
+            sys.exit(0)
+        served = state.get("served_models", {}).get(url)
+        if served is None:
+            fail()
+        emit({"object": "list", "data": [{"id": name, "object": "model"} for name in served]})
+        sys.exit(0)
+    assert url.startswith(state["endpoint"] + "/api/") or (state.get("lan") and url == "http://192.168.50.10:11435/api/version"), (url, state["endpoint"], args, os.getpid(), state_path)
     route = url.split("/api/")[-1]
     payload = json.loads(args[args.index("-d") + 1]) if "-d" in args else {}
-    state["requests"].append([route, payload])
-    save()
-    if state.get("offline"):
+    with (root / "fixture.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = json.loads(state_path.read_text())
+        current.setdefault("requests", []).append([route, payload])
+        state_path.write_text(json.dumps(current))
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    if current.get("offline"):
         fail()
     if route == "version":
         emit({"version": "fixture"})
     elif route in ("tags", "ps"):
-        names = state["models"] if route == "tags" else state["loaded"]
+        names = current["models"] if route == "tags" else current["loaded"]
         emit({"models": [{"name": name, "size": 5368709120, "size_vram": 4294967296} for name in names]})
     elif route == "show":
         if payload["model"] not in state["models"]:
@@ -643,6 +1087,65 @@ elif command == "opencode":
     else:
         print("native OpenCode", *args)
         sys.exit(state.get("opencode_returncode", 0))
+elif command == "strata":
+    with (root / "fixture.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state.clear()
+        state.update(json.loads(state_path.read_text()))
+        state.setdefault("strata_actions", []).append(args)
+        state_path.write_text(json.dumps(state))
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    if args == ["launch", "--status", "--output", "json"]:
+        if state.get("strata_status_failure"):
+            fail()
+        if state.get("strata_status_invalid"):
+            print("not json")
+            sys.exit(0)
+        running = []
+        if state.get("strata_running"):
+            if state.get("strata_slow_status"):
+                time.sleep(2.2)
+            running.append({"name": state.get("strata_launch_name", "fixture"), "profile": "launch-fixture",
+                            "state": "ready", "port": 8080,
+                            "url": "http://127.0.0.1:8080",
+                            "host": "127.0.0.1", "config": "fixture"})
+        emit({"schema_version": 1, "ok": True, "running": running})
+    elif args == ["launch", "--status"]:
+        if state.get("strata_status_failure"):
+            fail()
+        print("Strata fixture: " + ("serving" if state.get("strata_running") else "not serving"))
+    elif args == ["launch"]:
+        if state.get("strata_start_failure"):
+            fail()
+        state["strata_running"] = True
+        save()
+        print("Strata fixture native setup finished (serving not verified)")
+    elif args == ["launch", "--stop"]:
+        if state.get("strata_stop_failure"):
+            fail()
+        state["strata_running"] = False
+        save()
+        print("Strata fixture stopped")
+    else:
+        fail()
+elif command in ("basalt-inference", "basalt"):
+    if args == ["doctor"]:
+        state.setdefault("basalt_actions", []).append(args)
+        save()
+        if state.get("basalt_doctor_failure"):
+            fail()
+        print("Basalt fixture doctor: requirements not managed by Awtarchy")
+    else:
+        fail()
+elif command == "nvidia-smi":
+    if "--query-gpu=name,compute_cap,driver_version,memory.total" in args:
+        if state.get("nvidia_query_failure"):
+            fail()
+        print(state.get("nvidia_gpu", "Fixture Blackwell, 12.0, 580.0, 24000"))
+    elif "--query-gpu=name,driver_version,memory.total" in args:
+        print(state.get("nvidia_gpu_fallback", "Fixture GPU, 580.0, 24000"))
+    else:
+        fail()
 else:
     fail()
 '''
@@ -792,6 +1295,19 @@ with tempfile.TemporaryDirectory() as temporary:
                XDG_DATA_HOME=str(home / "data"), XDG_STATE_HOME=str(home / "state"),
                XDG_DATA_DIRS=str(base / "system-data"),
                PATH=str(bins) + ":" + env["PATH"], AI_FIXTURE=str(base))
+    # Issue #72: deterministic offline GPU sensors for the read-only thermal
+    # snapshot section. The fixture root override is guarded by the CLI to
+    # user-owned absolute directories outside the real /sys tree.
+    thermal_hwmon = base / "thermal-hwmon" / "hwmon0"
+    thermal_hwmon.mkdir(parents=True)
+    (thermal_hwmon / "name").write_text("amdgpu\n")
+    (thermal_hwmon / "temp1_input").write_text("51000\n")
+    (thermal_hwmon / "temp1_crit").write_text("100000\n")
+    (thermal_hwmon / "pwm1").write_text("30\n")
+    (thermal_hwmon / "pwm1_enable").write_text("2\n")
+    (thermal_hwmon / "pwm1_max").write_text("255\n")
+    (thermal_hwmon / "fan1_input").write_text("900\n")
+    env["AWTARCHY_THERMAL_HWMON_ROOT"] = str(base / "thermal-hwmon")
     fixture = base / "fixture.json"
     initial = dict(packages=[], active=False, transactions=[], requests=[],
                    endpoint="http://127.0.0.1:11434", models=[], loaded=[])
@@ -808,9 +1324,12 @@ with tempfile.TemporaryDirectory() as temporary:
         return json.loads(fixture.read_text())
 
     def change(**values):
-        current = state()
-        current.update(values)
-        fixture.write_text(json.dumps(current))
+        with (base / "fixture.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            current = state()
+            current.update(values)
+            fixture.write_text(json.dumps(current))
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
     def run(*args, answer="", ok=True):
         result = subprocess.run(["bash", str(CLI), "ai", *args], env=env,
@@ -1303,6 +1822,14 @@ main update "$@"
         assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
         return result.stdout + result.stderr
 
+    def sourced_status(body, answer=""):
+        # Same sourcing invocation as sourced(), but returns the exit status so
+        # fail-closed discovery paths can be asserted without aborting the test.
+        result = subprocess.run(
+            ["bash", "-c", 'source <(sed "\\$d" "$1"); init_target; ' + body, "_", str(CLI)],
+            env=env, input=answer, text=True, capture_output=True, timeout=20)
+        return result.returncode, result.stdout + result.stderr
+
     assert sourced("ai_share_toggle_state lan") == "Disabled"
     assert sourced("ai_share_toggle_state wireguard") == "Disabled"
     assert sourced("ai_share_toggle_state netbird") == "Disabled"
@@ -1318,6 +1845,8 @@ main update "$@"
     assert "Enable trusted LAN share" not in menu and "Disable LAN share" not in menu
     assert "Ollama: Stopped" in sourced("ai_menu_summary")
     assert "Ollama endpoint: not configured (local default)" in sourced("ai_menu_summary")
+    assert sourced('ai_menu() { printf "AI MENU\\n"; }; ai_cli menu') == "AI MENU\n"
+    assert sourced_status('ai_menu() { printf "AI MENU\\n"; }; ai_cli menu unexpected')[0] != 0
     assert "installed, independent" in sourced("ai_component_state ollama")
     assert "not installed" in sourced("ai_component_state ollama-vulkan")
     before_state = state()
@@ -1426,6 +1955,63 @@ ai_api() {
     jsonc.unlink()
     config.write_text(json.dumps(result))
     assert "Ollama endpoint: remote" in sourced("ai_menu_summary")
+    # Read-only discovery must report sanitized provider/model IDs and the
+    # saved global default without probing endpoints or rewriting config.
+    discovery_before = config.read_bytes()
+    discovery_requests = state()["requests"]
+    discovery_result = sourced("ai_config discovery")
+    assert "provider ollama: endpoint: https://inference.example.invalid/prefix (remote); models: none configured; credential: not set" in discovery_result
+    assert "provider other: endpoint: native default; models: none configured; credential: set (value hidden)" in discovery_result
+    assert "EXAMPLE_KEY" not in discovery_result
+    assert "default model: native (unset)" in discovery_result
+    assert config.read_bytes() == discovery_before
+    assert state()["requests"] == discovery_requests
+    config.unlink()
+    assert "No OpenCode configuration found; native defaults apply." in sourced("ai_config discovery")
+    assert not config.exists()
+    config.write_bytes(discovery_before)
+    config.write_text(config.read_text() + "not-json")
+    discovery_invalid = sourced_status("ai_config discovery")
+    assert discovery_invalid[0] != 0
+    assert "not plain JSON" in discovery_invalid[1]
+    config.write_bytes(discovery_before)
+    legacy = json.loads(discovery_before)
+    legacy["provider"] = legacy.pop("providers")
+    config.write_text(json.dumps(legacy))
+    discovery_legacy = sourced_status("ai_config discovery")
+    assert discovery_legacy[0] != 0
+    assert "Legacy OpenCode provider configuration" in discovery_legacy[1]
+    config.write_bytes(discovery_before)
+    legacy_settings = json.loads(discovery_before)
+    legacy_settings["providers"]["ollama"]["settings"] = "https://inference.example.invalid"
+    config.write_text(json.dumps(legacy_settings))
+    discovery_shape = sourced_status("ai_config discovery")
+    assert discovery_shape[0] != 0
+    assert "Unsupported provider settings or models" in discovery_shape[1]
+    config.write_bytes(discovery_before)
+    invalid_endpoint = json.loads(discovery_before)
+    invalid_endpoint["providers"]["ollama"]["settings"]["baseURL"] = "file:///etc/passwd"
+    config.write_text(json.dumps(invalid_endpoint))
+    discovery_endpoint = sourced_status("ai_config discovery")
+    assert discovery_endpoint[0] != 0
+    assert "Invalid provider endpoint" in discovery_endpoint[1]
+    config.write_bytes(discovery_before)
+    local_endpoint = json.loads(discovery_before)
+    local_endpoint["providers"]["ollama"]["settings"]["baseURL"] = "http://127.0.0.1:11434"
+    config.write_text(json.dumps(local_endpoint))
+    discovery_local = sourced("ai_config discovery")
+    assert "provider ollama: endpoint: http://127.0.0.1:11434 (local)" in discovery_local
+    config.write_bytes(discovery_before)
+    assert config.read_bytes() == discovery_before
+    assert state()["requests"] == discovery_requests
+    # A local default endpoint stays a generic OpenAI-compatible report;
+    # discovery must not assume or name any particular server runtime.
+    local_default = json.loads(discovery_before)
+    local_default["model"] = "llama.cpp/qwen4-35b-a3b"
+    config.write_text(json.dumps(local_default))
+    discovery_default = sourced("ai_config discovery")
+    assert "default model: llama.cpp/qwen4-35b-a3b" in discovery_default
+    config.write_bytes(discovery_before)
     before = state()
     output = sourced('single_select_menu() { printf "%s\\n" "$@" >&2; return 1; }; ai_service_menu')
     assert "Local service control requires" in output and "Start local Ollama" not in output and "Stop local Ollama" not in output
@@ -1785,6 +2371,659 @@ ai_api() {
     assert state()["models"]
     run("models", "remove", "coder:7b", answer="y\n")
     assert not state()["models"]
+    # Native provider inventory visibility: attribute served models to their
+    # provider/endpoint, probe only eligible local unauthenticated endpoints,
+    # distinguish served models from verified residency, and keep backend
+    # failures independent.
+    inventory_before = config.read_bytes()
+    inventory_config = json.loads(inventory_before)
+    inventory_config["providers"]["llama.cpp"] = {"settings": {"baseURL": "http://127.0.0.1:18080/v1"}, "models": {"qwen4-35b-a3b": {}}}
+    inventory_config["providers"]["locked"] = {"settings": {"baseURL": "http://127.0.0.1:18081/v1", "apiKey": "{env:LOCKED_KEY}"}}
+    inventory_config["providers"]["far"] = {"settings": {"baseURL": "https://remote.example.invalid/v1"}}
+    inventory_config["providers"]["varp"] = {"settings": {"baseURL": "{env:LLAMA_BASE}"}}
+    inventory_config["providers"]["nativep"] = {"settings": {}}
+    config.write_text(json.dumps(inventory_config))
+    inventory_saved = config.read_bytes()
+    local_url = "http://127.0.0.1:18080/v1/models"
+    listing = sourced("ai_config provider-inventory")
+    assert "llama.cpp\thttp://127.0.0.1:18080\tlocal\tunset\tqwen4-35b-a3b" in listing
+    assert "locked\thttp://127.0.0.1:18081\tlocal\tset\t-" in listing
+    assert "far\thttps://remote.example.invalid\tremote\tunset\t-" in listing
+    assert "varp\tvariable\t-\tunset\t-" in listing
+    assert "nativep\tdefault\t-\tunset\t-" in listing
+    assert "LOCKED_KEY" not in listing and "EXAMPLE_KEY" not in listing
+    assert config.read_bytes() == inventory_saved and not state().get("probes")
+    change(served_models={local_url: ["qwen4-35b-a3b"]}, probes=[])
+    out = run("models")
+    assert "DOWNLOAD GiB" in out
+    assert ("provider llama.cpp: endpoint: http://127.0.0.1:18080 (local); models: qwen4-35b-a3b; "
+            "credential: not set; served models (RAM/VRAM residency not verified): qwen4-35b-a3b") in out
+    assert "provider locked: endpoint: http://127.0.0.1:18081 (local); models: none configured; credential: set (value hidden); not probed" in out
+    assert "provider far: endpoint: https://remote.example.invalid (remote); models: none configured; credential: not set; not probed" in out
+    assert "provider varp: endpoint: variable-based (value not shown); models: none configured; credential: not set; not probed" in out
+    assert "provider nativep: endpoint: native default; models: none configured; credential: not set; not probed" in out
+    assert "LOCKED_KEY" not in out and "EXAMPLE_KEY" not in out
+    assert state()["probes"] == [local_url]
+    assert config.read_bytes() == inventory_saved
+    # An empty Ollama loaded inventory does not imply no model is running.
+    change(loaded=[], probes=[])
+    out = run("models", "loaded")
+    assert "VRAM GiB" in out
+    assert "served models (RAM/VRAM residency not verified): qwen4-35b-a3b" in out
+    # One unavailable backend does not hide the others.
+    change(served_models={}, probes=[])
+    out = run("models")
+    assert "DOWNLOAD GiB" in out
+    assert "provider llama.cpp: endpoint: http://127.0.0.1:18080 (local); models: qwen4-35b-a3b; credential: not set; unavailable" in out
+    change(served_models={}, probes=[], models_invalid=True)
+    out = run("models")
+    assert "provider llama.cpp: endpoint: http://127.0.0.1:18080 (local); models: qwen4-35b-a3b; credential: not set; unavailable (invalid models response)" in out
+    change(models_invalid=False, probes=[], served_models={local_url: ["qwen4-35b-a3b"]})
+    # Authenticated Ollama settings still fail closed, yet the eligible local
+    # provider remains visible and attributed.
+    inventory_config["providers"]["ollama"]["settings"]["apiKey"] = "{env:OLLAMA_API_KEY}"
+    config.write_text(json.dumps(inventory_config))
+    failed = sourced_status("ai_models list")
+    assert failed[0] != 0
+    assert "ollama: unavailable." in failed[1]
+    assert "provider llama.cpp: endpoint: http://127.0.0.1:18080 (local); models: qwen4-35b-a3b; credential: not set; served models (RAM/VRAM residency not verified): qwen4-35b-a3b" in failed[1]
+    assert state()["probes"] == [local_url]
+    config.write_bytes(inventory_before)
+    change(served_models={}, probes=[])
+
+    # llama.cpp lifecycle (issue #67): detection comes only from native user
+    # systemd metadata (ExecStart executable verification). Ambiguous,
+    # unrelated, and changing units fail closed; lifecycle actions verify the
+    # resulting state, never use sudo, and never touch Ollama, packages, or
+    # model/session files.
+    before = state()["transactions"]
+    change(llama_units=[], llama_actions=[], probes=[], served_models={})
+    out = run("llama", "status", ok=False)
+    assert "No llama.cpp (llama-server) user service found" in out
+    # An unrelated user unit is not adopted, started, or stopped.
+    change(llama_units=[{"unit": "other-ai.service", "active": "active", "file": "enabled",
+                         "exec": "/usr/bin/python3 -m fixture_server --port 9100"}])
+    out = run("llama", "status", ok=False)
+    assert "No llama.cpp" in out
+    assert state()["llama_units"][0]["active"] == "active"
+    # Multiple verified llama-server units are ambiguous: fail closed.
+    change(llama_units=[
+        {"unit": "llama-a.service", "active": "inactive", "file": "enabled",
+         "exec": "/usr/bin/llama-server --port 8081"},
+        {"unit": "llama-b.service", "active": "active", "file": "enabled",
+         "exec": "/usr/local/bin/llama-server --host 0.0.0.0 --port 9090"}])
+    out = run("llama", "stop", answer="y\n", ok=False)
+    assert "Multiple llama.cpp user services found" in out
+    assert "llama-a.service" in out and "llama-b.service" in out
+    assert state()["llama_units"][1]["active"] == "active"
+    assert not state().get("llama_actions")
+    assert state()["transactions"] == before
+    # Exercise the exact terminal entry point launched by the Quickshell
+    # Manage button with real keyboard input and mocked systemd metadata.
+    selection = menu_keys([b"2", b"\r", b"q"],
+                          argv=["bash", str(CLI), "ai", "llama", "menu"],
+                          fixture_env=env)
+    assert "Select llama.cpp service" in selection, selection
+    assert "llama-a.service (Stopped)" in selection, selection
+    assert "llama-b.service (Running)" in selection, selection
+    assert "Stop llama.cpp service" in selection, selection
+    assert not state().get("llama_actions")
+    assert "Unit: llama-a.service" in run("llama", "status", "llama-a.service")
+    assert "Unit: llama-b.service" in run("llama", "status", "llama-b.service")
+    run("llama", "stop", "missing.service", answer="y\n", ok=False)
+    run("llama", "stop", "llama-b.service", answer="n\n")
+    assert not state().get("llama_actions")
+    run("llama", "stop", "llama-b.service", answer="y\n")
+    assert state()["llama_actions"] == [["stop", "llama-b.service"]]
+    assert state()["llama_units"][0]["active"] == "inactive"
+    change(llama_actions=[])
+    # Single verified unit: parse the endpoint from ExecStart argv (wildcard
+    # host normalizes to loopback for probing) and report readiness.
+    change(llama_units=[{"unit": "llama-server.service", "active": "active", "file": "enabled",
+                         "exec": "/usr/bin/llama-server --host 0.0.0.0 --port 8080"}],
+           served_models={"http://127.0.0.1:8080/v1/models": ["fixture-model"]}, probes=[])
+    out = run("llama", "status")
+    assert "Unit: llama-server.service" in out
+    assert "Service state: active (unit file: enabled)" in out
+    assert "Endpoint: http://127.0.0.1:8080/v1" in out
+    assert "API ready" in out
+    assert state()["probes"] == ["http://127.0.0.1:8080/v1/models"]
+    # Starting an already-running unit is an idempotent no-op.
+    out = run("llama", "start")
+    assert "already running" in out
+    assert not state().get("llama_actions")
+    # Stop requires explicit confirmation; declining changes nothing.
+    out = run("llama", "stop", answer="n\n")
+    assert state()["llama_units"][0]["active"] == "active"
+    assert not state().get("llama_actions")
+    # Confirmed stop verifies the resulting inactive state.
+    out = run("llama", "stop", answer="y\n")
+    assert "Service is stopped" in out
+    assert state()["llama_units"][0]["active"] == "inactive"
+    # Start from stopped reaches active and reports readiness.
+    change(probes=[])
+    out = run("llama", "start")
+    assert "Service is active" in out and "API ready" in out
+    assert state()["llama_actions"] == [["stop", "llama-server.service"], ["start", "llama-server.service"]]
+    # Restart is confirmed and verified active again.
+    out = run("llama", "restart", answer="y\n")
+    assert "Service is active" in out
+    assert state()["llama_actions"][-1] == ["restart", "llama-server.service"]
+    # A failing start job reports failure; a unit that stays failed is not
+    # silently accepted as running.
+    change(llama_units=[{"unit": "llama-server.service", "active": "inactive", "file": "enabled",
+                         "exec": "/usr/bin/llama-server"}], llama_start_failure=True)
+    out = run("llama", "start", ok=False)
+    assert "systemctl start failed" in out
+    change(llama_start_failure=False)
+    change(llama_units=[{"unit": "llama-server.service", "active": "failed", "file": "enabled",
+                         "exec": "/usr/bin/llama-server"}], llama_stays_failed=True)
+    out = run("llama", "start", ok=False)
+    assert "did not reach active state" in out and "final state: failed" in out
+    change(llama_stays_failed=False)
+    # The unit changing between detection and action fails closed; neither a
+    # replaced executable nor a disappeared unit is acted upon.
+    change(llama_units=[{"unit": "llama-server.service", "active": "inactive", "file": "enabled",
+                         "exec": "/usr/bin/llama-server --port 8080"}],
+           llama_mutate_after_show=True, llama_mutate_unit="llama-server.service",
+           llama_mutate_exec="/usr/bin/other-binary --port 1")
+    actions_before = state().get("llama_actions", [])
+    out = run("llama", "start", ok=False)
+    assert "changed or disappeared" in out
+    assert state().get("llama_actions", []) == actions_before
+    change(llama_units=[{"unit": "llama-server.service", "active": "inactive", "file": "enabled",
+                         "exec": "/usr/bin/llama-server --port 8080"}],
+           llama_mutate_after_show=True, llama_mutate_remove=True)
+    out = run("llama", "start", ok=False)
+    assert "changed or disappeared" in out
+    # Unloaded unit files and transient units are both detected; the menu
+    # state mapping is read-only and never fails the caller.
+    change(llama_mutate_after_show=False, llama_mutate_remove=False,
+           llama_units=[{"unit": "llama-off.service", "active": "inactive", "file": "disabled",
+                         "exec": "/usr/bin/llama-server --port 8080", "loaded": False}])
+    out = run("llama", "status")
+    assert "Unit: llama-off.service" in out and "Service state: inactive" in out
+    change(llama_units=[{"unit": "llama-run.service", "active": "active", "file": "transient",
+                         "exec": "/usr/bin/llama-server", "transient": True}])
+    assert "Unit: llama-run.service" in sourced("ai_llama_service status")
+    assert sourced("ai_llama_service_state") == "Running"
+    change(llama_units=[{"unit": "a.service", "active": "inactive", "file": "enabled",
+                         "exec": "/usr/bin/llama-server"},
+                        {"unit": "b.service", "active": "inactive", "file": "enabled",
+                         "exec": "/bin/llama-server"}])
+    assert sourced("ai_llama_service_state") == "Ambiguous"
+    change(llama_units=[{"unit": "a.service", "active": "failed", "file": "enabled",
+                         "exec": "/usr/bin/llama-server"}])
+    assert sourced("ai_llama_service_state") == "Failed"
+    change(llama_units=[{"unit": "a.service", "active": "deactivating", "file": "enabled",
+                         "exec": "/usr/bin/llama-server"}])
+    assert sourced("ai_llama_service_state") == "Stopping"
+    change(llama_partial_show=True, llama_units=[
+        {"unit": "unrelated.service", "active": "inactive", "file": "disabled",
+         "exec": "/usr/bin/unrelated"},
+        {"unit": "unrelated@.service", "active": "inactive", "file": "disabled",
+         "exec": "/usr/bin/unrelated"},
+        {"unit": "qwen4.service", "active": "active", "file": "disabled",
+         "exec": "/usr/bin/llama-server --port 8081"},
+    ])
+    out = run("llama", "status")
+    assert "qwen4.service" in out and "active" in out, out
+    change(llama_partial_show=False, llama_units=[], served_models={}, probes=[])
+
+    # Default model selection (issue #67 task 4): the native default is
+    # reflected on each read; selection requires an actually configured
+    # provider/model pair and preserves unrelated settings and independent
+    # backends; custom default shapes are never silently rewritten.
+    default_saved = config.read_bytes()
+    default_config = {
+        "theme": "custom",
+        "providers": {
+            "ollama": {"settings": {"baseURL": "http://127.0.0.1:11434/v1"},
+                       "models": {"qwen3.5:9b": {}, "fixture:latest": {}}},
+            "llama.cpp": {"settings": {"baseURL": "http://127.0.0.1:18080/v1"},
+                          "models": {"qwen4-35b-a3b": {}}},
+        },
+    }
+    config.write_text(json.dumps(default_config))
+    # An unset default reflects as native on every visit.
+    assert sourced("ai_config default-status") == "native (unset)\n"
+    # Explicit selection persists through the guarded write and preserves
+    # unrelated settings; the summary reflects the saved default.
+    run("models", "default", "llama.cpp", "qwen4-35b-a3b")
+    selected = json.loads(config.read_text())
+    assert selected["model"] == "llama.cpp/qwen4-35b-a3b"
+    assert selected["providers"] == default_config["providers"]
+    assert selected["theme"] == "custom"
+    assert sourced("ai_config default-status") == "llama.cpp/qwen4-35b-a3b\n"
+    assert "Default model: llama.cpp/qwen4-35b-a3b" in sourced("ai_menu_summary")
+    # Validation fails closed without touching the file.
+    before_fail = config.read_bytes()
+    run("models", "default", "ollama", ok=False)
+    run("models", "default", "nosuchprovider", "qwen4-35b-a3b", ok=False)
+    run("models", "default", "ollama", "nosuch", ok=False)
+    run("models", "default", "a/b", "m", ok=False)
+    run("models", "default", "ol lama", "m", ok=False)
+    run("models", "default", "ollama", "bad model", ok=False)
+    assert config.read_bytes() == before_fail
+    # External native changes are reflected on the next read, and a provider
+    # removed natively can no longer be selected.
+    native_change = json.loads(config.read_text())
+    native_change["model"] = "ollama/qwen3.5:9b"
+    config.write_text(json.dumps(native_change))
+    assert sourced("ai_config default-status") == "ollama/qwen3.5:9b\n"
+    native_removed = dict(native_change)
+    native_removed["providers"] = {key: value for key, value in native_change["providers"].items()
+                                   if key != "llama.cpp"}
+    config.write_text(json.dumps(native_removed))
+    before_gone = config.read_bytes()
+    run("models", "default", "llama.cpp", "qwen4-35b-a3b", ok=False)
+    assert config.read_bytes() == before_gone
+    # A custom (dict-shaped) default is reported, preserved, and not rewritten.
+    custom_default = json.loads(config.read_text())
+    custom_default["model"] = {"model": "qwen3.5:9b", "providerID": "ollama"}
+    config.write_text(json.dumps(custom_default))
+    assert sourced("ai_config default-status") == "custom / native\n"
+    before_custom = config.read_bytes()
+    run("models", "default", "ollama", "qwen3.5:9b", ok=False)
+    assert config.read_bytes() == before_custom
+    assert "Default model: custom / native" in sourced("ai_menu_summary")
+    # Non-plain JSON config fails closed and stays untouched.
+    jsonc = config.with_suffix(".jsonc")
+    config.rename(jsonc)
+    jsonc.write_text("// native comments\n" + json.dumps(default_config))
+    before_jsonc = jsonc.read_bytes()
+    run("models", "default", "ollama", "qwen3.5:9b", ok=False)
+    assert jsonc.read_bytes() == before_jsonc and not config.exists()
+    jsonc.unlink()
+    # Independent backends: the live Ollama selection flow still writes
+    # ollama/<model> without disturbing configured providers or the endpoint.
+    # (The existing endpoint guard treats extra ollama provider keys as
+    # customized, so this flow uses the stock settings-only shape.)
+    backend_config = {
+        "theme": "custom",
+        "providers": {
+            "ollama": {"settings": {"baseURL": "http://127.0.0.1:11434/v1"}},
+            "llama.cpp": {"settings": {"baseURL": "http://127.0.0.1:18080/v1"},
+                          "models": {"qwen4-35b-a3b": {}}},
+        },
+    }
+    config.write_text(json.dumps(backend_config))
+    remote_endpoint = state()["endpoint"]
+    change(endpoint="http://127.0.0.1:11434", models=["fixture:latest"], loaded=[])
+    run("models", "select", "fixture:latest")
+    result = json.loads(config.read_text())
+    assert result["model"] == "ollama/fixture:latest"
+    assert result["providers"] == backend_config["providers"]
+    run("models", "default", "llama.cpp", "qwen4-35b-a3b")
+    after = json.loads(config.read_text())
+    assert after["model"] == "llama.cpp/qwen4-35b-a3b"
+    assert after["providers"]["ollama"]["settings"]["baseURL"] == "http://127.0.0.1:11434/v1"
+    change(endpoint=remote_endpoint, models=[], loaded=[])
+    config.write_bytes(default_saved)
+
+    # Optional Strata/Basalt backends (issue #69) remain independent of the
+    # Ollama and llama.cpp flows. Native provider entries are discovered and
+    # selectable without Awtarchy owning their engines, models, services or
+    # session files; backend lifecycle actions do not rewrite OpenCode config.
+    optional_backend_saved = config.read_bytes()
+    optional_backend_config = {
+        "theme": "custom",
+        "providers": {
+            "ollama": {"settings": {"baseURL": "http://127.0.0.1:11434/v1"}},
+            "strata": {"settings": {"baseURL": "http://127.0.0.1:8080/v1"},
+                       "models": {"qwen4-35b-a3b": {}}},
+            "basalt": {"settings": {"baseURL": "http://127.0.0.1:8090/v1"},
+                       "models": {"qwen4-35b-a3b": {}}},
+        },
+    }
+    config.write_text(json.dumps(optional_backend_config))
+    strata_url = "http://127.0.0.1:8080/v1/models"
+    basalt_url = "http://127.0.0.1:8090/v1/models"
+    backend_previous_endpoint = state()["endpoint"]
+    change(endpoint="http://127.0.0.1:11434", probes=[], served_models={
+        "http://127.0.0.1:11434/v1/models": [],
+        strata_url: ["qwen4-35b-a3b"],
+        basalt_url: ["qwen4-35b-a3b"],
+    })
+    backend_inventory_before = config.read_bytes()
+    listing = sourced("ai_config provider-inventory")
+    assert "strata\thttp://127.0.0.1:8080\tlocal\tunset\tqwen4-35b-a3b" in listing
+    assert "basalt\thttp://127.0.0.1:8090\tlocal\tunset\tqwen4-35b-a3b" in listing
+    assert config.read_bytes() == backend_inventory_before
+    backend_status = run("models")
+    assert "provider strata:" in backend_status and "qwen4-35b-a3b" in backend_status
+    assert "provider basalt:" in backend_status and "qwen4-35b-a3b" in backend_status
+    assert "RAM/VRAM residency not verified" in backend_status
+    assert config.read_bytes() == backend_inventory_before
+    run("models", "default", "strata", "qwen4-35b-a3b")
+    selected_backends = json.loads(config.read_text())
+    assert selected_backends["model"] == "strata/qwen4-35b-a3b"
+    assert selected_backends["providers"] == optional_backend_config["providers"]
+    run("models", "default", "basalt", "qwen4-35b-a3b")
+    selected_backends = json.loads(config.read_text())
+    assert selected_backends["model"] == "basalt/qwen4-35b-a3b"
+    assert selected_backends["providers"] == optional_backend_config["providers"]
+    external_change = json.loads(config.read_text())
+    external_change["model"] = "strata/qwen4-35b-a3b"
+    config.write_text(json.dumps(external_change))
+    assert sourced("ai_config default-status") == "strata/qwen4-35b-a3b\n"
+    external_change["providers"].pop("strata")
+    config.write_text(json.dumps(external_change))
+    external_before = config.read_bytes()
+    run("models", "default", "strata", "qwen4-35b-a3b", ok=False)
+    assert config.read_bytes() == external_before
+    config.write_bytes(optional_backend_saved)
+
+    (bins / "strata").symlink_to(mock)
+    (bins / "basalt-inference").symlink_to(mock)
+    (bins / "nvidia-smi").symlink_to(mock)
+    change(strata_actions=[], strata_running=False, basalt_actions=[],
+           strata_status_failure=False, strata_start_failure=False,
+           strata_stop_failure=False, basalt_doctor_failure=False)
+    backend_transactions = state()["transactions"]
+    backend_requests = state()["requests"]
+    out = run("strata", "status")
+    assert "Strata fixture: not serving" in out
+    out = run("strata", "start", answer="n\n")
+    assert state()["strata_actions"] == [["launch", "--status"]]
+    # Native setup is interactive; exercise the exact documented argv under a
+    # PTY without allowing a real engine, model download or service operation.
+    def backend_tty(*args, answer):
+        result = subprocess.run(
+            ["script", "-qefc", shlex.join(["bash", str(CLI), "ai", *args]), "/dev/null"],
+            env={**env, "TERM": "xterm"}, input=answer,
+            text=True, capture_output=True, timeout=25)
+        assert result.returncode == 0, (args, result.returncode, result.stdout, result.stderr)
+        return result.stdout + result.stderr
+
+    out = backend_tty("strata", "start", answer="y\n")
+    assert "Strata fixture native setup finished" in out
+    assert state()["strata_actions"][-2:] == [["launch"], ["launch", "--status"]]
+    out = run("strata", "stop", answer="n\n")
+    assert state()["strata_actions"][-2:] == [["launch"], ["launch", "--status"]]
+    out = run("strata", "stop", answer="y\n")
+    assert "Strata fixture stopped" in out
+    assert state()["strata_actions"][-1] == ["launch", "--stop"]
+    change(strata_status_failure=True)
+    out = run("strata", "status", ok=False)
+    assert "Strata native status failed" in out
+    change(strata_status_failure=False, strata_start_failure=True)
+    # backend_tty asserts success above; exercise the failure with a direct PTY.
+    result = subprocess.run(
+        ["script", "-qefc", shlex.join(["bash", str(CLI), "ai", "strata", "start"]), "/dev/null"],
+        env={**env, "TERM": "xterm"}, input="y\n", text=True, capture_output=True, timeout=25)
+    assert result.returncode != 0
+    assert "Strata native setup did not complete" in result.stdout + result.stderr
+    change(strata_start_failure=False, strata_stop_failure=True)
+    out = run("strata", "stop", answer="y\n", ok=False)
+    assert "Strata native stop did not complete" in out
+    change(strata_stop_failure=False)
+
+    out = run("basalt", "status")
+    assert "Basalt command available: basalt-inference" in out
+    assert "GPU: Fixture Blackwell; compute capability 12.0; driver 580.0; total memory 24000 MiB." in out
+    assert "does not verify those requirements" in out
+    change(nvidia_query_failure=True,
+           nvidia_gpu_fallback="Fixture Older, 570.0, 12000")
+    out = run("basalt", "status")
+    assert "GPU: Fixture Older; driver 570.0; total memory 12000 MiB; compute capability unavailable." in out
+    assert "does not verify those requirements" in out
+    change(nvidia_query_failure=False)
+    out = run("basalt", "doctor")
+    assert "Basalt fixture doctor" in out
+    assert state()["basalt_actions"] == [["doctor"]]
+    change(basalt_doctor_failure=True)
+    out = run("basalt", "doctor", ok=False)
+    assert "Basalt native doctor failed" in out
+    change(basalt_doctor_failure=False)
+    out = run("basalt", "guide")
+    assert "guidance-only" in out
+    assert "https://github.com/jesdga95/basalt" in out
+    assert state()["transactions"] == backend_transactions
+    assert state()["requests"] == backend_requests
+    assert config.read_bytes() == optional_backend_saved
+    change(endpoint=backend_previous_endpoint)
+    (bins / "strata").unlink()
+    (bins / "basalt-inference").unlink()
+    (bins / "nvidia-smi").unlink()
+
+    # Issue #68 desktop polling uses one read-only JSON snapshot. It reuses
+    # the existing status classifiers and eligible local API checks, reflects
+    # external native/service/model changes on the next read, fails closed on
+    # unsafe config, and never performs a lifecycle transaction or claims
+    # unsupported residency/generation state.
+    bar_saved = config.read_bytes()
+    bar_config = {
+        "providers": {
+            "ollama": {"settings": {"baseURL": "http://127.0.0.1:11434/v1",
+                                     "apiKey": "{env:OLLAMA_API_KEY}"},
+                       "models": {"qwen3.5:9b": {}}},
+            "llama.cpp": {"settings": {"baseURL": "http://127.0.0.1:18080/v1"},
+                          "models": {"qwen4-35b-a3b": {}}},
+            "strata": {"settings": {"baseURL": "http://127.0.0.1:8080/v1"},
+                       "models": {"qwen4-35b-a3b": {}}},
+            "remote": {"settings": {"baseURL": "https://remote.example.invalid/v1"}},
+            "variable": {"settings": {"baseURL": "{env:BAR_VAR_ENDPOINT}"}},
+            "native": {"settings": {}},
+            "invalid": {"settings": {"baseURL": "file:///etc/passwd"}},
+        },
+    }
+    config.write_text(json.dumps(bar_config))
+    change(packages=["ollama"], active=True, endpoint="http://127.0.0.1:11434",
+           llama_units=[{"unit": "llama-server.service", "active": "active",
+                         "file": "enabled", "exec": "/usr/bin/llama-server --port 8080"}],
+           llama_actions=[], strata_actions=[], basalt_actions=[],
+           probes=[], served_models={}, loaded=[],
+           strata_status_failure=False, strata_status_invalid=False)
+
+    def bar_snapshot(*args, ok=True):
+        result = subprocess.run(["bash", str(CLI), "ai", "bar-status", *args],
+                                env=env, text=True, capture_output=True, timeout=20)
+        assert (result.returncode == 0) == ok, (args, result.returncode, result.stdout, result.stderr)
+        return result
+
+    def read_only_suffix(before):
+        after = state()
+        for key in ("transactions", "llama_actions", "basalt_actions"):
+            assert after[key] == before[key], (key, before[key], after[key])
+        assert all(action == ["launch", "--status", "--output", "json"]
+                   for action in after["strata_actions"]), after["strata_actions"]
+        return after
+
+    before = state()
+    first = bar_snapshot()
+    snapshot = json.loads(first.stdout)
+    assert first.stderr == "" and snapshot["schema"] == 4 and snapshot["available"] is True
+    assert snapshot["default_model"] == "native (unset)"
+    assert snapshot["ollama"]["service"] == "Running"
+    assert snapshot["ollama"]["endpoint"] == "local"
+    assert snapshot["ollama"]["configured_models"] == ["qwen3.5:9b"]
+    assert snapshot["ollama"]["served"] == {
+        "state": "not-probed", "models": [],
+        "reason": "not an eligible local credential-free endpoint"}
+    assert snapshot["ollama"]["resident"]["state"] == "not-probed"
+    assert snapshot["llama_cpp"]["service"] == "Running"
+    assert snapshot["llama_cpp"]["served"] == {
+        "state": "unavailable", "models": [], "reason": "probe failed or invalid response"}
+    assert snapshot["strata"]["state"] == "CLI not installed"
+    assert snapshot["strata"]["cli_installed"] is False
+    assert snapshot["strata"]["service"] == "Unknown"
+    assert snapshot["strata"]["status"]["state"] == "not-installed"
+    assert snapshot["basalt"] == {"command": "", "service": "not installed"}
+    # Issue #72: the thermal section is a read-only snapshot of the optional
+    # monitor state; with no configuration it reports the fixture sensors.
+    thermal = snapshot["thermal"]
+    assert thermal["enabled"] is False and thermal["monitor_running"] is False
+    assert thermal["intervention_active"] is False and thermal["warnings"] == []
+    assert thermal["gpus"] == [{"driver": "amdgpu", "fan_mode": "automatic",
+                                "fan_pwm": 30, "fan_rpm": 900,
+                                "hottest_temp": 51000, "id": "hwmon0",
+                                "latched": False, "support": "fan-control"}], thermal
+    assert thermal["updated"] is None
+    by_provider = {row["id"]: row for row in snapshot["providers"]}
+    assert by_provider["llama.cpp"]["endpoint"] == "local"
+    assert by_provider["remote"]["endpoint"] == "remote"
+    assert by_provider["variable"]["endpoint"] == "variable"
+    assert by_provider["native"]["endpoint"] == "default"
+    assert by_provider["invalid"]["endpoint"] == "invalid"
+    assert by_provider["strata"]["credential"] == "unset"
+    assert by_provider["ollama"]["credential"] == "set"
+    assert by_provider["remote"]["served"]["state"] == "not-probed"
+    assert by_provider["variable"]["served"]["state"] == "not-probed"
+    assert by_provider["native"]["served"]["state"] == "not-probed"
+    assert by_provider["invalid"]["served"]["state"] == "not-probed"
+    assert "apiKey" not in by_provider["ollama"] and "OLLAMA_API_KEY" not in json.dumps(by_provider["ollama"])
+    assert snapshot["generating"] == "unavailable"
+    # Issue #80: the sleep-guard section is optional; the fake home has no
+    # staged shared guard, so the snapshot reports null rather than failing.
+    assert snapshot["sleep_guard"] is None
+    assert "18080" not in first.stdout and "remote.example.invalid" not in first.stdout
+    assert "OLLAMA_API_KEY" not in first.stdout
+    after = read_only_suffix(before)
+    assert set(after["probes"]) == {"http://127.0.0.1:18080/v1/models",
+                                    "http://127.0.0.1:8080/v1/models"}, (after["probes"], first.returncode, first.stderr, snapshot["llama_cpp"], snapshot["providers"])
+
+    # Issue #80: a staged shared guard flows its read-only status snapshot
+    # into the bar payload without any lifecycle transaction or extra probe.
+    guard_dir = home / "config/awtarchy/scripts"
+    guard_dir.mkdir(parents=True, exist_ok=True)
+    guard_stub = guard_dir / "ai_activity_guard.py"
+    guard_stub.write_text(
+        '#!/usr/bin/env python3\n'
+        'import sys\n'
+        'if sys.argv[1:2] == ["status"]:\n'
+        '    print(\'{"enabled":true,"state":"processing",'
+        '"reason":"AI processing active (strata strata:qwen4: busy=true)",'
+        '"probeFailures":0,"backends":[{"name":"strata","id":"strata:qwen4",'
+        '"state":"busy","detail":"busy=true"}]}\')\n'
+        '    raise SystemExit(0)\n'
+        'raise SystemExit(1)\n')
+    guard_before = state()
+    guarded = json.loads(bar_snapshot().stdout)
+    assert guarded["schema"] == 4 and guarded["available"] is True
+    assert guarded["sleep_guard"]["enabled"] is True
+    assert guarded["sleep_guard"]["state"] == "processing"
+    assert guarded["sleep_guard"]["backends"][0]["id"] == "strata:qwen4"
+    guard_after = read_only_suffix(guard_before)
+    assert set(guard_after["probes"]) == set(after["probes"])
+    guard_stub.unlink()
+
+    # A credential-free local Ollama exposes both a served-model list and a
+    # positively verified /api/ps residency record. Serving and residency stay
+    # separate from active generation, which remains unavailable.
+    eligible = json.loads(config.read_text())
+    eligible["providers"]["ollama"]["settings"].pop("apiKey")
+    eligible["providers"].pop("strata")
+    # Native provider IDs are arbitrary. Rename the previous exact llama.cpp
+    # provider so the verified llama-server unit endpoint remains the only
+    # source of llama.cpp service attribution.
+    eligible["providers"]["local-inference"] = eligible["providers"].pop("llama.cpp")
+    eligible["model"] = "local-inference/qwen4-35b-a3b"
+    config.write_text(json.dumps(eligible))
+    change(active=True, loaded=["qwen3.5:9b"], probes=[],
+           served_models={
+               "http://127.0.0.1:11434/v1/models": ["qwen3.5:9b"],
+               "http://127.0.0.1:18080/v1/models": ["qwen4-35b-a3b"],
+               "http://127.0.0.1:8080/v1/models": ["fixture-llama-service"],
+           })
+    (bins / "strata").symlink_to(mock)
+    (bins / "basalt-inference").symlink_to(mock)
+    before = state()
+    second_result = bar_snapshot()
+    second = json.loads(second_result.stdout)
+    assert second["schema"] == 4 and second["available"] is True
+    assert second["default_model"] == "local-inference/qwen4-35b-a3b"
+    assert second["ollama"]["service"] == "Running"
+    assert second["ollama"]["served"] == {"state": "ok", "models": ["qwen3.5:9b"], "truncated": False}
+    assert second["ollama"]["resident"] == {
+        "state": "ok", "truncated": False,
+        "models": [{"name": "qwen3.5:9b", "size_bytes": 5368709120,
+                    "vram_bytes": 4294967296}]}, (second["ollama"], state()["requests"][-10:], state()["loaded"], config.read_text(), second_result.stderr)
+    assert second["llama_cpp"]["served"] == {
+        "state": "ok", "models": ["fixture-llama-service"], "truncated": False}
+    assert second["strata"]["cli_installed"] is True
+    assert second["strata"]["service"] == "Not serving"
+    assert second["strata"]["status"] == {"state": "ok", "serving": False, "launches": [], "truncated": False}
+    assert second["basalt"]["command"] == "basalt-inference"
+    assert second["basalt"]["service"] == "unmanaged"
+    second_providers = {row["id"]: row for row in second["providers"]}
+    assert "strata" not in second_providers and "llama.cpp" not in second_providers
+    assert second_providers["local-inference"]["served"] == {
+        "state": "ok", "models": ["qwen4-35b-a3b"], "truncated": False}
+    assert second["generating"] == "unavailable"
+    assert "11434" not in second_result.stdout and "18080" not in second_result.stdout
+    assert "OLLAMA_API_KEY" not in second_result.stdout
+    after = read_only_suffix(before)
+    assert set(after["probes"]) == {"http://127.0.0.1:11434/v1/models",
+                                    "http://127.0.0.1:18080/v1/models",
+                                    "http://127.0.0.1:8080/v1/models"}
+    assert after["requests"] == before["requests"] + [["ps", {}]]
+
+    # Native Strata JSON status distinguishes a ready launch from no launch
+    # without exposing its URL. A malformed native response fails closed to
+    # unavailable rather than inventing serving or residency state.
+    change(strata_running=True, strata_actions=[], probes=[], served_models={})
+    before = state()
+    serving_result = bar_snapshot()
+    serving = json.loads(serving_result.stdout)
+    assert serving["strata"]["service"] == "Serving"
+    assert serving["strata"]["status"] == {
+        "state": "ok", "serving": True,
+        "launches": [{"name": "fixture", "state": "ready"}], "truncated": False}
+    assert "http://127.0.0.1:8080" not in serving_result.stdout
+    assert '"url"' not in serving_result.stdout and '"port"' not in serving_result.stdout
+    after = read_only_suffix(before)
+    assert after["strata_actions"] == [["launch", "--status", "--output", "json"]]
+    change(strata_slow_status=True, strata_launch_name="Qwen 4", strata_actions=[])
+    slow = json.loads(bar_snapshot().stdout)
+    assert slow["strata"]["service"] == "Serving"
+    assert slow["strata"]["status"]["launches"] == [{"name": "Qwen 4", "state": "ready"}]
+    change(strata_slow_status=False, strata_launch_name="fixture", strata_status_invalid=True, strata_actions=[])
+    before = state()
+    invalid_strata_result = bar_snapshot()
+    invalid_strata = json.loads(invalid_strata_result.stdout)
+    assert invalid_strata["strata"]["service"] == "Unknown"
+    assert invalid_strata["strata"]["status"]["state"] == "unavailable"
+    assert invalid_strata["strata"]["status"]["serving"] is None
+    assert invalid_strata["strata"]["status"]["launches"] == []
+    read_only_suffix(before)
+
+    # External service and CLI changes are visible on the next poll. A stopped
+    # Ollama is not residency-probed, and an ambiguous/failed llama unit is
+    # never adopted or acted upon by the read-only snapshot.
+    change(active=False, strata_status_invalid=False, strata_running=False,
+           llama_units=[{"unit": "llama-server.service", "active": "failed",
+                         "file": "enabled", "exec": "/usr/bin/llama-server --port 8080"}],
+           probes=[], served_models={}, loaded=[])
+    before = state()
+    stopped_result = bar_snapshot()
+    stopped = json.loads(stopped_result.stdout)
+    assert stopped["ollama"]["service"] == "Stopped"
+    assert stopped["ollama"]["resident"]["state"] == "unavailable"
+    assert stopped["llama_cpp"]["service"] == "Failed"
+    assert stopped["strata"]["service"] == "Not serving"
+    after = read_only_suffix(before)
+    assert set(after["probes"]) == {"http://127.0.0.1:11434/v1/models",
+                                    "http://127.0.0.1:18080/v1/models"}
+    assert after["requests"] == before["requests"]
+
+    # Unsafe/invalid native config removes provider visibility without
+    # breaking the rest of the bounded status snapshot or rewriting config.
+    config.write_text("{invalid json")
+    change(probes=[], served_models={}, strata_actions=[])
+    before = state()
+    invalid_result = bar_snapshot()
+    invalid = json.loads(invalid_result.stdout)
+    assert invalid["available"] is True and invalid["providers"] == []
+    assert invalid["ollama"]["endpoint"] == "unavailable"
+    assert invalid["ollama"]["served"]["state"] == "not-probed"
+    assert invalid["llama_cpp"]["served"]["state"] == "not-probed"
+    assert config.read_text() == "{invalid json"
+    read_only_suffix(before)
+    run("bar-status", "unexpected", ok=False)
+    config.write_bytes(bar_saved)
+    change(endpoint=backend_previous_endpoint)
+
     run("models", "pull", "foo:cloud", answer="y\n", ok=False)
     assert "remote/custom" in run("status")
     change(offline=True)

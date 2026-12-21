@@ -279,7 +279,7 @@ import sys
 
 source = Path(sys.argv[1]).read_text()
 panel = source.split("id: popupSettingsContent", 1)[1].split("id: historyList", 1)[0]
-maximum = panel.index('text: "Maximum popups"')
+maximum = panel.index('text: "Maximum popups (all monitors)"')
 range_label = panel.index('text: "1–20"')
 limit_input = panel.index("id: popupLimitInput")
 updates = panel.index('text: "Update alerts"')
@@ -299,7 +299,7 @@ assert re.findall(r'\{ value: "([^"]+)", label:', positions) == [
 assert 'spacing: 4' in positions and 'horizontalPadding: 12' in positions
 assert 'onClicked: root.popupPositionDraft = modelData.value' in positions
 PY_NOTIFICATION_SETTINGS
-assert_contains "$NOTIFICATIONS_QML" 'text: "Maximum popups"'
+assert_contains "$NOTIFICATIONS_QML" 'text: "Maximum popups (all monitors)"'
 assert_contains "$NOTIFICATIONS_QML" 'text: "Update alerts"'
 assert_contains "$NOTIFICATIONS_QML" 'visible: !root.updateNotificationsEnabled'
 assert_contains "$NOTIFICATIONS_QML" 'visible: root.effectivePopupPosition === "automatic"'

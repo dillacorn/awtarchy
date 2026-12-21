@@ -125,7 +125,13 @@ fi
 if [[ -x "$HOME/.local/bin/awtarchy" && ! -L "$HOME/.local/bin/awtarchy" ]]; then
     "$HOME/.local/bin/awtarchy" launch --autostart >/dev/null 2>&1 &
 fi
-tips_script="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/awtarchy-tips-tui.sh"
+# The Tips TUI is staged in the shared directory; the historical Hyprland
+# path remains a compatibility fallback for installs that have not been
+# re-provisioned yet (issue #107).
+tips_script="${XDG_CONFIG_HOME:-$HOME/.config}/awtarchy/scripts/awtarchy-tips-tui.sh"
+if [[ ! -f "$tips_script" || -L "$tips_script" ]]; then
+    tips_script="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/awtarchy-tips-tui.sh"
+fi
 tips_disabled="${XDG_STATE_HOME:-$HOME/.local/state}/hypr/awtarchy-tips-disabled"
 if [[ -f "$tips_script" && ! -L "$tips_script" && ! -e "$tips_disabled" && ! -L "$tips_disabled" ]] &&
    command -v foot >/dev/null 2>&1; then

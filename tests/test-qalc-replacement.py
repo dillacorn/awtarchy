@@ -18,7 +18,10 @@ runtime = RUNTIME.read_text(encoding="utf-8")
 new_command = 'local calculator = "foot --app-id awtarchy-qalc --title Qalc bash ~/.config/hypr/scripts/qalc-terminal.sh"'
 
 assert new_command in lua
-assert lua.count('"ALT + SHIFT + C", calculator') == 2
+# The noalt submap intentionally binds only Super-based launcher chords;
+# its Alt-based calculator/maccel chords were removed deliberately
+# (dc83083e), so ALT+SHIFT+C remains in the main block only.
+assert lua.count('"ALT + SHIFT + C", calculator') == 1
 assert lua.count('"SUPER + SHIFT + C", calculator') == 2
 assert '"SUPER + ALT + C", hl.dsp.exec_cmd(calculator)' in lua
 assert "launch_handler.sh awtarchy-qalc" not in lua

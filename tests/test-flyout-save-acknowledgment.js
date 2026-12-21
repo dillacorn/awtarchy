@@ -11,7 +11,7 @@ const roles = [
     ["Launcher", "launcher"], ["ClipboardMenu", "clipboard"],
     ["Notifications", "notifications"], ["QuickSettings", "quick-settings"],
     ["NetworkMenu", "network"], ["BluetoothMenu", "bluetooth"],
-    ["BatteryMenu", "battery"],
+    ["BatteryMenu", "battery"], ["AiMenu", "ai"],
 ];
 
 function fixture(name, role) {

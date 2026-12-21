@@ -996,10 +996,17 @@ Singleton {
 
     Process {
         id: positionProcess
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
             if (!launcherWindow.visible)
                 return;
             root.launcherPositioned = true;
+            if (exitCode !== 0 || exitStatus !== 0) {
+                // Issue #101: positioning failed, so the window may sit at a
+                // stale or default position. Keep it visible and dismissable,
+                // but do not pull the keyboard into a surface the user cannot
+                // see; a click restores focus and Esc still closes it.
+                return;
+            }
             search.forceActiveFocus();
             focusGrab.active = true;
         }

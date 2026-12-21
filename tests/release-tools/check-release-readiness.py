@@ -2,11 +2,14 @@
 """Fail closed when Awtarchy has unfinished GitHub issues or pull requests.
 
 All open issues block releases except #229 and #295. Only named, exact-version
-deferral sets can be used for a maintainer-authorized release. The v4.4.0 through
-v4.4.5 exceptions are historical. The maintainer excluded upstream-dependent
-#397 from the v4.4.6 stability scope; final release approval is still required.
-All open PRs, including
-drafts, block every release. Use again before each release write.
+deferral sets can be used for a maintainer-authorized release. The v4.4.0
+through v4.4.6 exceptions are historical; every remaining key has a matching
+AGENTS.md release-governance record, enforced by tests/test-release-readiness.py.
+Stale keys were removed rather than kept reusable: v4.4.7/v4.4.8 carried stale
+"Proposed" entries after publication, and the v4.4.9 entry claimed an approval
+AGENTS.md never recorded. All three versions are published and inherit nothing.
+All open PRs, including drafts, block every release. Use again before each
+release write.
 """
 from __future__ import annotations
 
@@ -19,8 +22,10 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ALLOWED_OPEN_ISSUES = frozenset({229, 295})
-# Historical version-specific exceptions and the v4.4.6-only #397
-# deferral. These never close an issue or exempt an unrelated issue/PR.
+# Historical version-specific exceptions with matching AGENTS.md records.
+# These never close an issue or exempt an unrelated issue/PR. Keys for
+# published versions are removed instead of kept reusable: a stale or
+# unrecorded key would make an inherited exception trivially reachable.
 VERSION_DEFERRED_ISSUES = {
     "v4.4.0": frozenset({347, 348, 349, 352, 354, 355,
                         383, 384, 386, 389, 396, 397}),
@@ -30,12 +35,6 @@ VERSION_DEFERRED_ISSUES = {
     "v4.4.4": frozenset({397}),
     "v4.4.5": frozenset({397}),
     "v4.4.6": frozenset({397}),
-    # Proposed v4.4.7-only carry-forward; requires final explicit approval.
-    "v4.4.7": frozenset({397, 432, 433}),
-    # Proposed v4.4.8-only deferrals; require separate final maintainer approval.
-    "v4.4.8": frozenset({397, 432, 433}),
-    # Maintainer-approved v4.4.9-only deferral; #397 is closed as not planned.
-    "v4.4.9": frozenset({432}),
 }
 MAX_PAGES = 100
 MAX_BYTES = 16 * 1024 * 1024

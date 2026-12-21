@@ -28,6 +28,7 @@ quick_settings_protected=true
 network_protected=true
 bluetooth_protected=true
 battery_protected=true
+ai_protected=true
 network_sensitive_locked=false
 [[ -e "$NETWORK_SENSITIVE_LOCK" ]] && network_sensitive_locked=true
 capture_allowed launcher && launcher_protected=false
@@ -37,6 +38,7 @@ capture_allowed quick_settings && quick_settings_protected=false
 capture_allowed network && network_protected=false
 capture_allowed bluetooth && bluetooth_protected=false
 capture_allowed battery && battery_protected=false
+capture_allowed ai && ai_protected=false
 if [[ "$network_sensitive_locked" == true ]]; then
     network_protected=true
 fi
@@ -63,6 +65,7 @@ disable_superseded_rule(awtarchy_notifications_center_privacy_rule)
 disable_superseded_rule(awtarchy_quick_settings_privacy_rule)
 disable_superseded_rule(awtarchy_connectivity_privacy_rule)
 disable_superseded_rule(awtarchy_connectivity_window_privacy_rule_v2)
+disable_superseded_rule(awtarchy_ai_window_privacy_rule_v0)
 
 if awtarchy_clipboard_window_privacy_rule_v2 == nil then
     awtarchy_clipboard_window_privacy_rule_v2 = hl.window_rule({
@@ -120,6 +123,14 @@ if awtarchy_battery_window_privacy_rule_v1 == nil then
     })
 end
 
+if awtarchy_ai_window_privacy_rule_v1 == nil then
+    awtarchy_ai_window_privacy_rule_v1 = hl.window_rule({
+        name = \"awtarchy-ai-window-capture-privacy-v1\",
+        match = { title = \"^Awtarchy AI$\" },
+        no_screen_share = true,
+    })
+end
+
 if awtarchy_vpn_editor_privacy_rule_v1 == nil then
     awtarchy_vpn_editor_privacy_rule_v1 = hl.window_rule({
         name = \"awtarchy-vpn-editor-capture-privacy-v1\",
@@ -144,6 +155,7 @@ awtarchy_quick_settings_window_privacy_rule_v2:set_enabled(${quick_settings_prot
 awtarchy_network_window_privacy_rule_v3:set_enabled(${network_protected})
 awtarchy_bluetooth_window_privacy_rule_v3:set_enabled(${bluetooth_protected})
 awtarchy_battery_window_privacy_rule_v1:set_enabled(${battery_protected})
+awtarchy_ai_window_privacy_rule_v1:set_enabled(${ai_protected})
 awtarchy_vpn_editor_privacy_rule_v1:set_enabled(true)
 awtarchy_public_ip_privacy_rule_v1:set_enabled(true)
 hl.exec_scheduled_prop_refresh_immediately()
@@ -185,7 +197,7 @@ end
 if awtarchy_quickshell_flyout_rule_v4 == nil then
     awtarchy_quickshell_flyout_rule_v4 = hl.window_rule({
         name = "awtarchy-quickshell-floating-flyouts-v4",
-        match = { title = "^Awtarchy (Clipboard History|Notification Center|Quick Settings|Network|Bluetooth|Battery)$" },
+        match = { title = "^Awtarchy (Clipboard History|Notification Center|Quick Settings|Network|Bluetooth|Battery|AI)$" },
         float = true,
         border_size = 0,
         rounding = 0,
@@ -285,6 +297,7 @@ local awtarchy_flyout_spawn_layouts = {
     ["Awtarchy Network"] = "corner",
     ["Awtarchy Bluetooth"] = "corner",
     ["Awtarchy Battery"] = "corner",
+    ["Awtarchy AI"] = "corner",
 }
 
 local function awtarchy_bar_placement(layer)
@@ -461,6 +474,7 @@ local awtarchy_flyout_ipc_targets = {
     ["Awtarchy Network"] = "network",
     ["Awtarchy Bluetooth"] = "bluetooth",
     ["Awtarchy Battery"] = "battery",
+    ["Awtarchy AI"] = "ai",
 }
 
 local function visible_awtarchy_flyouts()

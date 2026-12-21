@@ -23,9 +23,10 @@ CAPTURE_SURFACES = {
     "QuickSettings.qml": "quick_settings",
     "BluetoothMenu.qml": "bluetooth",
     "BatteryMenu.qml": "battery",
+    "AiMenu.qml": "ai",
 }
 
-# These seven modules declare regular application toplevels in the Hyprland
+# These eight modules declare regular application toplevels in the Hyprland
 # source. The Sway render uses native layer-shell panels instead so no Sway
 # workspace ever sees an intermediate tiled window.
 SWAY_LAYER_FLYOUTS = {
@@ -36,6 +37,7 @@ SWAY_LAYER_FLYOUTS = {
     "NetworkMenu.qml": ("networkWindow", "network", "placement"),
     "BluetoothMenu.qml": ("bluetoothWindow", "bluetooth", "placement"),
     "BatteryMenu.qml": ("batteryWindow", "battery", "placement"),
+    "AiMenu.qml": ("aiWindow", "ai", "placement"),
 }
 
 
@@ -197,6 +199,9 @@ TRANSLATIONS = {
     "/hypr/scripts/quickshell_cursor_theme.sh": "/sway/awtarchy/scripts/cursor-theme.sh",
     "/hypr/scripts/quickshell_sensitive_capture.sh": "/sway/awtarchy/scripts/sensitive-capture.sh",
     "/hypr/scripts/quickshell_wireguard.sh": "/awtarchy/scripts/quickshell_wireguard.sh",
+    # Issue #107: the Tips TUI is provisioned in the shared directory for
+    # optional compositors instead of depending on Hyprland dotfiles.
+    "/hypr/scripts/awtarchy-tips-tui.sh": "/awtarchy/scripts/awtarchy-tips-tui.sh",
     "/hypr/scripts/quickshell_bar_drag_runtime.sh": "/sway/awtarchy/scripts/runtime-rules.sh",
     "/hypr/scripts/quickshell_theme_apply.sh": "/sway/awtarchy/scripts/theme-apply.sh",
     "/hypr/scripts/ddc_brightness.sh": "/sway/awtarchy/scripts/ddc.sh",

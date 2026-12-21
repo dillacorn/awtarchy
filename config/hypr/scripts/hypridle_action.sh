@@ -8,6 +8,7 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 
 INHIBITOR_SH="${INHIBITOR_SH:-${CONF}/hypr/scripts/idle_inhibitor_global.sh}"
+AI_ACTIVITY_GUARD="${AI_ACTIVITY_GUARD:-${CONF}/awtarchy/scripts/ai_activity_guard.py}"
 SCRIPTS_DIR="${CONF}/hypr/scripts"
 LOCK_MANAGER="${LOCK_MANAGER:-${SCRIPTS_DIR}/awtarchy_lock.sh}"
 QUICKSHELL_RESUME_SCRIPT="${QUICKSHELL_RESUME_SCRIPT:-${SCRIPTS_DIR}/quickshell_resume_recover.sh}"
@@ -71,6 +72,15 @@ log() {
         "$(date '+%F %T')" \
         "$*" \
         >>"$LOG_FILE" 2>/dev/null || true
+}
+
+# Timestamped journal forensics for suspend-safety transitions. Best effort
+# only; logging must never change a guard decision. The per-recheck "blocked"
+# lines stay in the file log to avoid journal spam during long guards.
+jlog() {
+    command -v systemd-cat >/dev/null 2>&1 || return 0
+    printf '%s\n' "$*" |
+        systemd-cat --identifier=awtarchy-idle 2>/dev/null || true
 }
 
 playerctl_available() {
@@ -306,7 +316,10 @@ obs_output_states() {
         return 1
     fi
 
-    log_file="$(obs_current_log)" || return 1
+    # Issue #86: rc 2 = unknown. OBS is running but its output log cannot be
+    # resolved, so activity is unverifiable and suspend_watch_reason must
+    # defer rather than treat this as inactive.
+    log_file="$(obs_current_log)" || return 2
 
     awk '
         /==== Recording Start/ {
@@ -395,15 +408,23 @@ obs_output_states() {
     ' "$log_file"
 }
 
+# Exit contract: 0 = active output, 1 = inactive, 2 = unknown (fail-closed).
 obs_output_is_active() {
-    local states
+    local states rc=0
 
-    states="$(
-        obs_output_states 2>/dev/null ||
-            true
-    )"
-
-    [[ -n "$states" ]]
+    states="$(obs_output_states 2>/dev/null)" || rc=$?
+    case "$rc" in
+        0)
+            [[ -n "$states" ]] && return 0
+            return 1
+            ;;
+        1)
+            return 1
+            ;;
+        *)
+            return 2
+            ;;
+    esac
 }
 
 obs_diagnose() {
@@ -430,18 +451,25 @@ obs_diagnose() {
 
     printf 'current_log=%s\n' "${log_file:-none}"
 
-    states="$(
-        obs_output_states 2>/dev/null ||
-            true
-    )"
+    local obs_states_rc=0
+    states="$(obs_output_states 2>/dev/null)" || obs_states_rc=$?
+    case "$obs_states_rc" in
+        0) printf 'active_outputs=%s\n' "${states:-none}" ;;
+        1) printf 'active_outputs=none\n' ;;
+        *) printf 'active_outputs=unknown\n' ;;
+    esac
 
-    printf 'active_outputs=%s\n' "${states:-none}"
-
-    if [[ -n "$states" ]]; then
-        printf '%s\n' 'obs_output_active=yes'
-    else
-        printf '%s\n' 'obs_output_active=no'
-    fi
+    case "$obs_states_rc" in
+        0)
+            if [[ -n "$states" ]]; then
+                printf '%s\n' 'obs_output_active=yes'
+            else
+                printf '%s\n' 'obs_output_active=no'
+            fi
+            ;;
+        1) printf '%s\n' 'obs_output_active=no' ;;
+        *) printf '%s\n' 'obs_output_active=unknown' ;;
+    esac
 
     if [[ -n "$log_file" && -r "$log_file" ]]; then
         printf '\n%s\n' 'recent_output_events:'
@@ -490,6 +518,40 @@ normalize_suspend_settings() {
 manual_inhibitor_is_active() {
     [[ -x "$INHIBITOR_SH" ]] &&
         "$INHIBITOR_SH" is-active >/dev/null 2>&1
+}
+
+# Hardened verdict for the suspend guard: an intentionally inactive inhibitor
+# ("off") is the only state that may proceed toward suspend. An active or
+# unverifiable state fails closed; a failed check is never treated as
+# permission (hardening after the 2026-12-20 lock/suspend incident).
+manual_inhibitor_state() {
+    if [[ ! -x "$INHIBITOR_SH" ]]; then
+        printf 'unavailable\n'
+        return 0
+    fi
+    local state
+    state="$("$INHIBITOR_SH" guard-state 2>/dev/null)" || state=''
+    state="${state//[[:space:]]/}"
+    case "$state" in
+        keep-awake|always-awake|off)
+            printf '%s\n' "$state"
+            ;;
+        *)
+            printf 'unavailable\n'
+            ;;
+    esac
+    return 0
+}
+
+# Issue #70: the idle inhibitor can explicitly allow the normal display-off
+# timeout to keep running while it blocks idle sleep. The persistent preference
+# is owned by the shared idle inhibitor backend; anything but an explicit "on"
+# fails closed to the existing inhibitor behavior.
+display_timeout_allowed() {
+    [[ -x "$INHIBITOR_SH" ]] || return 1
+    local value
+    value="$("$INHIBITOR_SH" display-timeout 2>/dev/null || true)"
+    [[ "$value" == "on" ]]
 }
 
 native_sleep_blocked() {
@@ -680,22 +742,43 @@ productive_sleep_guard_reason() {
 
 suspend_watch_reason() {
     local states
+    local manual_state
 
-    if manual_inhibitor_is_active; then
-        printf '%s\n' 'Waybar inhibitor active'
-        return 0
-    fi
+    # Fail closed on the manual inhibitor: only a confirmed "off" verdict
+    # clears this check. An active or unverifiable state defers suspend.
+    manual_state="$(manual_inhibitor_state)"
+    case "$manual_state" in
+        keep-awake|always-awake)
+            printf '%s\n' 'Waybar inhibitor active'
+            return 0
+            ;;
+        unavailable)
+            printf '%s\n' 'idle inhibitor state unavailable'
+            return 0
+            ;;
+    esac
 
     if teams_inhibitor_is_active; then
         printf '%s\n' 'Teams inhibitor active'
         return 0
     fi
 
-    if obs_output_is_active; then
-        states="$(obs_output_states || printf unknown)"
-        printf 'OBS output active: %s\n' "$states"
-        return 0
-    fi
+    # Issue #86: fail closed on an unverifiable OBS state. rc 2 (OBS running
+    # but its output log cannot be resolved) defers suspend instead of being
+    # reported as inactive.
+    local obs_rc=0
+    obs_output_is_active || obs_rc=$?
+    case "$obs_rc" in
+        0)
+            states="$(obs_output_states || printf unknown)"
+            printf 'OBS output active: %s\n' "$states"
+            return 0
+            ;;
+        2)
+            printf '%s\n' 'OBS activity unverifiable'
+            return 0
+            ;;
+    esac
 
     if game_is_running; then
         printf '%s\n' 'game active'
@@ -707,24 +790,40 @@ suspend_watch_reason() {
         return 0
     fi
 
+    if ai_sleep_guard_reason; then
+        return 0
+    fi
+
     productive_sleep_guard_reason
 }
 
 suspend_guard_diagnose() {
     local jobs reason activity_active=no
+    local manual_state ai_reason=''
 
     normalize_suspend_settings
 
     printf 'manual_inhibitor=%s\n' \
         "$(manual_inhibitor_is_active && printf yes || printf no)"
+    printf 'manual_inhibitor_state=%s\n' "$(manual_inhibitor_state)"
     printf 'teams_inhibitor=%s\n' \
         "$(teams_inhibitor_is_active && printf yes || printf no)"
-    printf 'obs_output=%s\n' \
-        "$(obs_output_is_active && printf yes || printf no)"
+    local obs_state_rc=0
+    obs_output_is_active || obs_state_rc=$?
+    case "$obs_state_rc" in
+        0) printf 'obs_output=%s\n' 'yes' ;;
+        2) printf 'obs_output=%s\n' 'unknown' ;;
+        *) printf 'obs_output=%s\n' 'no' ;;
+    esac
     printf 'game=%s\n' \
         "$(game_is_running && printf yes || printf no)"
     printf 'visible_video=%s\n' \
         "$(video_is_playing && printf yes || printf no)"
+    if ai_reason="$(ai_sleep_guard_reason)"; then
+        printf 'ai_sleep_guard=%s\n' "$ai_reason"
+    else
+        printf 'ai_sleep_guard=clear\n'
+    fi
     printf 'native_sleep_block=%s\n' \
         "$(native_sleep_blocked && printf yes || printf no)"
 
@@ -747,16 +846,23 @@ suspend_guard_diagnose() {
     printf 'sustained_activity=%s\n' "$activity_active"
     printf '%s\n' "$SUSPEND_LAST_ACTIVITY"
 
-    if manual_inhibitor_is_active; then
+    manual_state="$(manual_inhibitor_state)"
+    if [[ "$manual_state" == keep-awake || "$manual_state" == always-awake ]]; then
         reason='Waybar inhibitor active'
+    elif [[ "$manual_state" == unavailable ]]; then
+        reason='idle inhibitor state unavailable'
     elif teams_inhibitor_is_active; then
         reason='Teams inhibitor active'
-    elif obs_output_is_active; then
+    elif [[ "$obs_state_rc" == 2 ]]; then
+        reason='OBS activity unverifiable'
+    elif [[ "$obs_state_rc" == 0 ]]; then
         reason="OBS output active: $(obs_output_states || printf unknown)"
     elif game_is_running; then
         reason='game active'
     elif video_is_playing; then
         reason='visible video playback active'
+    elif [[ -n "$ai_reason" ]]; then
+        reason="$ai_reason"
     elif native_sleep_blocked; then
         reason='native sleep block inhibitor active'
     elif [[ -n "$jobs" ]]; then
@@ -774,6 +880,35 @@ suspend_guard_diagnose() {
 
 suspend_guard_is_active() {
     suspend_watch_reason >/dev/null
+}
+
+# Issue #80: suspend-only AI activity guard. A local backend reporting active
+# work (or an unverifiable probe state) defers automatic suspend; a running,
+# listening or model-resident backend alone does not. Kept out of the display,
+# lock and four-hour safety paths, and no logind lock is taken, so explicit
+# user sleep/shutdown decisions are never delayed or refused.
+ai_sleep_guard_reason() {
+    local reason rc=0
+
+    if [[ ! -f "$AI_ACTIVITY_GUARD" || -L "$AI_ACTIVITY_GUARD" ]]; then
+        # Feature not staged on this system; normal idle policy applies.
+        return 1
+    fi
+
+    reason="$(python3 "$AI_ACTIVITY_GUARD" check)" || rc=$?
+    case "$rc" in
+        0)
+            printf 'AI sleep guard: %s\n' "$reason"
+            return 0
+            ;;
+        1)
+            return 1
+            ;;
+        *)
+            printf '%s\n' 'AI sleep guard unavailable'
+            return 0
+            ;;
+    esac
 }
 
 resolve_self_path() {
@@ -935,6 +1070,7 @@ start_suspend_watch() {
         WAYLAND_DISPLAY \
         DBUS_SESSION_BUS_ADDRESS \
         INHIBITOR_SH \
+        AI_ACTIVITY_GUARD \
         HYPRCTL_BIN \
         PLAYERCTL_BIN \
         BUSCTL_BIN \
@@ -984,6 +1120,7 @@ start_suspend_watch() {
             "$self_path" suspend-watch
         then
             log 'suspend watch started with systemd user manager'
+            jlog 'suspend watch started with systemd user manager'
             return 0
         fi
     fi
@@ -991,10 +1128,12 @@ start_suspend_watch() {
     log 'suspend watch transient unit unavailable; using process fallback'
 
     if start_fallback_suspend_watch "$self_path"; then
+        jlog 'suspend watch started with process fallback'
         return 0
     fi
 
     log 'suspend watch could not be started; refusing unsafe suspend'
+    jlog 'suspend watch could not be started; refusing unsafe suspend'
     return 1
 }
 
@@ -1029,12 +1168,14 @@ suspend_watch_loop() {
 
         if [[ -z "$reason" ]]; then
             log 'suspend watch: guard clear; suspending'
+            jlog 'suspend watch: guard clear; requesting system suspend'
 
             if perform_suspend; then
                 return 0
             fi
 
             log "suspend watch: suspend command failed; rechecking in ${SUSPEND_RECHECK_SECONDS}s"
+            jlog "suspend watch: suspend command failed; rechecking in ${SUSPEND_RECHECK_SECONDS}s"
         else
             log "suspend watch: blocked; ${reason}; rechecking in ${SUSPEND_RECHECK_SECONDS}s"
         fi
@@ -1337,6 +1478,7 @@ case "$action" in
     prepare-sleep)
         "$INHIBITOR_SH" off >/dev/null 2>&1 || true
         log "sleep transition: inhibitor reset before sleep"
+        jlog "sleep transition: inhibitor reset before sleep"
         "$LOCK_MANAGER" lock
         exec "$LOCK_MANAGER" wait-secure 5
         ;;
@@ -1345,6 +1487,7 @@ case "$action" in
         cancel_suspend_watch
         "$INHIBITOR_SH" off >/dev/null 2>&1 || true
         log "sleep transition: inhibitor reset after sleep"
+        jlog "sleep transition: inhibitor reset after sleep"
         if ! "$HYPRCTL_BIN" dispatch 'hl.dsp.dpms({ action = "enable" })'; then
             log "sleep transition: failed to enable displays after sleep"
         fi
@@ -1419,8 +1562,15 @@ fi
 
 if [[ -x "$INHIBITOR_SH" ]] &&
    "$INHIBITOR_SH" is-active >/dev/null 2>&1; then
-    log "blocked timeout action: ${action:-missing}; Waybar inhibitor active"
-    exit 0
+    # Issue #70: with the explicit persistent preference enabled, the display
+    # power-off timeout keeps operating while the inhibitor blocks idle sleep.
+    # Every other timeout action remains blocked by the inhibitor.
+    if [[ "$action" == "dpms-off" ]] && display_timeout_allowed; then
+        log 'allowed timeout action: dpms-off; display timeout allowed while inhibitor active'
+    else
+        log "blocked timeout action: ${action:-missing}; Waybar inhibitor active"
+        exit 0
+    fi
 fi
 
 if teams_inhibitor_is_active; then
@@ -1428,10 +1578,20 @@ if teams_inhibitor_is_active; then
     exit 0
 fi
 
-if obs_output_is_active; then
-    log "blocked timeout action: ${action:-missing}; OBS output active: $(obs_output_states || printf unknown)"
-    exit 0
-fi
+# Issue #86: an unverifiable OBS state (rc 2) blocks the timeout action too;
+# only a definitive inactive verdict clears this gate.
+obs_state_rc=0
+obs_output_is_active || obs_state_rc=$?
+case "$obs_state_rc" in
+    0)
+        log "blocked timeout action: ${action:-missing}; OBS output active: $(obs_output_states || printf unknown)"
+        exit 0
+        ;;
+    2)
+        log "blocked timeout action: ${action:-missing}; OBS activity unverifiable"
+        exit 0
+        ;;
+esac
 
 if game_is_running; then
     log "blocked timeout action: ${action:-missing}; game active"

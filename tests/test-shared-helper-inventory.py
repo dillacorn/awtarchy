@@ -16,6 +16,7 @@ SHARED = (
     "quickshell_application_state.sh",
     "idle_inhibitor_global.sh",
     "obs_output_active.sh",
+    "quickshell_lock_focus_monitor.sh",
     "login_sound.sh",
     "screenshot_sound.sh",
     "quickshell_volume.sh",

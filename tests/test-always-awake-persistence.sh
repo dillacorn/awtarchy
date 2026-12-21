@@ -35,11 +35,22 @@ while :; do /bin/sleep 1; done
 EOF
 chmod 0755 "$fake"
 
+# Hermetic journal sink: inhibitor transitions must never touch the real
+# journal during tests.
+journal_log="$TMP/journal"
+cat >"$TMP/systemd-cat" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$(cat)" >>"${AWTARCHY_IDLE_TEST_JOURNAL:?}"
+EOF
+chmod 0755 "$TMP/systemd-cat"
+
 run_idle() {
   local runtime="$1"
   shift
   mkdir -p "$runtime"
   HOME="$home" \
+  PATH="$TMP:$PATH" \
+  AWTARCHY_IDLE_TEST_JOURNAL="$journal_log" \
   XDG_RUNTIME_DIR="$runtime" \
   XDG_STATE_HOME="$state_home" \
   AWTARCHY_IDLE_STATE_DIR="$state_home/awtarchy" \

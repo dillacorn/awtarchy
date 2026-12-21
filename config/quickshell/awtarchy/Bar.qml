@@ -145,7 +145,8 @@ PanelWindow {
             "Awtarchy Quick Settings",
             "Awtarchy Network",
             "Awtarchy Bluetooth",
-            "Awtarchy Battery"
+            "Awtarchy Battery",
+            "Awtarchy AI"
         ];
         return flyoutTitles.indexOf(title) >= 0;
     }
@@ -535,6 +536,8 @@ PanelWindow {
                 IconImage {
                     anchors.centerIn: parent
                     implicitSize: bar.smallIconSize
+                    width: bar.smallIconSize
+                    height: bar.smallIconSize
                     source: bar.appIcon(task.modelData)
                     layer.enabled: bar.taskIconsThemed(bar.monitorName)
                     layer.effect: MultiEffect {
@@ -597,6 +600,8 @@ PanelWindow {
                 IconImage {
                     anchors.centerIn: parent
                     implicitSize: bar.smallIconSize
+                    width: bar.smallIconSize
+                    height: bar.smallIconSize
                     source: bar.appIcon(task.modelData)
                     layer.enabled: bar.taskIconsThemed(bar.monitorName)
                     layer.effect: MultiEffect {
@@ -632,19 +637,21 @@ PanelWindow {
     }
 
     component TrayStrip: Row {
-        spacing: 10
+        spacing: 0
 
         Repeater {
             model: SystemTray.items
             delegate: Item {
                 id: trayItem
                 required property var modelData
-                width: Math.max(14, bar.smallIconSize)
+                width: Math.max(26, bar.smallIconSize + 12)
                 height: bar.barSize
 
                 IconImage {
                     anchors.centerIn: parent
                     implicitSize: bar.smallIconSize
+                    width: bar.smallIconSize
+                    height: bar.smallIconSize
                     source: trayItem.modelData.icon
                     layer.enabled: bar.trayIconsThemed(bar.monitorName)
                     layer.effect: MultiEffect {
@@ -691,7 +698,7 @@ PanelWindow {
     }
 
     component TrayColumn: Column {
-        spacing: 6
+        spacing: 0
 
         Repeater {
             model: SystemTray.items
@@ -699,11 +706,13 @@ PanelWindow {
                 id: trayItem
                 required property var modelData
                 width: bar.barSize
-                height: Math.max(20, bar.smallIconSize + 6)
+                height: bar.verticalItemSize
 
                 IconImage {
                     anchors.centerIn: parent
                     implicitSize: bar.smallIconSize
+                    width: bar.smallIconSize
+                    height: bar.smallIconSize
                     source: trayItem.modelData.icon
                     layer.enabled: bar.trayIconsThemed(bar.monitorName)
                     layer.effect: MultiEffect {
@@ -898,11 +907,13 @@ PanelWindow {
             BarControl {
                 label: SystemState.idleBroken ? "" : (SystemState.idleInhibited ? "" : "")
                 normalBackground: "transparent"
-                tooltip: SystemState.idleMode === "always-awake"
-                    ? "Always Awake: activated\nAll idle actions are blocked\nClick to deactivate"
-                    : (SystemState.idleInhibited
-                        ? "Keep Awake: activated\nLocks and turns displays off after 4 hours idle\nClick to deactivate"
-                        : "Idle inhibitor: deactivated\nClick to activate Keep Awake")
+                tooltip: SystemState.idleBroken
+                    ? "Idle inhibitor: status unavailable\nSleep-protection state is unknown"
+                    : (SystemState.idleMode === "always-awake"
+                        ? "Always Awake: activated\nAll idle actions are blocked\nClick to deactivate"
+                        : (SystemState.idleInhibited
+                            ? "Keep Awake: activated\nLocks and turns displays off after 4 hours idle\nClick to deactivate"
+                            : "Idle inhibitor: deactivated\nClick to activate Keep Awake"))
                 foreground: SystemState.idleBroken ? Theme.urgent : Theme.foreground
                 hoverBackground: Theme.strongHover
                 onClicked: SystemState.toggleIdle()
@@ -1004,6 +1015,18 @@ PanelWindow {
                 onHoverEntered: BluetoothMenu.prewarmForScreen(bar.screen)
                 onClicked: BluetoothMenu.toggleForScreen(bar.screen)
                 onRightClicked: BluetoothMenu.toggleForScreen(bar.screen)
+            }
+
+            BarControl {
+                visible: AiState.compactAvailable && BarState.aiBarVisible()
+                label: AiState.compactText
+                fontPixelSize: 14
+                foreground: AiState.barForeground
+                tooltip: AiState.barTooltip
+                hoverBackground: Theme.strongHover
+                onHoverEntered: AiMenu.prewarmForScreen(bar.screen)
+                onClicked: AiMenu.toggleForScreen(bar.screen)
+                onRightClicked: AiMenu.toggleForScreen(bar.screen)
             }
 
             TrayStrip {}
@@ -1163,11 +1186,13 @@ PanelWindow {
                 label: SystemState.idleBroken ? "" : (SystemState.idleInhibited ? "" : "")
                 normalBackground: "transparent"
                 foreground: SystemState.idleBroken ? Theme.urgent : Theme.foreground
-                tooltip: SystemState.idleMode === "always-awake"
-                    ? "Always Awake: activated\nAll idle actions are blocked\nClick to deactivate"
-                    : (SystemState.idleInhibited
-                        ? "Keep Awake: activated\nLocks and turns displays off after 4 hours idle\nClick to deactivate"
-                        : "Idle inhibitor: deactivated\nClick to activate Keep Awake")
+                tooltip: SystemState.idleBroken
+                    ? "Idle inhibitor: status unavailable\nSleep-protection state is unknown"
+                    : (SystemState.idleMode === "always-awake"
+                        ? "Always Awake: activated\nAll idle actions are blocked\nClick to deactivate"
+                        : (SystemState.idleInhibited
+                            ? "Keep Awake: activated\nLocks and turns displays off after 4 hours idle\nClick to deactivate"
+                            : "Idle inhibitor: deactivated\nClick to activate Keep Awake"))
                 onClicked: SystemState.toggleIdle()
             }
 
@@ -1279,6 +1304,19 @@ PanelWindow {
                 onHoverEntered: BluetoothMenu.prewarmForScreen(bar.screen)
                 onClicked: BluetoothMenu.toggleForScreen(bar.screen)
                 onRightClicked: BluetoothMenu.toggleForScreen(bar.screen)
+            }
+
+            BarControl {
+                visible: AiState.compactAvailable && BarState.aiBarVisible()
+                vertical: true; fixedWidth: bar.barSize
+                label: AiState.compactText
+                fontPixelSize: 14
+                foreground: AiState.barForeground
+                tooltip: AiState.barTooltip
+                hoverBackground: Theme.strongHover
+                onHoverEntered: AiMenu.prewarmForScreen(bar.screen)
+                onClicked: AiMenu.toggleForScreen(bar.screen)
+                onRightClicked: AiMenu.toggleForScreen(bar.screen)
             }
 
             TrayColumn {}

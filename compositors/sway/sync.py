@@ -150,6 +150,18 @@ def expected_files(repo, home, temporary):
     if shared_wireguard.is_symlink() or not shared_wireguard.is_file():
         raise ValueError("Missing or unsafe shared WireGuard helper")
     result[home / ".config/awtarchy/scripts/quickshell_wireguard.sh"] = shared_wireguard.read_bytes()
+    # The secure-lock focused-output helper is compositor-neutral and shared;
+    # Sway-only installs must never depend on Hyprland dotfiles (issue #107).
+    shared_lock_focus = repo / "config/awtarchy/scripts/quickshell_lock_focus_monitor.sh"
+    if shared_lock_focus.is_symlink() or not shared_lock_focus.is_file():
+        raise ValueError("Missing or unsafe shared lock focus helper")
+    result[home / ".config/awtarchy/scripts/quickshell_lock_focus_monitor.sh"] = shared_lock_focus.read_bytes()
+    # Awtarchy Tips is provisioned for Sway-only installs without copying the
+    # Hyprland script tree (issue #107).
+    tips_source = repo / "config/hypr/scripts/awtarchy-tips-tui.sh"
+    if tips_source.is_symlink() or not tips_source.is_file():
+        raise ValueError("Missing or unsafe Awtarchy Tips TUI source")
+    result[home / ".config/awtarchy/scripts/awtarchy-tips-tui.sh"] = tips_source.read_bytes()
     # Quickshell telemetry uses shared paths, never a foreign compositor's dots.
     for name in ("idle_media_guard.py", "play_pause.sh", "cpu_temp.sh", "system_temperatures.sh", "memory_topology.sh", "quickshell_battery_care.sh", "quickshell_battery_health.sh"):
         source = repo / "config/awtarchy/scripts" / name

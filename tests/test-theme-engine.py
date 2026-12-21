@@ -4,8 +4,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
+import time
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -504,8 +507,7 @@ class ThemeEngineTests(unittest.TestCase):
         tree, backgrounds = "b" * 40, "c" * 40
         root = "https://api.github.com/repos/Example/omarchy-example-theme"
         replies = {
-            root + "/commits/" + SHA: {"sha": SHA, "commit": {"tree": {"sha": tree}}},
-            root + "/git/trees/" + tree: {"sha": tree, "tree": [
+            root + "/git/trees/" + SHA: {"sha": SHA, "tree": [
                 {"path": "backgrounds", "mode": "040000", "type": "tree", "sha": backgrounds}]},
             root + "/git/trees/" + backgrounds: {"sha": backgrounds, "tree": [
                 {"path": "1.png", "mode": "100644", "type": "blob", "sha": blob, "size": len(raw)},
@@ -521,12 +523,13 @@ class ThemeEngineTests(unittest.TestCase):
                 patch.object(engine, "apply_wallpaper") as apply:
             result = engine.pinned_theme_images(self.library, ident)
             self.assertEqual(len(result["assets"]), 1)
-            self.assertEqual(network.call_count, 4)
+            # Root tree resolves directly at the pinned commit; no commit lookup.
+            self.assertEqual(network.call_count, 3)
             validate.assert_called_once_with(raw, "png")
             row = result["assets"][0]
             self.assertEqual(Path(row["path"]).read_bytes(), raw)
             self.assertEqual(engine.pinned_theme_images(self.library, ident), result)
-            self.assertEqual(network.call_count, 4)
+            self.assertEqual(network.call_count, 3)
             self.assertEqual(engine.wallpaper_associations(self.library.load()), {})
             export_dir = self.home / "wallpapers"
             with patch.object(engine, "awtwall_json", return_value=dict(schema=1, source="awtwall-config", path=str(export_dir))):
@@ -556,6 +559,104 @@ class ThemeEngineTests(unittest.TestCase):
             Path(row["path"]).write_bytes(b"tampered")
             with self.assertRaises(ValueError):
                 engine.pinned_theme_images(self.library, ident, cached_only=True)
+
+    def test_pinned_theme_wallpaper_thumbnails_are_cached_and_best_effort(self):
+        import base64
+        import subprocess
+        ident = self.library.install(entry())["id"]
+        raw = b"\x89PNG\r\n\x1a\nfixture"
+        blob = engine.git_blob_id(raw)
+        tree, backgrounds = "b" * 40, "c" * 40
+        root = "https://api.github.com/repos/Example/omarchy-example-theme"
+        replies = {
+            root + "/git/trees/" + SHA: {"sha": SHA, "tree": [
+                {"path": "backgrounds", "mode": "040000", "type": "tree", "sha": backgrounds}]},
+            root + "/git/trees/" + backgrounds: {"sha": backgrounds, "tree": [
+                {"path": "1.png", "mode": "100644", "type": "blob", "sha": blob, "size": len(raw)}]},
+            root + "/git/blobs/" + blob: {"sha": blob, "size": len(raw), "encoding": "base64",
+                                         "content": base64.b64encode(raw).decode()},
+        }
+        def fetch(url, limit):
+            return json.dumps(replies[url]).encode()
+        image_root = engine.theme_image_root(self.library, self.library.item(ident))
+        thumb = image_root / (blob + ".thumb.jpg")
+        calls = []
+        def fake_magick(command, **kwargs):
+            calls.append(command)
+            # The output forces JPEG format explicitly; a bare .tmp temporary
+            # would otherwise make ImageMagick write PNG bytes.
+            self.assertTrue(command[-1].startswith("JPEG:"))
+            Path(command[-1][len("JPEG:"):]).write_bytes(b"\xff\xd8\xfffixture-jpeg")
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+        with patch.object(engine, "fetch", side_effect=fetch), \
+                patch.object(engine, "validate_theme_image"), \
+                patch.object(engine.subprocess, "run", side_effect=fake_magick):
+            result = engine.pinned_theme_images(self.library, ident)
+            row = result["assets"][0]
+            self.assertEqual(row["thumbnail"], str(thumb))
+            self.assertEqual(row["thumbnail_uri"], thumb.as_uri())
+            self.assertEqual(thumb.read_bytes(), b"\xff\xd8\xfffixture-jpeg")
+            # The preview renders from the verified blob with bounded resources.
+            self.assertEqual(len(calls), 1)
+            self.assertIn("512x512>", calls[0])
+            self.assertIn("-limit", calls[0])
+            # A warm manifest reuses the cached thumbnail without ImageMagick.
+            warm = engine.pinned_theme_images(self.library, ident, cached_only=True)
+            self.assertEqual(warm["assets"], result["assets"])
+            self.assertEqual(len(calls), 1)
+            # A corrupt thumbnail is regenerated, never served to the gallery.
+            thumb.write_bytes(b"tampered")
+            regenerated = engine.pinned_theme_images(self.library, ident, cached_only=True)
+            self.assertEqual(regenerated["assets"][0]["thumbnail"], str(thumb))
+            self.assertEqual(thumb.read_bytes(), b"\xff\xd8\xfffixture-jpeg")
+            self.assertEqual(len(calls), 2)
+        # Generation failures leave the gallery complete without preview keys.
+        thumb.unlink()
+        def failing(command, **kwargs):
+            raise OSError("magick unavailable")
+        with patch.object(engine.subprocess, "run", side_effect=failing):
+            broken = engine.pinned_theme_images(self.library, ident, cached_only=True)
+        self.assertEqual(len(broken["assets"]), 1)
+        self.assertNotIn("thumbnail", broken["assets"][0])
+        self.assertNotIn("thumbnail_uri", broken["assets"][0])
+        self.assertEqual(broken["assets"][0]["uri"], row["uri"])
+        self.assertEqual(Path(broken["assets"][0]["path"]).read_bytes(), raw)
+
+    @unittest.skipUnless(shutil.which("magick"), "ImageMagick is not installed")
+    def test_image_thumbnail_real_imagemagick_generates_reusable_jpeg(self):
+        import subprocess
+        root = self.home / "assets"
+        root.mkdir()
+        source = root / "fixture.png"
+        subprocess.run(["magick", "-size", "800x600", "gradient:#201430-#ab92fc",
+                        "PNG:" + str(source)], check=True, capture_output=True)
+        raw = source.read_bytes()
+        ident = engine.git_blob_id(raw)
+        (root / (ident + ".png")).write_bytes(raw)
+        runs, real_run = [], engine.subprocess.run
+        def counting_run(command, **kwargs):
+            runs.append(command)
+            return real_run(command, **kwargs)
+        with patch.object(engine.subprocess, "run", side_effect=counting_run):
+            row = engine.image_thumbnail(root, ident, "png")
+            thumb = Path(row["thumbnail"])
+            self.assertEqual(row["thumbnail_uri"], thumb.as_uri())
+            self.assertEqual(len(runs), 1)
+            # Real ImageMagick output is a bounded JPEG no larger than the edge.
+            self.assertTrue(thumb.read_bytes().startswith(b"\xff\xd8\xff"))
+            self.assertLessEqual(thumb.stat().st_size, engine.THUMBNAIL_MAX_BYTES)
+            probe = real_run(["magick", "identify", "-format", "%w %h", str(thumb)],
+                             check=True, capture_output=True)
+            width, height = map(int, probe.stdout.split())
+            self.assertLessEqual(max(width, height), engine.THUMBNAIL_EDGE)
+            # A warm call reuses the cached thumbnail without ImageMagick.
+            self.assertEqual(engine.image_thumbnail(root, ident, "png"), row)
+            self.assertEqual(len(runs), 1)
+            # A tampered thumbnail is regenerated as a real JPEG.
+            thumb.write_bytes(b"tampered")
+            self.assertEqual(engine.image_thumbnail(root, ident, "png"), row)
+            self.assertEqual(len(runs), 2)
+            self.assertTrue(thumb.read_bytes().startswith(b"\xff\xd8\xff"))
 
     def test_wallpaper_apply_undo_and_retry(self):
         first = self.library.create_accent("First", "#8799dd")["id"]
@@ -1267,6 +1368,361 @@ class ThemeEngineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 engine.cached_catalog(True)
         self.assertEqual(engine.cached_catalog(), entries)
+
+    def test_manual_update_prefers_catalog_and_keeps_url_fallback(self):
+        # URL-only themes still refresh their repository explicitly.
+        ident = self.library.install(entry())["id"]
+        config, state, backend, target = self.session_fixture()
+        active = state / "active-theme-umbriel"
+        active.write_text(ident + "\n")
+        paths = ("umbriel", config, state, backend, active, [target, active])
+        with patch.object(engine, "session_paths", return_value=paths), \
+                patch.object(engine, "github_palette", return_value=dict(entry(), commit="b" * 40)) as palette, \
+                patch.object(engine, "cached_catalog", side_effect=AssertionError("catalog unused")) as catalog, \
+                patch.object(engine, "run_local"):
+            self.assertTrue(engine.manual_update(ident, self.library)["updated"])
+        palette.assert_called_once_with(REPO)
+        catalog.assert_not_called()
+        # Registry themes reuse the validated catalog (one CDN request)
+        # instead of four GitHub API requests.
+        repo = "https://github.com/Example/omarchy-two-theme"
+        cat_entry = dict(entry(), id=engine.community_id(repo), source=repo, slug="two")
+        installed = self.library.install(cat_entry)
+        config, state, backend, target = self.session_fixture()
+        active = state / "active-theme-umbriel"
+        active.write_text(installed["id"] + "\n")
+        paths = ("umbriel", config, state, backend, active, [target, active])
+        newer = dict(cat_entry, commit="b" * 40, colors=dict(COLORS, accent="#111111"))
+        with patch.object(engine, "session_paths", return_value=paths), \
+                patch.object(engine, "cached_catalog", return_value=[newer]) as catalog, \
+                patch.object(engine, "github_palette", side_effect=AssertionError("github must not be used")), \
+                patch.object(engine, "run_local"):
+            result = engine.manual_update(installed["id"], self.library)
+        self.assertTrue(result["updated"])
+        catalog.assert_called_once_with(True)
+        self.assertEqual(self.library.item(installed["id"])["commit"], "b" * 40)
+
+    def test_github_rate_limit_message_gating_and_recovery(self):
+        import email.message
+
+        headers = email.message.Message()
+        headers["X-RateLimit-Remaining"] = "0"
+        headers["X-RateLimit-Reset"] = str(int(time.time()) + 3600)
+        limited = urllib.error.HTTPError("https://api.github.com/repos/x/y", 403,
+                                         "rate limit exceeded", headers, None)
+        self.addCleanup(limited.close)
+        calls = []
+
+        class Opener:
+            def open(self, request, timeout=None):
+                calls.append(request.full_url)
+                raise limited
+
+        with patch.object(engine.urllib.request, "build_opener", return_value=Opener()):
+            with self.assertRaisesRegex(ValueError, "rate limit"):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+            self.assertEqual(len(calls), 1)
+            marker = engine.github_rate_limit_path()
+            document = engine.decode_json(engine.read_bytes(marker, 1024))
+            self.assertGreater(document["reset"], time.time())
+            # Later GitHub requests are gated locally without touching network.
+            with self.assertRaisesRegex(ValueError, "paused until"):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+            self.assertEqual(len(calls), 1)
+            # The Omarchy CDN is not part of the GitHub rate limit.
+            class CdnOpener(Opener):
+                def open(self, request, timeout=None):
+                    calls.append(request.full_url)
+
+                    class Body:
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *args):
+                            return False
+
+                        def read(self, limit):
+                            return b"{}"
+
+                    return Body()
+
+            with patch.object(engine.urllib.request, "build_opener", return_value=CdnOpener()):
+                self.assertEqual(engine.fetch(engine.CATALOG_URL, 1024), b"{}")
+            self.assertEqual(calls[-1], engine.CATALOG_URL)
+        # After the recorded reset passes, requests run again; the marker file
+        # is refreshed from the new response headers.
+        engine.atomic_json(marker, {"reset": time.time() - 1}, 1024)
+        with patch.object(engine.urllib.request, "build_opener", return_value=Opener()):
+            with self.assertRaisesRegex(ValueError, "rate limit"):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+            self.assertEqual(len(calls), 3)
+        self.assertGreater(engine.decode_json(engine.read_bytes(marker, 1024))["reset"], time.time())
+        # Header parsing: Retry-After fallback, no-headers None, remaining-zero default.
+        retry = email.message.Message()
+        retry["Retry-After"] = "30"
+        near = engine.rate_limit_reset(retry)
+        self.assertGreater(near, time.time())
+        self.assertLess(near, time.time() + 60)
+        self.assertIsNone(engine.rate_limit_reset(email.message.Message()))
+        exhausted = email.message.Message()
+        exhausted["X-RateLimit-Remaining"] = "0"
+        self.assertGreater(engine.rate_limit_reset(exhausted), time.time())
+
+    def test_github_rate_limit_classification_only_gates_real_limits(self):
+        import email.message
+
+        marker = engine.github_rate_limit_path()
+        errors = []
+
+        def error(code, headers):
+            exc = urllib.error.HTTPError("https://api.github.com/repos/x/y", code, "denied", headers, None)
+            errors.append(exc)
+            return exc
+
+        def opener_raising(make, calls):
+            class Opener:
+                def open(self, request, timeout=None):
+                    calls.append(request.full_url)
+                    raise make()
+
+            return Opener()
+
+        self.addCleanup(lambda: [exc.close() for exc in errors])
+        # An ordinary 403 without rate-limit headers is re-raised unchanged
+        # and must not pause later requests.
+        calls = []
+        with patch.object(engine.urllib.request, "build_opener",
+                          return_value=opener_raising(lambda: error(403, email.message.Message()), calls)):
+            with self.assertRaises(urllib.error.HTTPError):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(marker.exists())
+        # GitHub sends rate-limit headers on every response; a 403 with
+        # remaining quota is still an ordinary failure, not a rate limit.
+        live = email.message.Message()
+        live["X-RateLimit-Remaining"] = "42"
+        live["X-RateLimit-Reset"] = str(int(time.time()) + 3600)
+        calls = []
+        with patch.object(engine.urllib.request, "build_opener",
+                          return_value=opener_raising(lambda: error(403, live), calls)):
+            with self.assertRaises(urllib.error.HTTPError):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+        self.assertFalse(marker.exists())
+        # A 429 always gates; without headers it assumes a one-hour reset.
+        calls = []
+        with patch.object(engine.urllib.request, "build_opener",
+                          return_value=opener_raising(lambda: error(429, email.message.Message()), calls)):
+            with self.assertRaisesRegex(ValueError, "paused until"):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+        document = engine.decode_json(engine.read_bytes(marker, 1024))
+        self.assertGreater(document["reset"], time.time())
+        self.assertLess(document["reset"], time.time() + 3700)
+        # A 429 with Retry-After gates at the requested backoff time.
+        engine.atomic_json(marker, {"reset": 0}, 1024)
+        retry = email.message.Message()
+        retry["Retry-After"] = "30"
+        calls = []
+        with patch.object(engine.urllib.request, "build_opener",
+                          return_value=opener_raising(lambda: error(429, retry), calls)):
+            with self.assertRaisesRegex(ValueError, "paused until"):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+        document = engine.decode_json(engine.read_bytes(marker, 1024))
+        self.assertGreater(document["reset"], time.time())
+        self.assertLess(document["reset"], time.time() + 60)
+        # While paused, repeated GitHub requests are refused locally.
+        calls.clear()
+        with self.assertRaisesRegex(ValueError, "paused until"):
+            engine.fetch("https://api.github.com/repos/x/y", 1024)
+        self.assertEqual(calls, [])
+        # When a quota reset and a server backoff both apply, respect both
+        # deadlines; the later one wins.
+        engine.atomic_json(marker, {"reset": 0}, 1024)
+        both = email.message.Message()
+        both["X-RateLimit-Remaining"] = "0"
+        both["X-RateLimit-Reset"] = str(int(time.time()) + 7200)
+        both["Retry-After"] = "30"
+        calls = []
+        with patch.object(engine.urllib.request, "build_opener",
+                          return_value=opener_raising(lambda: error(429, both), calls)):
+            with self.assertRaisesRegex(ValueError, "paused until"):
+                engine.fetch("https://api.github.com/repos/x/y", 1024)
+        document = engine.decode_json(engine.read_bytes(marker, 1024))
+        self.assertGreater(document["reset"], time.time() + 7100)
+        self.assertLess(document["reset"], time.time() + 7300)
+
+    def test_wallpaper_tree_cache_rejects_duplicate_and_oversize_records(self):
+        row = dict(id="b" * 40, name="1.png", kind="png", size=1024)
+        valid = {"root": SHA, "candidates": [row, dict(row, id="c" * 40)]}
+        self.assertEqual(len(engine.read_tree_cache(valid)["candidates"]), 2)
+        # Duplicate ids and aggregates over 48 MiB are unusable, so the
+        # gallery re-resolves through the API instead of trusting the cache.
+        self.assertIsNone(engine.read_tree_cache(dict(valid, candidates=[row, row])))
+        big = dict(row, size=engine.MAX_THEME_IMAGE_BYTES)
+        # Exactly 48 MiB stays usable; the next image tips it over.
+        self.assertEqual(len(engine.read_tree_cache(
+            {"root": SHA, "candidates": [dict(big, id="%040x" % n) for n in range(4)]})["candidates"]), 4)
+        self.assertIsNone(engine.read_tree_cache(
+            {"root": SHA, "candidates": [dict(big, id="%040x" % n) for n in range(5)]}))
+
+    def test_wallpaper_tampered_tree_cache_is_ignored_and_refetched(self):
+        import base64
+        raw = b"\x89PNG\r\n\x1a\nfixture"
+        blob = engine.git_blob_id(raw)
+        backgrounds = "c" * 40
+        root = "https://api.github.com/repos/Example/omarchy-example-theme"
+        ident = self.library.install(entry())["id"]
+        image_root = engine.theme_image_root(self.library, self.library.item(ident))
+        duplicate = dict(id=blob, name="1.png", kind="png", size=len(raw))
+        engine.atomic_json(image_root / "manifest.json", dict(
+            entries=[], warnings=[], complete=False,
+            trees=dict(root=SHA, candidates=[duplicate, dict(duplicate)])), engine.MAX_PALETTE)
+        calls = []
+        replies = {
+            root + "/git/trees/" + SHA: {"sha": SHA, "tree": [
+                {"path": "backgrounds", "mode": "040000", "type": "tree", "sha": backgrounds}]},
+            root + "/git/trees/" + backgrounds: {"sha": backgrounds, "tree": [
+                {"path": "1.png", "mode": "100644", "type": "blob", "sha": blob, "size": len(raw)}]},
+            root + "/git/blobs/" + blob: {"sha": blob, "size": len(raw), "encoding": "base64",
+                                          "content": base64.b64encode(raw).decode()},
+        }
+
+        def fetch(url, limit):
+            calls.append(url)
+            return json.dumps(replies[url]).encode()
+
+        with patch.object(engine, "fetch", side_effect=fetch), \
+                patch.object(engine, "validate_theme_image"), \
+                patch.object(engine, "apply_wallpaper"):
+            result = engine.pinned_theme_images(self.library, ident)
+        self.assertTrue(result["complete"])
+        self.assertEqual(len(result["assets"]), 1)
+        # The duplicate-id cache was ignored: the root tree re-resolved first.
+        self.assertEqual(calls[0], root + "/git/trees/" + SHA)
+
+    def test_wallpaper_cached_tree_root_mismatch_is_refetched(self):
+        root = "https://api.github.com/repos/Example/omarchy-example-theme"
+        ident = self.library.install(entry())["id"]
+        image_root = engine.theme_image_root(self.library, self.library.item(ident))
+        # A resolution recorded for another revision must not seed this
+        # gallery, even when its candidate rows look structurally valid.
+        stale = dict(root="b" * 40,
+                     candidates=[dict(id="c" * 40, name="1.png", kind="png", size=1024)])
+        engine.atomic_json(image_root / "manifest.json", dict(
+            entries=[], warnings=[], complete=False, trees=stale), engine.MAX_PALETTE)
+        calls = []
+        replies = {root + "/git/trees/" + SHA: {"sha": SHA, "tree": []}}
+
+        def fetch(url, limit):
+            calls.append(url)
+            return json.dumps(replies[url]).encode()
+
+        with patch.object(engine, "fetch", side_effect=fetch):
+            result = engine.pinned_theme_images(self.library, ident)
+        self.assertTrue(result["complete"])
+        # The stale candidates were ignored (no blob fetch for "c" * 40) and
+        # the manifest now records the pinned revision's resolution.
+        self.assertEqual(calls, [root + "/git/trees/" + SHA])
+        self.assertEqual(engine.read_theme_image_manifest(image_root)["trees"]["root"], SHA)
+
+    def test_wallpaper_root_tree_revision_mismatch_is_rejected(self):
+        root = "https://api.github.com/repos/Example/omarchy-example-theme"
+        ident = self.library.install(entry())["id"]
+        replies = {root + "/git/trees/" + SHA: {"sha": "b" * 40, "tree": []}}
+        with patch.object(engine, "fetch",
+                          side_effect=lambda url, limit: json.dumps(replies[url]).encode()):
+            with self.assertRaisesRegex(ValueError, "revision mismatch"):
+                engine.pinned_theme_images(self.library, ident)
+
+    def test_wallpaper_retry_reuses_cached_tree_resolution(self):
+        import base64
+        raw = b"\x89PNG\r\n\x1a\nfixture"
+        blob = engine.git_blob_id(raw)
+        tree, backgrounds = "b" * 40, "c" * 40
+        root = "https://api.github.com/repos/Example/omarchy-example-theme"
+        replies = {
+            root + "/git/trees/" + SHA: {"sha": SHA, "tree": [
+                {"path": "backgrounds", "mode": "040000", "type": "tree", "sha": backgrounds}]},
+            root + "/git/trees/" + backgrounds: {"sha": backgrounds, "tree": [
+                {"path": "1.png", "mode": "100644", "type": "blob", "sha": blob, "size": len(raw)}]},
+            root + "/git/blobs/" + blob: {"sha": blob, "size": len(raw), "encoding": "base64",
+                                          "content": base64.b64encode(raw).decode()},
+        }
+        ident = self.library.install(entry())["id"]
+        offline = {"value": True}
+        calls = []
+
+        def fetch(url, limit):
+            calls.append(url)
+            if offline["value"] and url.endswith("/git/blobs/" + blob):
+                raise urllib.error.URLError("network unavailable")
+            return json.dumps(replies[url]).encode()
+
+        with patch.object(engine, "fetch", side_effect=fetch), \
+                patch.object(engine, "validate_theme_image"), \
+                patch.object(engine, "apply_wallpaper"):
+            first = engine.pinned_theme_images(self.library, ident)
+            self.assertFalse(first["complete"])
+            self.assertEqual(first["assets"], [])
+            self.assertEqual(len(calls), 3)
+            # The retry re-resolves nothing: the immutable pinned trees are
+            # cached, so only the missing image blob is fetched again.
+            offline["value"] = False
+            calls.clear()
+            second = engine.pinned_theme_images(self.library, ident)
+            self.assertTrue(second["complete"])
+            self.assertEqual(len(second["assets"]), 1)
+            self.assertEqual(calls, [root + "/git/blobs/" + blob])
+
+    def session_fixture(self):
+        config = self.home / "config"
+        state = self.home / "state/awtarchy"
+        state.mkdir(parents=True, exist_ok=True)
+        config.mkdir(exist_ok=True)
+        backend = config / "backend.sh"
+        backend.write_text("#!/bin/bash\n")
+        target = config / "appearance.json"
+        target.write_text("old palette")
+        return config, state, backend, target
+
+    def test_catalog_installs_survive_exhausted_github_quota(self):
+        # Issue #66: three sequential catalog installs plus an offline apply
+        # must not touch the GitHub API even when quota is already exhausted.
+        repos = ["https://github.com/Example/omarchy-one-theme",
+                 "https://github.com/Example/omarchy-two-theme",
+                 "https://github.com/Example/omarchy-three-theme"]
+        doc = {"schema_version": 1, "themes": [
+            {"slug": "one-" + str(index), "name": "One " + str(index), "repo": repo,
+             "commit": "1" * 40 if index == 0 else "9" * 40, "colors": COLORS, "mode": "dark"}
+            for index, repo in enumerate(repos)]}
+        github_calls = []
+
+        def fetch(url, limit):
+            if url.startswith("https://api.github.com/"):
+                github_calls.append(url)
+                headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 3600)}
+                raise urllib.error.HTTPError(url, 403, "rate limit exceeded", headers, None)
+            self.assertEqual(url, engine.CATALOG_URL)
+            return json.dumps(doc).encode()
+
+        with patch.object(engine, "fetch", side_effect=fetch):
+            entries = engine.cached_catalog(True)
+            self.assertEqual([item["id"] for item in entries], [engine.community_id(r) for r in repos])
+            for item in entries:
+                self.library.install(item)
+            # The installed registry and the catalog stay usable with no network.
+            self.assertEqual(len(self.library.installed_catalog([])), 3)
+            self.assertEqual([item["id"] for item in engine.cached_catalog()],
+                             [item["id"] for item in entries])
+            # Session apply of an installed theme is local-only.
+            config, state, backend, target = self.session_fixture()
+            active = state / "active-theme-umbriel"
+            active.write_text(entries[0]["id"] + "\n")
+            paths = ("umbriel", config, state, backend, active, [target, active])
+            with patch.object(engine, "session_paths", return_value=paths), \
+                    patch.object(engine, "run_local") as run:
+                result = engine.apply_session(entries[0]["id"], self.library)
+            self.assertEqual(run.call_count, 1)
+        self.assertEqual(github_calls, [])
 
     def test_url_fetch_pins_regular_palette_and_never_runs_code(self):
         import base64

@@ -100,7 +100,20 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-media-idle-") as tmp:
         path = bin_dir / name
         path.write_text("#!/bin/sh\nexit 1\n")
         path.chmod(0o755)
-    (bin_dir / "manual").write_text('#!/bin/sh\n[ "$1" = is-always-awake ] && [ "${IDLE_FIXTURE_ALWAYS:-0}" = 1 ]\n')
+    (bin_dir / "manual").write_text('#!/bin/sh\n'
+                                    'if [ "$1" = guard-state ]; then\n'
+                                    '  if [ "${IDLE_FIXTURE_ALWAYS:-0}" = 1 ]; then\n'
+                                    '    echo always-awake\n'
+                                    '  else\n'
+                                    '    echo off\n'
+                                    '  fi\n'
+                                    '  exit 0\n'
+                                    'fi\n'
+                                    '[ "$1" = is-always-awake ] && [ "${IDLE_FIXTURE_ALWAYS:-0}" = 1 ]\n')
+    # Hermetic journal sink: suspend-decision logging must not touch the real
+    # journal during tests.
+    (bin_dir / "systemd-cat").write_text('#!/bin/sh\ncat >>"${IDLE_TEST_LOG}.journal"\n')
+    (bin_dir / "systemd-cat").chmod(0o755)
     # Use real subprocess IPC dispatch with deterministic native response data.
     for name in ("swaymsg", "umbriel"):
         path = bin_dir / name

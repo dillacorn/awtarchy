@@ -68,6 +68,10 @@ case "$surface" in
         title='Awtarchy Battery'
         layout='corner'
         ;;
+    ai)
+        title='Awtarchy AI'
+        layout='corner'
+        ;;
     *) usage ;;
 esac
 

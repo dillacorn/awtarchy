@@ -82,10 +82,23 @@ read_pid_record() {
 init_private_runtime
 
 # --- deps ---
-for cmd in wf-recorder slurp ffmpeg notify-send; do
+for cmd in wf-recorder slurp ffmpeg notify-send flock; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "$cmd is required." >&2; exit 1; }
 done
 mkdir -p "$SAVE_DIR"
+
+# --- capture lock ---
+# The PID-file check, the blocking slurp region drag and the PID record write
+# must be atomic with respect to a second hotkey press; two overlapping starts
+# would interleave two wf-recorder processes into the same MP4. Match the
+# screenshot scripts' non-blocking single-instance lock. Background children
+# below close this descriptor so a running recording does not hold the lock.
+LOCK_FILE="${STATE_DIR}/gif_capture.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  notify-send "GIF Capture" "Capture toggle already running."
+  exit 0
+fi
 
 # --- paths (stable names so the hotkey can toggle) ---
 PID_FILE="${STATE_DIR}/gif-record.pid"
@@ -159,7 +172,7 @@ rm -f "$MP4_FILE" "$PAL_FILE" 2>/dev/null || true
 notify-send "GIF Recording" "Recording started. Press the hotkey again to stop."
 
 # start recorder in background and record its REAL pid
-wf-recorder -g "$COORDS" -f "$MP4_FILE" >/dev/null 2>&1 &
+wf-recorder -g "$COORDS" -f "$MP4_FILE" >/dev/null 2>&1 9>&- &
 REC_PID=$!
 if ! write_pid_record "$PID_FILE" "$REC_PID"; then
   kill -TERM "$REC_PID" 2>/dev/null || true
@@ -173,6 +186,6 @@ fi
     sleep 1
   done
   kill -TERM "$REC_PID" 2>/dev/null || true
-) &
+) 9>&- &
 
 disown

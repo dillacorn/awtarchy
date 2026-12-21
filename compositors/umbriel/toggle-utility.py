@@ -13,6 +13,11 @@ import time
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 SCRIPTS = CONFIG / "hypr/scripts"
 SHARED_SCRIPTS = CONFIG / "awtarchy/scripts"
+# The Tips TUI is staged in the shared directory for Umbriel-only installs;
+# the historical Hyprland path remains a compatibility fallback (issue #107).
+TIPS_SCRIPT = SHARED_SCRIPTS / "awtarchy-tips-tui.sh"
+if not (TIPS_SCRIPT.is_file() and not TIPS_SCRIPT.is_symlink()):
+    TIPS_SCRIPT = SCRIPTS / "awtarchy-tips-tui.sh"
 UTILITIES = {
     "opencode": (("awtarchy-opencode-float",),
         ("foot", "--app-id", "awtarchy-opencode-float", "--title", "awtarchy-opencode-float",
@@ -34,7 +39,7 @@ UTILITIES = {
         ("foot", "--app-id", "wallpicker", "bash",
          str(CONFIG / "umbriel/awtarchy/scripts/awtwall.sh"), "--resume"), False),
     "awtarchy-tips-tui": (("awtarchy-tips-tui",), ("foot", "--app-id",
-        "awtarchy-tips-tui", str(SCRIPTS / "awtarchy-tips-tui.sh")), False),
+        "awtarchy-tips-tui", str(TIPS_SCRIPT)), False),
 }
 
 

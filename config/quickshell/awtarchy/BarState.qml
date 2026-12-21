@@ -51,6 +51,8 @@ Singleton {
     readonly property int referenceBluetoothHeight: 600
     readonly property int referenceBatteryWidth: 560
     readonly property int referenceBatteryHeight: 560
+    readonly property int referenceAiWidth: 470
+    readonly property int referenceAiHeight: 420
 
     // Compatibility properties used by the existing Reset buttons. Clicking a
     // Reset control focuses that flyout, so these resolve against its monitor.
@@ -68,6 +70,8 @@ Singleton {
     readonly property int defaultBluetoothHeight: bluetoothDefaultSizeFor(focusedMonitorName()).height
     readonly property int defaultBatteryWidth: batteryDefaultSizeFor(focusedMonitorName()).width
     readonly property int defaultBatteryHeight: batteryDefaultSizeFor(focusedMonitorName()).height
+    readonly property int defaultAiWidth: aiDefaultSizeFor(focusedMonitorName()).width
+    readonly property int defaultAiHeight: aiDefaultSizeFor(focusedMonitorName()).height
 
     readonly property int defaultAppTextSize: 14
     readonly property int defaultAppIconSize: 18
@@ -291,6 +295,52 @@ Singleton {
         return adaptiveDefaultSizeFor(name, referenceBatteryWidth, referenceBatteryHeight);
     }
 
+    function aiDefaultSizeFor(name) {
+        return adaptiveDefaultSizeFor(name, referenceAiWidth, referenceAiHeight);
+    }
+
+    property string aiVisibilityMessage: ""
+    readonly property bool aiVisibilityBusy: aiVisibilityWriter.running || aiVisibilityAck.running
+    property int aiVisibilityExpected: -1
+
+    function aiBarVisible() {
+        return data().ai_bar_visible !== false;
+    }
+
+    function setAiBarVisible(visible) {
+        if (aiVisibilityBusy)
+            return;
+        aiVisibilityExpected = visible ? 1 : 0;
+        aiVisibilityMessage = "";
+        const configHome = Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config");
+        aiVisibilityWriter.exec([configHome + "/hypr/scripts/quickshell_application_state.sh",
+            "set-ai-bar-visible", visible ? "true" : "false"]);
+    }
+
+    Process {
+        id: aiVisibilityWriter
+        onExited: (code, status) => {
+            if (code !== 0 || status !== 0) {
+                root.aiVisibilityExpected = -1;
+                root.aiVisibilityMessage = "AI bar preference write failed";
+            } else {
+                aiVisibilityAck.restart();
+            }
+            root.refresh();
+        }
+    }
+
+    Timer {
+        id: aiVisibilityAck
+        interval: 3000
+        repeat: false
+        onTriggered: {
+            root.aiVisibilityExpected = -1;
+            root.aiVisibilityMessage = "Could not verify AI bar preference; reopen settings";
+            root.refresh();
+        }
+    }
+
     function refresh() {
         stateFile.reload();
     }
@@ -472,6 +522,8 @@ Singleton {
             network_views: {},
             bluetooth_views: {},
             battery_views: {},
+            ai_views: {},
+            ai_bar_visible: true,
             capture_allowed: {},
             bar_appearance: {}
         });
@@ -501,6 +553,7 @@ Singleton {
                 "network_views",
                 "bluetooth_views",
                 "battery_views",
+                "ai_views",
                 "capture_allowed",
                 "bar_appearance"
             ]) {
@@ -525,6 +578,11 @@ Singleton {
     function rebuildStateCache() {
         stateCache = parseStateText(stateFile.text());
         stateCacheReady = true;
+        if (aiVisibilityAck.running && stateCache.ai_bar_visible === (aiVisibilityExpected === 1)) {
+            aiVisibilityAck.stop();
+            aiVisibilityExpected = -1;
+            aiVisibilityMessage = "";
+        }
         reconcileHotkeyOverrides();
         revision++;
     }
@@ -1476,6 +1534,11 @@ Singleton {
     function batteryViewFor(name) {
         return flyoutViewFor("battery_views", name,
             referenceBatteryWidth, referenceBatteryHeight);
+    }
+
+    function aiViewFor(name) {
+        return flyoutViewFor("ai_views", name,
+            referenceAiWidth, referenceAiHeight);
     }
 
     function captureAllowedFor(surface) {

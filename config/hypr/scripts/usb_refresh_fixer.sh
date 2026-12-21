@@ -566,7 +566,10 @@ cmd_refresh_all() {
     shopt -s nullglob
     for cfg in "$CONFIG_DIR"/*.conf; do
         name="$(basename "$cfg" .conf)"
-        cmd_refresh "$name" || rc=1
+        # cmd_refresh ends its failure paths with die/exit, so run each device
+        # in a subshell: one dead or unmapped device must not abort the batch
+        # and skip the remaining devices' port/controller rebinds.
+        ( cmd_refresh "$name" ) || rc=1
     done
     shopt -u nullglob
 

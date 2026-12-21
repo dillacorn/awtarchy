@@ -1,0 +1,2234 @@
+#!/usr/bin/env python3
+"""Offline GPU thermal protection regression (issue #72).
+
+No real GPU sensors, services, fan writes, packages, sudoers changes or user
+state are used. Every temperature, fan mode and RPM value comes from a
+user-owned fixture tree outside the real /sys, selected through the guarded
+AWTARCHY_THERMAL_HWMON_ROOT override. The embedded thermal program is
+exercised exactly as the CLI invokes it (python3 -I -B with the state
+directory and launcher arguments).
+
+The privileged fan helper has no fixture mode and reads no environment
+variables, so its production entrypoint is exercised only as a non-root
+subprocess that must fail closed (and must ignore hostile fixture variables).
+Its real recovery logic is exercised in isolation by importing the extracted
+helper module and calling its internal operations against the non-/sys fixture
+trees with an explicit fixture recovery journal. It never runs as root here and
+no real sudo authorization is touched. The monitor's privileged routing is
+exercised through a PATH-intercepting fake sudo that dispatches to that same
+imported module, so the exact argv shape and the journal-bound restore are
+verified without privilege.
+
+The fixtures encode the documented amdgpu pwm*_enable semantics used by the
+implementation: 0 = fan control disabled, 1 = manual PWM, 2 = automatic.
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "local/bin/awtarchy"
+PYTHON = "/usr/bin/python3"
+assert os.geteuid() != 0, "Run in the isolated non-root integration suite"
+
+
+def extract_heredoc(tag):
+    """Extract one embedded heredoc program from the CLI verbatim."""
+    text = CLI.read_text(encoding="utf-8")
+    marker = "  cat <<'%s'\n" % tag
+    assert marker in text, "heredoc marker missing: " + tag
+    start = text.index(marker) + len(marker)
+    end = text.index("\n%s\n" % tag, start)
+    source = text[start:end + 1]
+    compile(source, tag, "exec")
+    return source
+
+
+SOURCE = extract_heredoc("AWTARCHY_THERMAL_PY")
+HELPER_SOURCE = extract_heredoc("AWTARCHY_THERMAL_HELPER_PY")
+
+
+def make_gpu(root, entry, driver, temps=None, fans=None, device_target=None):
+    """Create one isolated hwmon fixture device."""
+    directory = root / entry
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "name").write_text(driver + "\n")
+    for index, sensor in (temps or {}).items():
+        if sensor.get("input") is not None:
+            (directory / ("temp%d_input" % index)).write_text("%d\n" % sensor["input"])
+        if sensor.get("max") is not None:
+            (directory / ("temp%d_max" % index)).write_text("%d\n" % sensor["max"])
+        if sensor.get("crit") is not None:
+            (directory / ("temp%d_crit" % index)).write_text("%d\n" % sensor["crit"])
+        if sensor.get("label"):
+            (directory / ("temp%d_label" % index)).write_text(sensor["label"] + "\n")
+    for channel, fan in (fans or {}).items():
+        if fan.get("pwm") is not None:
+            (directory / ("pwm%d" % channel)).write_text("%d\n" % fan["pwm"])
+        if fan.get("enable") is not None:
+            (directory / ("pwm%d_enable" % channel)).write_text("%d\n" % fan["enable"])
+        if fan.get("max") is not None:
+            (directory / ("pwm%d_max" % channel)).write_text("%d\n" % fan["max"])
+        if fan.get("rpm") is not None:
+            (directory / ("fan%d_input" % channel)).write_text("%d\n" % fan["rpm"])
+    if device_target is not None:
+        os.symlink(device_target, directory / "device")
+    return directory
+
+
+def set_temp(gpu_directory, index, value):
+    (gpu_directory / ("temp%d_input" % index)).write_text("%d\n" % value)
+
+
+def set_fan(gpu_directory, channel, pwm, enable):
+    (gpu_directory / ("pwm%d" % channel)).write_text("%d\n" % pwm)
+    (gpu_directory / ("pwm%d_enable" % channel)).write_text("%d\n" % enable)
+
+
+def read_fan(gpu_directory, channel):
+    pwm = int((gpu_directory / ("pwm%d" % channel)).read_text())
+    enable = int((gpu_directory / ("pwm%d_enable" % channel)).read_text())
+    return pwm, enable
+
+
+BACKEND_LAUNCHER = """#!/usr/bin/env python3
+import json
+import os
+
+path = os.environ.get("THERMAL_BACKEND_FIXTURE", "")
+fallback = {"ollama": "Unknown", "llama_cpp": "Unknown", "strata": "Unknown",
+            "running": [], "error": "verified backend status unavailable"}
+try:
+    with open(path, encoding="utf-8") as stream:
+        value = json.load(stream)
+except (OSError, ValueError):
+    value = fallback
+if not isinstance(value, dict) or not isinstance(value.get("running"), list):
+    value = fallback
+print(json.dumps(value))
+"""
+
+
+def thermal(state_dir, launcher, *args, env=None, timeout=30):
+    """Run one embedded thermal action exactly like the CLI does."""
+    environment = os.environ.copy()
+    environment.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
+    if env:
+        environment.update({str(key): str(value) for key, value in env.items()})
+    return subprocess.run(
+        [PYTHON, "-I", "-B", "-c", SOURCE, str(state_dir), str(launcher), *args],
+        env=environment, text=True, capture_output=True, timeout=timeout)
+
+
+def start_monitor(state_dir, launcher, env=None, extra=()):
+    environment = os.environ.copy()
+    environment.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
+    if env:
+        environment.update({str(key): str(value) for key, value in env.items()})
+    return subprocess.Popen(
+        [PYTHON, "-I", "-B", "-c", SOURCE, str(state_dir), str(launcher), "monitor", *extra],
+        env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def stop_monitor(process, timeout=15):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=timeout)
+    return process
+
+
+def read_state(state_dir):
+    try:
+        return json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def intervention_channels(state_dir):
+    snapshot = read_state(state_dir) or {}
+    intervention = snapshot.get("intervention") or {}
+    return [record for record in intervention.get("channels", []) if isinstance(record, dict)]
+
+
+def fan_latch_confirmed(state_dir, gpu, channels):
+    # A pending recovery intent is deliberately persisted before the fan
+    # write. Check completed readback, not just the early active flag.
+    records = intervention_channels(state_dir)
+    try:
+        return all(any(record.get("channel") == channel and record.get("status") == "latched"
+                       and "cooling_verified" in record for record in records)
+                   and read_fan(gpu, channel) == (255, 1)
+                   for channel in channels)
+    except (OSError, ValueError):
+        return False
+
+
+def wait_until(predicate, timeout=30, interval=0.2):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(interval)
+    return None
+
+
+def dead_pid():
+    for candidate in range(4_000_000, 3_000_000, -1):
+        try:
+            os.kill(candidate, 0)
+        except ProcessLookupError:
+            return candidate
+        except PermissionError:
+            continue
+    raise AssertionError("no dead pid found")
+
+
+def write_config(state_dir, enabled, gpus, policy=None):
+    state_dir.mkdir(parents=True, exist_ok=True)
+    data = {"schema": 1, "enabled": enabled, "gpus": list(gpus)}
+    data["policy"] = policy or {"warn_offset": 15, "intervene_offset": 5,
+                                "critical_margin": 5, "debounce_samples": 3,
+                                "interval_seconds": 2}
+    (state_dir / "thermal-protection.json").write_text(json.dumps(data))
+
+
+def running_backends(*names):
+    return {"ollama": "Running" if "ollama" in names else "Stopped",
+            "llama_cpp": "Running" if "llama.cpp" in names else "Unavailable",
+            "strata": "Serving" if "strata" in names else "Not serving",
+            "running": list(names)}
+
+
+def unknown_backends():
+    # A classifier answer with no error key but every service unknown: the
+    # monitor must treat it conservatively (no release, no new intervention).
+    return {"ollama": "Unknown", "llama_cpp": "Unknown", "strata": "Unknown",
+            "running": []}
+
+
+def fake_sudo(directory, body):
+    """Create a PATH-intercepting fake sudo that runs `body`."""
+    bins = directory
+    bins.mkdir(parents=True, exist_ok=True)
+    sudo = bins / "sudo"
+    sudo.write_text("#!/usr/bin/env bash\n" + body)
+    sudo.chmod(0o755)
+    return bins
+
+
+def load_helper_module(directory, name="awtarchy_thermal_helper"):
+    """Materialize the embedded helper source and import it as a module.
+
+    The production helper has no fixture mode and reads no environment
+    variables, so its real recovery logic is exercised in isolation through its
+    internal operations (which take explicit fixture parameters) rather than
+    through any production bypass. Importing the module never runs main().
+    """
+    import importlib.util
+    helper = directory / "thermal-fan-helper.py"
+    helper.write_text(HELPER_SOURCE)
+    helper.chmod(0o755)
+    spec = importlib.util.spec_from_file_location(name, helper)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return helper, module
+
+
+DISPATCHER_SOURCE = """#!/usr/bin/env python3
+# Test-only dispatcher: runs the real extracted helper module's internal
+# operations against a fixture recovery journal and fixture authorization
+# record. This simulation is isolated from the production privileged helper;
+# it supplies fixture parameters explicitly and never runs as root.
+import importlib.util
+import json
+import sys
+
+helper_path, journal_dir, auth_dir, op, directory, channel, pci = sys.argv[1:8]
+spec = importlib.util.spec_from_file_location("awtarchy_thermal_helper", helper_path)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+try:
+    chan = int(channel)
+except (ValueError, TypeError):
+    print(json.dumps({"ok": False, "error": "invalid fan channel"}))
+    sys.exit(1)
+if op == "write-max":
+    result = mod.write_max(directory, chan, pci, journal_dir, auth_dir)
+elif op == "restore":
+    result = mod.restore_channel(directory, chan, pci, journal_dir, auth_dir)
+elif op == "reset-released":
+    result = mod.reset_released(journal_dir)
+else:
+    result = {"ok": False, "error": "invalid fan helper arguments"}
+print(json.dumps(result))
+sys.exit(0 if result.get("ok") else 1)
+"""
+
+
+def privileged_sudo(directory, base, helper, journal, auth, sudo_log):
+    """Create a PATH-intercepting fake sudo for the privileged fan path.
+
+    It strips sudo's own options, records the exact argv the monitor passed,
+    emulates root's ability to write the user-owned fixture files, and runs the
+    real helper module's internal operations (via the dispatcher) against the
+    fixture recovery journal and authorization record. The privilege probe is
+    answered without touching any fan. No real sudo or root is involved.
+    """
+    dispatcher = base / "helper-dispatcher.py"
+    dispatcher.write_text(DISPATCHER_SOURCE)
+    dispatcher.chmod(0o755)
+    bins = directory
+    bins.mkdir(parents=True, exist_ok=True)
+    sudo = bins / "sudo"
+    # After stripping sudo's own options (-n, --) the remaining argv is
+    # exactly: <helper> <operation> <directory> <channel> <pci>
+    sudo.write_text(
+        "#!/usr/bin/env bash\n"
+        "while [[ $# -gt 0 && \"$1\" == -* ]]; do shift; done\n"
+        "printf '%%s\\n' \"$*\" >> \"%s\"\n"
+        "op=\"$2\"; dir=\"$3\"; ch=\"$4\"; pci=\"$5\"\n"
+        "if [[ $# -eq 3 && $op == write-max && $dir == awtarchy-probe ]]; then\n"
+        "  # The staging/monitor probe uses a safely invalid argument shape;\n"
+        "  # answer it without touching any fan, like the real helper does.\n"
+        "  echo '{\"ok\": false, \"error\": \"invalid fan helper arguments\"}'\n"
+        "  exit 1\n"
+        "fi\n"
+        "if [[ $op == write-max || $op == restore ]]; then\n"
+        "  # Emulate root: the real helper runs as root and is not blocked by\n"
+        "  # these user-owned fixture permissions.\n"
+        "  chmod u+w \"$dir/pwm$ch\" \"$dir/pwm${ch}_enable\" 2>/dev/null || true\n"
+        "fi\n"
+        "python3 \"%s\" \"%s\" \"%s\" \"%s\" \"$op\" \"$dir\" \"$ch\" \"$pci\"\n"
+        "rc=$?\n"
+        "if [[ $op == write-max || $op == restore ]]; then\n"
+        "  chmod u-w \"$dir/pwm$ch\" \"$dir/pwm${ch}_enable\" 2>/dev/null || true\n"
+        "fi\n"
+        "exit $rc\n" % (sudo_log, dispatcher, helper, journal, auth))
+    sudo.chmod(0o755)
+    return bins
+
+
+def write_auth_record(directory, grants):
+    """Materialize a fixture authorization record: {pci: [channels]}."""
+    directory.mkdir(parents=True, exist_ok=True)
+    authorized = [{"pci": pci, "channels": channels} for pci, channels in grants.items()]
+    path = directory / "authorization.json"
+    path.write_text(json.dumps({"schema": 1, "authorized": authorized}, sort_keys=True))
+    return path
+
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    launcher_stub = base / "backend-launcher.py"
+    launcher_stub.write_text(BACKEND_LAUNCHER)
+    launcher_stub.chmod(0o755)
+
+    # ------------------------------------------------------------------
+    # Detection: amdgpu fan control with PCI/card identity, NVIDIA
+    # monitoring-only, amdgpu without PWM files stays monitoring-only, and
+    # non-GPU hwmon devices are ignored entirely.
+    # ------------------------------------------------------------------
+    detect_dir = base / "detect"
+    hwmon = detect_dir / "hwmon"
+    pci_card = base / "pci" / "card0" / "0000:03:00.0"
+    pci_card.mkdir(parents=True)
+    gpu_amd = make_gpu(hwmon, "hwmon0", "amdgpu",
+                       temps={1: {"input": 62000, "crit": 100000, "max": 60000, "label": "edge"},
+                              2: {"input": 74000, "crit": 110000}},
+                       fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1250}},
+                       device_target=pci_card)
+    gpu_nvidia = make_gpu(hwmon, "hwmon1", "nvidia", temps={1: {"input": 55000}})
+    make_gpu(hwmon, "hwmon2", "k10temp", temps={1: {"input": 41000}})
+    make_gpu(hwmon, "hwmon3", "amdgpu", temps={1: {"input": 50000, "crit": 100000}})
+    detect_env = {"AWTARCHY_THERMAL_HWMON_ROOT": hwmon}
+    result = thermal(detect_dir / "state", launcher_stub, "detect", env=detect_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    detected = json.loads(result.stdout)
+    gpus = {item["id"]: item for item in detected["gpus"]}
+    assert set(gpus) == {"hwmon0", "hwmon1", "hwmon3"}, gpus
+    assert gpus["hwmon0"]["support"] == "fan-control"
+    assert gpus["hwmon0"]["driver"] == "amdgpu"
+    assert gpus["hwmon0"]["pci"] == "0000:03:00.0"
+    assert gpus["hwmon0"]["card"] == "card0"
+    assert gpus["hwmon0"]["sensors"][0]["role"] == "edge"
+    assert gpus["hwmon0"]["sensors"][0]["label"] == "edge"
+    assert gpus["hwmon0"]["sensors"][1]["role"] == "junction"
+    fan = gpus["hwmon0"]["fans"][0]
+    assert fan["channel"] == 1 and fan["pwm"] == 87 and fan["enable"] == 2
+    assert fan["pwm_max"] == 255 and fan["rpm"] == 1250 and fan["writable"] is True
+    assert gpus["hwmon1"]["support"] == "monitoring-only"
+    assert gpus["hwmon1"]["pci"] == "-" and gpus["hwmon1"]["card"] == "-"
+    assert gpus["hwmon1"]["sensors"][0]["role"] == "gpu"
+    # amdgpu without documented PWM files is honestly monitoring-only.
+    assert gpus["hwmon3"]["support"] == "monitoring-only"
+    assert gpus["hwmon3"]["fans"] == []
+
+    # Read-only actions never create state or touch fixture files.
+    for action in ("status", "summary", "bar"):
+        result = thermal(detect_dir / "fresh", launcher_stub, action, env=detect_env)
+        assert result.returncode == 0, (action, result.stderr)
+    assert not (detect_dir / "fresh").exists()
+    result = thermal(detect_dir / "fresh", launcher_stub, "monitor", env=detect_env)
+    assert result.returncode != 0 and "not enabled" in result.stderr
+    assert not (detect_dir / "fresh").exists()
+    bar = json.loads(thermal(detect_dir / "state", launcher_stub, "bar", env=detect_env).stdout)
+    assert bar == {"enabled": False, "monitor_running": False,
+                   "intervention_active": False, "warnings": [], "gpus": [
+                       {"id": "hwmon0", "driver": "amdgpu", "support": "fan-control",
+                        "hottest_temp": 74000, "fan_mode": "automatic", "fan_pwm": 87,
+                        "fan_rpm": 1250, "latched": False},
+                       {"id": "hwmon1", "driver": "nvidia", "support": "monitoring-only",
+                        "hottest_temp": 55000, "fan_mode": "unknown", "fan_pwm": None,
+                        "fan_rpm": None, "latched": False},
+                       {"id": "hwmon3", "driver": "amdgpu", "support": "monitoring-only",
+                        "hottest_temp": 50000, "fan_mode": "unknown", "fan_pwm": None,
+                        "fan_rpm": None, "latched": False}],
+                   "updated": None}, bar
+
+    # PWM mode semantics in the status report: 0 is never labeled a working
+    # mode, 1 is manual, 2 is automatic.
+    mode_dir = base / "modes"
+    make_gpu(mode_dir / "hwmon", "hwmon0", "amdgpu",
+             temps={1: {"input": 50000, "crit": 100000}},
+             fans={1: {"pwm": 100, "enable": 0, "max": 255, "rpm": 900},
+                   2: {"pwm": 120, "enable": 1, "max": 255, "rpm": 950}})
+    status = thermal(mode_dir / "state", launcher_stub, "status",
+                     env={"AWTARCHY_THERMAL_HWMON_ROOT": mode_dir / "hwmon"}).stdout
+    assert "fan 1: mode no control" in status, status
+    assert "fan 2: mode manual" in status, status
+
+    # ------------------------------------------------------------------
+    # Policy validation: bounds, ordering, integers, unknown keys, and
+    # fail-closed behavior for invalid stored configuration.
+    # ------------------------------------------------------------------
+    policy_dir = base / "policy"
+    state = policy_dir / "state"
+    result = thermal(state, launcher_stub, "policy", "show", env=detect_env)
+    assert result.returncode == 0 and "warn_offset: 15" in result.stdout
+    for key, value in (("warn_offset", "31"), ("warn_offset", "4"),
+                       ("intervene_offset", "16"), ("debounce_samples", "1"),
+                       ("interval_seconds", "61"), ("warn_offset", "abc"),
+                       ("warn_offset", "1.5"), ("nope", "5")):
+        result = thermal(state, launcher_stub, "policy", "set", key, value, env=detect_env)
+        assert result.returncode != 0, (key, value, result.stdout)
+    assert not (state / "thermal-protection.json").exists()
+    result = thermal(state, launcher_stub, "policy", "set", "warn_offset", "10",
+                     env=detect_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    result = thermal(state, launcher_stub, "policy", "set", "intervene_offset", "10",
+                     env=detect_env)
+    assert result.returncode != 0 and "warn_offset" in result.stderr
+    result = thermal(state, launcher_stub, "policy", "set", "warn_offset", "15",
+                     env=detect_env)
+    assert result.returncode == 0
+    saved = json.loads((state / "thermal-protection.json").read_text())
+    assert saved["policy"]["warn_offset"] == 15 and saved["enabled"] is False
+    assert thermal(state, launcher_stub, "policy", "value", "intervene_offset",
+                   env=detect_env).stdout.strip() == "5"
+    # Invalid stored configuration fails closed everywhere.
+    (state / "thermal-protection.json").write_text("{invalid json")
+    result = thermal(state, launcher_stub, "status", env=detect_env)
+    assert "Configuration: configuration unreadable or invalid" in result.stdout
+    result = thermal(state, launcher_stub, "monitor", env=detect_env)
+    assert result.returncode != 0
+    bar = json.loads(thermal(state, launcher_stub, "bar", env=detect_env).stdout)
+    assert any("invalid" in warning for warning in bar["warnings"])
+    assert bar["enabled"] is False
+    result = thermal(state, launcher_stub, "policy", "show", env=detect_env)
+    assert result.returncode == 0  # show falls back to defaults without crashing
+
+    # ------------------------------------------------------------------
+    # Fixture-root guards: relative paths, the real /sys tree and missing
+    # directories are rejected; only user-owned fixture trees are accepted.
+    # ------------------------------------------------------------------
+    for override in ("relative/path", "/sys/class/hwmon", str(base / "missing-dir")):
+        result = thermal(state, launcher_stub, "detect",
+                         env={"AWTARCHY_THERMAL_HWMON_ROOT": override})
+        assert result.returncode != 0, override
+    assert "Invalid thermal hwmon fixture root" in result.stderr
+
+    # A symlinked state directory is refused instead of followed.
+    real_state = base / "policy" / "real-state"
+    real_state.mkdir(parents=True)
+    link_state = base / "policy" / "link-state"
+    link_state.symlink_to(real_state)
+    result = thermal(link_state, launcher_stub, "enable", "--gpus", "hwmon0",
+                     env=detect_env)
+    assert result.returncode != 0 and "symlink" in result.stderr
+    assert list(real_state.iterdir()) == []
+
+    # ------------------------------------------------------------------
+    # Threshold derivation: hardware crit limits win, max is the fallback,
+    # and sensors without any reported limit never trigger intervention.
+    # ------------------------------------------------------------------
+    limit_dir = base / "limits"
+    limit_hwmon = limit_dir / "hwmon"
+    limit_gpu = make_gpu(limit_hwmon, "hwmon0", "amdgpu",
+                         temps={1: {"input": 96000, "crit": 100000, "max": 99000},
+                                2: {"input": 90000, "max": 95000},
+                                3: {"input": 70000}},
+                         fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    limit_env = {"AWTARCHY_THERMAL_HWMON_ROOT": limit_hwmon,
+                 "THERMAL_BACKEND_FIXTURE": limit_dir / "backends.json"}
+    (limit_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    limit_state = limit_dir / "state"
+    live = thermal(limit_state, launcher_stub, "live", env=limit_env)
+    assert live.returncode == 0 and "96.0 °C" in live.stdout and "1000 RPM" in live.stdout, live.stdout
+    set_temp(limit_gpu, 1, 97000)
+    updated = thermal(limit_state, launcher_stub, "live", env=limit_env)
+    assert "97.0 °C" in updated.stdout and read_fan(limit_gpu, 1) == (87, 2)
+    set_temp(limit_gpu, 1, 96000)
+
+    write_config(limit_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 3, "interval_seconds": 2})
+    result = thermal(limit_state, launcher_stub, "monitor", "--max-cycles", "1",
+                     env=limit_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    rows = read_state(limit_state)["gpus"][0]["sensors"]
+    derived = {row["role"]: row for row in rows}
+    # Only sensors with a hardware limit produce threshold rows.
+    assert set(derived) == {"edge", "junction"}, derived
+    assert derived["edge"]["limit"] == 100000  # crit wins over max
+    assert derived["edge"]["warn_at"] == 85000
+    assert derived["edge"]["intervene_at"] == 95000
+    assert derived["junction"]["limit"] == 95000  # max fallback
+    assert derived["junction"]["warn_at"] == 80000
+    assert derived["junction"]["intervene_at"] == 90000
+    # No limits anywhere: no rows, no intervention, honest status.
+    noremits_dir = base / "no-limits"
+    make_gpu(noremits_dir / "hwmon", "hwmon0", "amdgpu",
+             temps={1: {"input": 99000}},
+             fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    noremits_state = noremits_dir / "state"
+    write_config(noremits_state, True, ["hwmon0"])
+    noremits_env = {"AWTARCHY_THERMAL_HWMON_ROOT": noremits_dir / "hwmon"}
+    result = thermal(noremits_state, launcher_stub, "monitor", "--max-cycles", "2",
+                     env=noremits_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    snapshot = read_state(noremits_state)
+    assert snapshot["gpus"][0]["sensors"] == []
+    assert snapshot["intervention"]["active"] is False
+    assert snapshot["intervention"]["channels"] == []
+    assert read_fan(limit_hwmon / "hwmon0", 1) == (87, 2)  # untouched
+    status = thermal(noremits_state, launcher_stub, "status", env=noremits_env).stdout
+    assert "hardware limit not reported" in status
+
+    # ------------------------------------------------------------------
+    # Debounce: two consecutive above-threshold samples are not enough
+    # when debounce_samples is 3; the bounded monitor leaves the fan alone.
+    # ------------------------------------------------------------------
+    debounce_dir = base / "debounce"
+    debounce_hwmon = debounce_dir / "hwmon"
+    debounce_gpu = make_gpu(debounce_hwmon, "hwmon0", "amdgpu",
+                            temps={1: {"input": 96000, "crit": 100000}},
+                            fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    debounce_env = {"AWTARCHY_THERMAL_HWMON_ROOT": debounce_hwmon,
+                    "THERMAL_BACKEND_FIXTURE": debounce_dir / "backends.json"}
+    (debounce_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    debounce_state = debounce_dir / "state"
+    write_config(debounce_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 3, "interval_seconds": 2})
+    result = thermal(debounce_state, launcher_stub, "monitor", "--max-cycles", "2",
+                     env=debounce_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert read_fan(debounce_gpu, 1) == (87, 2)
+    snapshot = read_state(debounce_state)
+    assert snapshot["intervention"]["active"] is False
+    assert snapshot["backends"]["running"] == ["ollama"]
+
+    # ------------------------------------------------------------------
+    # Full intervention lifecycle, phase 1: debounce met, fans raised to
+    # the documented maximum in manual mode (1, never 0) with independent
+    # sysfs verification, per-identity/per-channel records persisted before
+    # any write, RPM verification, rising-temperature honesty, external
+    # ownership release, and no reacquisition during the same workload.
+    # ------------------------------------------------------------------
+    live_dir = base / "live"
+    live_hwmon = live_dir / "hwmon"
+    live_gpu = make_gpu(live_hwmon, "hwmon0", "amdgpu",
+                        temps={1: {"input": 96000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    live_env = {"AWTARCHY_THERMAL_HWMON_ROOT": live_hwmon,
+                "THERMAL_BACKEND_FIXTURE": live_dir / "backends.json"}
+    (live_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    live_state = live_dir / "state"
+    write_config(live_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(live_state, launcher_stub, env=live_env)
+    try:
+        latched = wait_until(lambda: fan_latch_confirmed(live_state, live_gpu, (1,)))
+        assert latched, "intervention did not latch"
+        # Manual mode is 1; amdgpu 0 means fan control disabled.
+        assert read_fan(live_gpu, 1) == (255, 1)
+        snapshot = read_state(live_state)
+        record = snapshot["intervention"]["channels"][0]
+        assert record["original_pwm"] == 87 and record["original_enable"] == 2
+        assert record["target_pwm"] == 255 and record["channel"] == 1
+        assert record["gpu_id"] == "hwmon0" and record["pci"] == "-"
+        assert record["status"] == "latched"
+        # A working tachometer verifies actual cooling.
+        assert record["rpm"] == 1000 and record["cooling_verified"] is True
+        assert snapshot["backends"]["running"] == ["ollama"]
+        assert any("documented maximum" in note for note in snapshot["notes"])
+        assert (live_state / "monitor.pid").exists()
+
+        # Temperatures still rising after intervention warn honestly.
+        set_temp(live_gpu, 1, 98000)
+        rising = wait_until(lambda: any("still rising" in warning
+                                        for row in (read_state(live_state) or {}).get("gpus", [])
+                                        for warning in row["warnings"]))
+        assert rising, "rising-temperature warning missing"
+
+        # External fan ownership (automatic mode, different PWM) releases the
+        # channel without overwriting it.
+        set_fan(live_gpu, 1, 200, 2)
+        released = wait_until(lambda: any("external fan ownership" in note
+                                          for note in (read_state(live_state) or {}).get("notes", [])))
+        assert released, "external ownership note missing"
+        assert read_fan(live_gpu, 1) == (200, 2)  # external value preserved
+        snapshot = read_state(live_state)
+        assert snapshot["intervention"]["active"] is False
+        assert any(item["latched"] is False for item in snapshot["gpus"])
+        released_record = [item for item in snapshot["intervention"]["channels"]
+                           if item.get("status") == "external"]
+        assert len(released_record) == 1 and released_record[0]["channel"] == 1
+        external_map = snapshot.get("external_ownership") or {}
+        assert external_map.get("hwmon0", {}).get("channels") == [1]
+
+        # The same workload keeps running: the externally released channel is
+        # not reacquired, no matter how many cycles pass while it stays hot.
+        for _ in range(3):
+            time.sleep(2.2)
+        assert read_fan(live_gpu, 1) == (200, 2), "external channel was reacquired"
+        snapshot = read_state(live_state)
+        assert snapshot["intervention"]["active"] is False
+        assert any("released all fan channels to external fan control" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+        raised = [note for note in snapshot["notes"] if "documented maximum" in note]
+        assert len(raised) == 1, "intervention was repeated after external release: %s" % raised
+    finally:
+        stop_monitor(process)
+
+    # ------------------------------------------------------------------
+    # Full intervention lifecycle, phase 2: verified backend stop releases
+    # and restores; unavailable/unknown backend status holds the latch and
+    # never claims a false release; SIGTERM restores owned settings.
+    # ------------------------------------------------------------------
+    live2_dir = base / "live2"
+    live2_hwmon = live2_dir / "hwmon"
+    live2_gpu = make_gpu(live2_hwmon, "hwmon0", "amdgpu",
+                         temps={1: {"input": 96000, "crit": 100000}},
+                         fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    live2_env = {"AWTARCHY_THERMAL_HWMON_ROOT": live2_hwmon,
+                 "THERMAL_BACKEND_FIXTURE": live2_dir / "backends.json"}
+    (live2_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    live2_state = live2_dir / "state"
+    write_config(live2_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(live2_state, launcher_stub, env=live2_env)
+    try:
+        latched = wait_until(lambda: fan_latch_confirmed(live2_state, live2_gpu, (1,)))
+        assert latched, "phase-2 latch failed"
+        assert read_fan(live2_gpu, 1) == (255, 1)
+
+        # All verified backends stop: the intervention releases and restores.
+        (live2_dir / "backends.json").write_text(json.dumps(running_backends()))
+        stopped = wait_until(lambda: any("backends stopped" in note
+                                         for note in (read_state(live2_state) or {}).get("notes", [])))
+        assert stopped, "backend-stop release missing"
+        # Automatic restore switches to firmware control (2) and writes no PWM,
+        # so the pwm file keeps its inert intervened value; only the mode matters.
+        assert read_fan(live2_gpu, 1) == (255, 2)
+        assert not (read_state(live2_state) or {}).get("intervention", {}).get("active")
+
+        # The backend runs again: the still-hot GPU re-latches after the
+        # debounce window (intervention is only ever attempted with a
+        # verified running backend, so the restart must precede the wait).
+        (live2_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+        latched = wait_until(lambda: fan_latch_confirmed(live2_state, live2_gpu, (1,)))
+        assert latched, "re-latch failed"
+        assert read_fan(live2_gpu, 1) == (255, 1)
+
+        # An unavailable backend inventory never claims a false release: the
+        # latch is held and the status degrades honestly.
+        (live2_dir / "backends.json").unlink()
+        held = wait_until(lambda: any("unavailable or unknown" in warning
+                                      for row in (read_state(live2_state) or {}).get("gpus", [])
+                                      for warning in row["warnings"]), timeout=15)
+        assert held, "unavailable-backend warning missing"
+        assert (read_state(live2_state) or {}).get("intervention", {}).get("active") is True
+        assert read_fan(live2_gpu, 1) == (255, 1)
+    finally:
+        stop_monitor(process)
+    # Clean exit restored the owned settings and removed the pid file. The
+    # second intervention recorded the then-current automatic state, so the
+    # PWM file keeps its inert value and only the mode is restored.
+    assert read_fan(live2_gpu, 1) == (255, 2)
+    assert not (live2_state / "monitor.pid").exists()
+    snapshot = read_state(live2_state)
+    assert snapshot["intervention"]["active"] is False
+    assert any("restored" in note for note in snapshot["intervention"]["notes"])
+
+    # ------------------------------------------------------------------
+    # Monitoring-only GPU: warnings only, never a fan write, and no
+    # privilege probe for unsupported hardware.
+    # ------------------------------------------------------------------
+    monitor_only_dir = base / "monitor-only"
+    monitor_only_hwmon = monitor_only_dir / "hwmon"
+    make_gpu(monitor_only_hwmon, "hwmon0", "nvidia",
+             temps={1: {"input": 99000, "crit": 100000}})
+    monitor_only_env = {"AWTARCHY_THERMAL_HWMON_ROOT": monitor_only_hwmon,
+                        "THERMAL_BACKEND_FIXTURE": monitor_only_dir / "backends.json"}
+    (monitor_only_dir / "backends.json").write_text(json.dumps(running_backends("strata")))
+    monitor_only_state = monitor_only_dir / "state"
+    write_config(monitor_only_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 2,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(monitor_only_state, launcher_stub, "monitor", "--max-cycles", "3",
+                     env=monitor_only_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    snapshot = read_state(monitor_only_state)
+    warnings = [warning for row in snapshot["gpus"] for warning in row["warnings"]]
+    assert any("no verified fan-control interface" in warning for warning in warnings), warnings
+    assert any("hardware limit" in warning and "stop the workload" in warning for warning in warnings), warnings
+    assert snapshot["intervention"]["active"] is False
+    assert snapshot["backends"]["running"] == ["strata"]
+
+    # ------------------------------------------------------------------
+    # Privileged fan helper: the production entrypoint is exercised as a
+    # non-root subprocess that must fail closed and ignore hostile fixture
+    # environment variables. Its real recovery logic is exercised in isolation
+    # through internal operations against the non-/sys fixture trees with an
+    # explicit fixture recovery journal. It never runs as root here.
+    # ------------------------------------------------------------------
+    helper_path, helper = load_helper_module(base)
+    helper_hwmon = base / "helper-hwmon"
+    helper_pci = base / "pci" / "card8" / "0000:03:00.0"
+    helper_pci.mkdir(parents=True)
+    helper_gpu = make_gpu(helper_hwmon, "hwmon0", "amdgpu",
+                          temps={1: {"input": 50000, "crit": 100000}},
+                          fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                          device_target=helper_pci)
+    helper_journal = base / "helper-recovery-journal"
+    helper_journal.mkdir()
+    # The root-owned authorization boundary is fixture-backed here: it covers
+    # exactly the GPUs and channels these tests explicitly operate on, like
+    # the record installed by the enable decision.
+    helper_auth = base / "helper-auth"
+    write_auth_record(helper_auth, {"0000:03:00.0": [1], "0000:05:00.0": [1],
+                                    "0000:07:00.0": [1]})
+    helper_pci_id = "0000:03:00.0"
+
+    def run_helper(*args, env=None):
+        environment = os.environ.copy()
+        if env:
+            environment.update({str(key): str(value) for key, value in env.items()})
+        return subprocess.run([str(helper_path), *args], env=environment,
+                              text=True, capture_output=True, timeout=30)
+
+    # The production entrypoint has no fixture mode and reads no environment
+    # variables: hostile fixture variables are ignored, a forged legacy
+    # argument vector is refused, and every operation fails closed for a
+    # non-root caller without touching any fan or journal.
+    hostile = {"AWTARCHY_THERMAL_FAN_HELPER_FIXTURE": "1",
+               "AWTARCHY_THERMAL_HWMON_ROOT": str(base)}
+    result = run_helper("restore", str(helper_gpu), "1", "87", "2", env=hostile)
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    assert "invalid fan helper arguments" in result.stdout
+    result = run_helper("write-max", str(helper_gpu), "1", env=hostile)
+    assert result.returncode != 0 and "invalid fan helper arguments" in result.stdout
+    result = run_helper("write-max", str(helper_gpu), "1", helper_pci_id, env=hostile)
+    assert result.returncode != 0 and "root" in result.stdout
+    result = run_helper("write-max", "/sys/class/hwmon/hwmon0", "1", helper_pci_id)
+    assert result.returncode != 0 and "root" in result.stdout
+    # The read-only pending journal query also requires root.
+    result = run_helper("pending", env=hostile)
+    assert result.returncode != 0 and "root" in result.stdout
+    # The fixed release-state reset also requires root and never runs for a
+    # non-root caller, even with hostile fixture variables present.
+    result = run_helper("reset-released", env=hostile)
+    assert result.returncode != 0 and "root" in result.stdout
+    assert read_fan(helper_gpu, 1) == (87, 2)
+    assert not (helper_journal / "recovery.json").exists()
+
+    # write-max records the original settings in the recovery journal BEFORE
+    # any fan write, then raises the channel in manual mode (1).
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(helper_journal),
+                              str(helper_auth))
+    assert result["ok"] is True and result["readback_enable"] == 1
+    assert read_fan(helper_gpu, 1) == (255, 1)
+    journal_data = json.loads((helper_journal / "recovery.json").read_text())
+    entry = journal_data["entries"][0]
+    assert entry["status"] == "owned" and entry["pci"] == helper_pci_id
+    assert (entry["original_pwm"], entry["original_enable"]) == (87, 2)
+
+    # restore re-applies only the journal's recorded settings for this exact
+    # GPU and channel; automatic mode (2) switches to firmware control and
+    # leaves PWM entirely under firmware control — no PWM write occurs — so
+    # it is confirmed by mode alone, without an exact PWM readback.
+    result = helper.restore_channel(str(helper_gpu), 1, helper_pci_id,
+                                    str(helper_journal), str(helper_auth))
+    assert result["ok"] is True and result["pwm_readback_required"] is False
+    # The pwm file keeps its inert intervened value; firmware owns PWM now.
+    assert read_fan(helper_gpu, 1) == (255, 2)
+    journal_data = json.loads((helper_journal / "recovery.json").read_text())
+    assert journal_data["entries"][0]["status"] == "restored"
+
+    # An unrecorded target is refused: restore without a genuine journal entry
+    # can never write, even for a verified amdgpu device inside the
+    # authorization scope.
+    result = helper.restore_channel(str(helper_gpu), 1, "0000:04:00.0",
+                                    str(helper_journal), str(helper_auth))
+    assert result["ok"] is False
+    assert read_fan(helper_gpu, 1) == (255, 2)
+
+    # A settled record is never restored twice.
+    helper.write_max(str(helper_gpu), 1, helper_pci_id, str(helper_journal),
+                     str(helper_auth))
+    assert helper.restore_channel(str(helper_gpu), 1, helper_pci_id,
+                                  str(helper_journal), str(helper_auth))["ok"] is True
+    result = helper.restore_channel(str(helper_gpu), 1, helper_pci_id,
+                                    str(helper_journal), str(helper_auth))
+    assert result["ok"] is False and "already settled" in result["error"]
+    assert read_fan(helper_gpu, 1) == (255, 2)
+
+    # A missing pwmN_max falls back to the documented 255 maximum.
+    nomax_pci = base / "pci" / "card1" / "0000:05:00.0"
+    nomax_pci.mkdir(parents=True)
+    nomax_gpu = make_gpu(helper_hwmon, "hwmon1", "amdgpu",
+                         temps={1: {"input": 50000}},
+                         fans={1: {"pwm": 10, "enable": 2}},
+                         device_target=nomax_pci)
+    result = helper.write_max(str(nomax_gpu), 1, "0000:05:00.0", str(helper_journal),
+                              str(helper_auth))
+    assert result["ok"] is True and result["target_pwm"] == 255
+    assert read_fan(nomax_gpu, 1) == (255, 1)
+    assert helper.restore_channel(str(nomax_gpu), 1, "0000:05:00.0",
+                                  str(helper_journal), str(helper_auth))["ok"] is True
+
+    # A channel recorded as disabled (0) is restored to enable=0 only.
+    disabled_pci = base / "pci" / "card2" / "0000:07:00.0"
+    disabled_pci.mkdir(parents=True)
+    disabled_gpu = make_gpu(helper_hwmon, "hwmon3", "amdgpu",
+                            temps={1: {"input": 50000}},
+                            fans={1: {"pwm": 30, "enable": 0, "max": 255}},
+                            device_target=disabled_pci)
+    result = helper.write_max(str(disabled_gpu), 1, "0000:07:00.0", str(helper_journal),
+                              str(helper_auth))
+    assert result["ok"] is True and read_fan(disabled_gpu, 1) == (255, 1)
+    result = helper.restore_channel(str(disabled_gpu), 1, "0000:07:00.0",
+                                    str(helper_journal), str(helper_auth))
+    assert result["ok"] is True
+    assert read_fan(disabled_gpu, 1)[1] == 0
+
+    # Validation rejects non-amdgpu targets, invalid channels and invalid PCI
+    # identities in the isolated operations as well.
+    other = make_gpu(helper_hwmon, "hwmon2", "nvidia", temps={1: {"input": 50000}},
+                     fans={1: {"pwm": 10, "enable": 2, "max": 255}})
+    result = helper.write_max(str(other), 1, "0000:06:00.0", str(helper_journal),
+                              str(helper_auth))
+    assert result["ok"] is False and "amdgpu" in result["error"]
+    assert helper.write_max(str(helper_gpu), 0, helper_pci_id,
+                            str(helper_journal), str(helper_auth))["ok"] is False
+    assert helper.write_max(str(helper_gpu), 9, helper_pci_id,
+                            str(helper_journal), str(helper_auth))["ok"] is False
+    assert helper.write_max(str(helper_gpu), 1, "not-a-pci",
+                            str(helper_journal), str(helper_auth))["ok"] is False
+    assert helper.restore_channel(str(helper_gpu), 1, "not-a-pci",
+                                  str(helper_journal), str(helper_auth))["ok"] is False
+
+    # The hwmon directory number is not a stable identity: when the device
+    # symlink is reassigned to a different PCI GPU, both write-max and restore
+    # refuse instead of trusting the directory.
+    reassigned = base / "pci" / "card9" / "0000:09:00.0"
+    reassigned.mkdir(parents=True)
+    os.unlink(helper_gpu / "device")
+    os.symlink(reassigned, helper_gpu / "device")
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(helper_journal),
+                              str(helper_auth))
+    assert result["ok"] is False and "identity" in result["error"]
+    result = helper.restore_channel(str(helper_gpu), 1, helper_pci_id,
+                                    str(helper_journal), str(helper_auth))
+    assert result["ok"] is False
+    os.unlink(helper_gpu / "device")
+    os.symlink(helper_pci, helper_gpu / "device")
+
+    # A journal that cannot be written fails closed before any fan write.
+    blocked_journal = base / "helper-blocked-journal"
+    blocked_journal.mkdir()
+    blocked_journal.chmod(0o555)
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(blocked_journal),
+                              str(helper_auth))
+    assert result["ok"] is False and "journal" in result["error"]
+    assert read_fan(helper_gpu, 1) == (255, 2)
+    blocked_journal.chmod(0o755)
+
+    # A corrupt journal fails closed instead of guessing recovery values.
+    corrupt_journal = base / "helper-corrupt-journal"
+    corrupt_journal.mkdir()
+    (corrupt_journal / "recovery.json").write_text("{not json")
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(corrupt_journal),
+                              str(helper_auth))
+    assert result["ok"] is False and "journal" in result["error"]
+    assert read_fan(helper_gpu, 1) == (255, 2)
+
+    # Journal trimming never discards a pending (owned) recovery record, even
+    # when far more settled history exists than the retention limit.
+    trim_journal = base / "helper-trim-journal"
+    trim_journal.mkdir()
+    entries = []
+    for index in range(80):
+        entries.append({"pci": "0000:%02x:00.0" % index, "channel": 1,
+                        "directory": str(helper_gpu), "original_pwm": 50,
+                        "original_enable": 2, "target_pwm": 255,
+                        "status": "restored", "restored_at": index})
+    entries.append({"pci": "0000:ff:00.0", "channel": 1, "directory": str(helper_gpu),
+                    "original_pwm": 50, "original_enable": 2, "target_pwm": 255,
+                    "status": "owned", "since": 1})
+    helper.save_journal(str(trim_journal), entries)
+    data = json.loads((trim_journal / "recovery.json").read_text())
+    statuses = [item["status"] for item in data["entries"]]
+    assert "owned" in statuses, data["entries"]
+    assert sum(1 for item in data["entries"] if item["status"] == "restored") <= 64
+
+    # ------------------------------------------------------------------
+    # Round-3 regressions: original preservation across repeated
+    # interventions, ownership checks, the root-owned authorization
+    # boundary, journal serialization, and restore ordering.
+    # ------------------------------------------------------------------
+    import fcntl as test_fcntl
+
+    def fresh_fixture(name, pci_id, pwm=87, enable=2):
+        # The device symlink's final path component is the stable PCI
+        # identity the helper resolves, so fixtures use valid addresses.
+        pci = base / "pci" / name / pci_id
+        pci.mkdir(parents=True)
+        gpu = make_gpu(base / "helper-hwmon", "hwmon-%s" % name,
+                       "amdgpu", temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": pwm, "enable": enable, "max": 255, "rpm": 1000}},
+                       device_target=pci)
+        journal = base / ("journal-" + name)
+        journal.mkdir()
+        return gpu, journal, pci_id
+
+    # A repeated write-max for a channel that is still owned never overwrites
+    # the recorded original settings with the intervened ones: the true
+    # originals survive until recovery settles.
+    rep_gpu, rep_journal, rep_pci = fresh_fixture("card-rep", "0000:10:00.0")
+    rep_auth = base / "auth-rep"
+    write_auth_record(rep_auth, {rep_pci: [1]})
+    result = helper.write_max(str(rep_gpu), 1, rep_pci, str(rep_journal), str(rep_auth))
+    assert result["ok"] is True
+    assert read_fan(rep_gpu, 1) == (255, 1)
+    # Intervene again while the channel is still owned.
+    result = helper.write_max(str(rep_gpu), 1, rep_pci, str(rep_journal), str(rep_auth))
+    assert result["ok"] is True
+    entry = json.loads((rep_journal / "recovery.json").read_text())["entries"][0]
+    assert (entry["original_pwm"], entry["original_enable"]) == (87, 2), entry
+    assert entry["status"] == "owned"
+    assert sum(1 for item in json.loads((rep_journal / "recovery.json").read_text())["entries"]
+               if item["channel"] == 1) == 1, "pending records must not accumulate"
+    result = helper.restore_channel(str(rep_gpu), 1, rep_pci, str(rep_journal), str(rep_auth))
+    assert result["ok"] is True
+    # The preserved original (87, 2) drove the restore, but automatic mode
+    # leaves PWM to firmware, so the pwm file keeps its intervened value.
+    assert read_fan(rep_gpu, 1) == (255, 2)
+
+    # An invalid prior owned record fails closed instead of silently
+    # re-journaling the intervened state as the original.
+    bad_gpu, bad_journal, bad_pci = fresh_fixture("card-bad", "0000:11:00.0")
+    bad_auth = base / "auth-bad"
+    write_auth_record(bad_auth, {bad_pci: [1]})
+    helper.write_max(str(bad_gpu), 1, bad_pci, str(bad_journal), str(bad_auth))
+    data = json.loads((bad_journal / "recovery.json").read_text())
+    data["entries"][0]["original_pwm"] = "87"  # corrupt: not an integer
+    (bad_journal / "recovery.json").write_text(json.dumps(data))
+    result = helper.write_max(str(bad_gpu), 1, bad_pci, str(bad_journal), str(bad_auth))
+    assert result["ok"] is False and "invalid" in result["error"]
+    assert read_fan(bad_gpu, 1) == (255, 1)
+
+    # A partial write (manual mode entered, PWM write failed) leaves the
+    # channel at its original PWM with an owned record. Restore recognises
+    # this feature's own fingerprint and completes the restoration.
+    part_gpu, part_journal, part_pci = fresh_fixture("card-part", "0000:12:00.0")
+    part_auth = base / "auth-part"
+    write_auth_record(part_auth, {part_pci: [1]})
+    (part_gpu / "pwm1").chmod(0o444)
+    result = helper.write_max(str(part_gpu), 1, part_pci, str(part_journal), str(part_auth))
+    assert result["ok"] is False
+    assert read_fan(part_gpu, 1) == (87, 1), "partial write must leave manual mode at the original PWM"
+    entry = json.loads((part_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "owned" and entry["target_pwm"] == 255
+    (part_gpu / "pwm1").chmod(0o644)
+    result = helper.restore_channel(str(part_gpu), 1, part_pci, str(part_journal), str(part_auth))
+    assert result["ok"] is True
+    assert read_fan(part_gpu, 1) == (87, 2)
+
+    # An external change on a partial-write fingerprint is released, never
+    # overwritten: only this feature's exact fingerprint restores.
+    ext2_gpu, ext2_journal, ext2_pci = fresh_fixture("card-ext2", "0000:13:00.0")
+    ext2_auth = base / "auth-ext2"
+    write_auth_record(ext2_auth, {ext2_pci: [1]})
+    (ext2_gpu / "pwm1").chmod(0o444)
+    assert helper.write_max(str(ext2_gpu), 1, ext2_pci, str(ext2_journal), str(ext2_auth))["ok"] is False
+    (ext2_gpu / "pwm1").chmod(0o644)
+    set_fan(ext2_gpu, 1, 200, 1)  # external manual control at a different PWM
+    result = helper.restore_channel(str(ext2_gpu), 1, ext2_pci, str(ext2_journal), str(ext2_auth))
+    assert result["ok"] is False and result.get("released") is True
+    assert read_fan(ext2_gpu, 1) == (200, 1), "external change was overwritten"
+    entry = json.loads((ext2_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "released"
+
+    # External fan ownership on an owned channel: restore releases the record
+    # without overwriting, fighting or re-acquiring the external change.
+    ext_gpu, ext_journal, ext_pci = fresh_fixture("card-ext", "0000:14:00.0")
+    ext_auth = base / "auth-ext"
+    write_auth_record(ext_auth, {ext_pci: [1]})
+    assert helper.write_max(str(ext_gpu), 1, ext_pci, str(ext_journal), str(ext_auth))["ok"] is True
+    set_fan(ext_gpu, 1, 200, 2)  # external fan control takes the channel
+    result = helper.restore_channel(str(ext_gpu), 1, ext_pci, str(ext_journal), str(ext_auth))
+    assert result["ok"] is False and result.get("released") is True
+    assert read_fan(ext_gpu, 1) == (200, 2), "external change was overwritten"
+    entry = json.loads((ext_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "released"
+    # The released channel is never restored again.
+    result = helper.restore_channel(str(ext_gpu), 1, ext_pci, str(ext_journal), str(ext_auth))
+    assert result["ok"] is False and "already settled" in result["error"]
+
+    # Authorization boundary: a caller-supplied PCI identity alone is never
+    # sufficient. Both write-max and restore fail closed without a
+    # root-owned record covering the exact GPU and channel.
+    noauth_journal = base / "helper-noauth-journal"
+    noauth_journal.mkdir()
+    empty_auth = base / "helper-empty-auth"
+    empty_auth.mkdir()
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(noauth_journal),
+                              str(empty_auth))
+    assert result["ok"] is False and "authorization" in result["error"]
+    assert not (noauth_journal / "recovery.json").exists()
+    assert read_fan(helper_gpu, 1) == (255, 2)
+    # A record covering a different GPU does not authorize this GPU.
+    wrong_gpu_auth = base / "helper-wronggpu-auth"
+    write_auth_record(wrong_gpu_auth, {"0000:99:00.0": [1]})
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(noauth_journal),
+                              str(wrong_gpu_auth))
+    assert result["ok"] is False and "authorization" in result["error"]
+    # A record covering the GPU but not this channel does not authorize it.
+    wrong_channel_auth = base / "helper-wrongchannel-auth"
+    write_auth_record(wrong_channel_auth, {helper_pci_id: [2]})
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(noauth_journal),
+                              str(wrong_channel_auth))
+    assert result["ok"] is False and "authorization" in result["error"]
+    assert read_fan(helper_gpu, 1) == (255, 2)
+    # A corrupt authorization record fails closed instead of guessing scope.
+    corrupt_auth = base / "helper-corrupt-auth"
+    corrupt_auth.mkdir()
+    (corrupt_auth / "authorization.json").write_text("{not json")
+    result = helper.write_max(str(helper_gpu), 1, helper_pci_id, str(noauth_journal),
+                              str(corrupt_auth))
+    assert result["ok"] is False and "authorization" in result["error"]
+    # Revocation after journaling: restore is refused even with a valid owned
+    # record, and the record stays owned for a re-authorized retry.
+    revoke_auth = base / "helper-revoke-auth"
+    write_auth_record(revoke_auth, {helper_pci_id: [1]})
+    revoke_journal = base / "helper-revoke-journal"
+    revoke_journal.mkdir()
+    assert helper.write_max(str(helper_gpu), 1, helper_pci_id, str(revoke_journal),
+                            str(revoke_auth))["ok"] is True
+    assert read_fan(helper_gpu, 1) == (255, 1)
+    (revoke_auth / "authorization.json").unlink()
+    result = helper.restore_channel(str(helper_gpu), 1, helper_pci_id, str(revoke_journal),
+                                    str(revoke_auth))
+    assert result["ok"] is False and "authorization" in result["error"]
+    assert read_fan(helper_gpu, 1) == (255, 1)
+    entry = json.loads((revoke_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "owned"
+    write_auth_record(revoke_auth, {helper_pci_id: [1]})
+    assert helper.restore_channel(str(helper_gpu), 1, helper_pci_id, str(revoke_journal),
+                                  str(revoke_auth))["ok"] is True
+    # Automatic restore: mode 2 only, PWM left to firmware (the pwm file keeps
+    # the value recorded as original by this journal's write-max).
+    assert read_fan(helper_gpu, 1) == (255, 2)
+
+    # Journal serialization: while another privileged transaction holds the
+    # journal lock, a second write fails closed without touching the fan.
+    lock_gpu, lock_journal, lock_pci = fresh_fixture("card-lock", "0000:15:00.0")
+    lock_auth = base / "auth-lock"
+    write_auth_record(lock_auth, {lock_pci: [1]})
+    handle = open(lock_journal / "journal.lock", "a+")
+    test_fcntl.flock(handle.fileno(), test_fcntl.LOCK_EX)
+    try:
+        result = helper.write_max(str(lock_gpu), 1, lock_pci, str(lock_journal),
+                                  str(lock_auth), lock_timeout=0.2)
+    finally:
+        test_fcntl.flock(handle.fileno(), test_fcntl.LOCK_UN)
+        handle.close()
+    assert result["ok"] is False and "busy" in result["error"]
+    assert read_fan(lock_gpu, 1) == (87, 2)
+    assert not (lock_journal / "recovery.json").exists()
+    # The same transaction succeeds once the peer releases the lock.
+    assert helper.write_max(str(lock_gpu), 1, lock_pci, str(lock_journal),
+                            str(lock_auth))["ok"] is True
+    assert helper.restore_channel(str(lock_gpu), 1, lock_pci, str(lock_journal),
+                                  str(lock_auth))["ok"] is True
+
+    # The authoritative pending query answers False when empty or settled,
+    # True while an owned record exists, and None when the journal is
+    # unreadable (fail closed).
+    pending_journal = base / "helper-pending-journal"
+    pending_journal.mkdir()
+    pending_auth = base / "helper-pending-auth"
+    write_auth_record(pending_auth, {helper_pci_id: [1]})
+    assert helper.journal_pending(str(pending_journal)) is False
+    assert helper.write_max(str(helper_gpu), 1, helper_pci_id, str(pending_journal),
+                            str(pending_auth))["ok"] is True
+    assert helper.journal_pending(str(pending_journal)) is True
+    assert helper.restore_channel(str(helper_gpu), 1, helper_pci_id, str(pending_journal),
+                                  str(pending_auth))["ok"] is True
+    assert helper.journal_pending(str(pending_journal)) is False
+    (pending_journal / "recovery.json").write_text("{not json")
+    assert helper.journal_pending(str(pending_journal)) is None
+
+    # Restore ordering: automatic mode switches to firmware control (2) and
+    # leaves PWM entirely under firmware control. No PWM write may occur at
+    # all, so PWM can never be reduced before (or instead of) firmware control.
+    order_gpu, order_journal, order_pci = fresh_fixture("card-order", "0000:16:00.0")
+    order_auth = base / "auth-order"
+    write_auth_record(order_auth, {order_pci: [1]})
+    assert helper.write_max(str(order_gpu), 1, order_pci, str(order_journal),
+                            str(order_auth))["ok"] is True
+    writes = []
+    real_write_int = helper.write_int
+
+    def recording_write_int(path, value):
+        writes.append((os.path.basename(str(path)), value))
+        return real_write_int(path, value)
+
+    helper.write_int = recording_write_int
+    try:
+        result = helper.restore_channel(str(order_gpu), 1, order_pci, str(order_journal),
+                                        str(order_auth))
+    finally:
+        helper.write_int = real_write_int
+    assert result["ok"] is True
+    # The only write is the mode switch to firmware control; PWM is never
+    # written, so it stays entirely under firmware control.
+    assert writes == [("pwm1_enable", 2)], writes
+    assert read_fan(order_gpu, 1) == (255, 2)
+
+    # ------------------------------------------------------------------
+    # Privilege probe: with no authorized helper reachable, the monitor
+    # degrades honestly to monitoring instead of claiming false protection.
+    # ------------------------------------------------------------------
+    fail_dir = base / "write-failure"
+    fail_hwmon = fail_dir / "hwmon"
+    fail_gpu = make_gpu(fail_hwmon, "hwmon0", "amdgpu",
+                        temps={1: {"input": 96000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    (fail_gpu / "pwm1").chmod(0o444)
+    (fail_gpu / "pwm1_enable").chmod(0o444)
+    fail_bins = fake_sudo(fail_dir / "bin", "exit 1\n")
+    fail_env = {"AWTARCHY_THERMAL_HWMON_ROOT": fail_hwmon,
+                "THERMAL_BACKEND_FIXTURE": fail_dir / "backends.json",
+                "PATH": str(fail_bins) + ":" + os.environ["PATH"]}
+    (fail_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    fail_state = fail_dir / "state"
+    write_config(fail_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(fail_state, launcher_stub, "monitor", "--max-cycles", "3",
+                     env=fail_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    snapshot = read_state(fail_state)
+    assert any("fan write privilege is unavailable" in note for note in snapshot["notes"]), snapshot["notes"]
+    assert any("privilege is unavailable" in warning
+               for row in snapshot["gpus"] for warning in row["warnings"])
+    assert snapshot["intervention"]["active"] is False
+    assert snapshot["intervention"]["channels"] == []
+    assert int((fail_gpu / "pwm1").read_text()) == 87
+    assert int((fail_gpu / "pwm1_enable").read_text()) == 2
+
+    # ------------------------------------------------------------------
+    # Privileged path through the helper: non-writable fan files route the
+    # write through sudo -n to the root-owned helper. The PATH-intercepting
+    # fake sudo emulates root's ability to write the user-owned fixture
+    # files, dispatches to the real helper module's internal operations
+    # against a fixture recovery journal, and records the exact argv the
+    # monitor passed: only the operation, directory, channel and the stable
+    # PCI identity — never caller-supplied PWM or control-mode values.
+    # ------------------------------------------------------------------
+    priv_dir = base / "privileged"
+    priv_hwmon = priv_dir / "hwmon"
+    priv_pci = priv_dir / "pci" / "card0" / "0000:03:00.0"
+    priv_pci.mkdir(parents=True)
+    priv_gpu = make_gpu(priv_hwmon, "hwmon0", "amdgpu",
+                        temps={1: {"input": 96000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                        device_target=priv_pci)
+    (priv_gpu / "pwm1").chmod(0o444)
+    (priv_gpu / "pwm1_enable").chmod(0o444)
+    priv_helper, _ = load_helper_module(priv_dir)
+    priv_journal = priv_dir / "recovery-journal"
+    priv_journal.mkdir()
+    # Fixture authorization record for the explicitly selected GPU/channel,
+    # mirroring the root-owned record installed by the enable decision.
+    priv_auth = priv_dir / "auth"
+    write_auth_record(priv_auth, {"0000:03:00.0": [1]})
+    sudo_log = priv_dir / "sudo.log"
+    priv_bins = priv_dir / "bin"
+    privileged_sudo(priv_bins, priv_dir, priv_helper, priv_journal, priv_auth, sudo_log)
+    priv_env = {"AWTARCHY_THERMAL_HWMON_ROOT": priv_hwmon,
+                "THERMAL_BACKEND_FIXTURE": priv_dir / "backends.json",
+                "PATH": str(priv_bins) + ":" + os.environ["PATH"],
+                "AWTARCHY_THERMAL_FAN_HELPER": str(priv_helper)}
+    (priv_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    priv_state = priv_dir / "state"
+    write_config(priv_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(priv_state, launcher_stub, env=priv_env)
+    try:
+        latched = wait_until(lambda: fan_latch_confirmed(priv_state, priv_gpu, (1,)))
+        assert latched, "privileged-path latch failed"
+        # The fixture files are read-only to the user, yet the helper wrote
+        # them in manual mode at the documented maximum.
+        assert read_fan(priv_gpu, 1) == (255, 1)
+        log_lines = sudo_log.read_text().splitlines()
+        fan_lines = [line for line in log_lines if "awtarchy-probe" not in line]
+        # The helper never receives caller-supplied PWM or mode values: every
+        # fan event is exactly <helper> <operation> <directory> <channel> <pci>.
+        assert fan_lines and all(len(line.split()) == 5 for line in fan_lines), log_lines
+        assert any(line == "%s write-max %s 1 0000:03:00.0" % (priv_helper, priv_gpu)
+                   for line in fan_lines), log_lines
+        # The recovery intent was journaled by the helper before the fan write.
+        journal_data = json.loads((priv_journal / "recovery.json").read_text())
+        assert any(item["status"] == "owned" and item["pci"] == "0000:03:00.0"
+                   for item in journal_data["entries"]), journal_data["entries"]
+        snapshot = read_state(priv_state)
+        record = [item for item in snapshot["intervention"]["channels"]
+                  if item.get("status") == "latched"]
+        assert len(record) == 1 and record[0]["channel"] == 1
+    finally:
+        stop_monitor(process)
+    # Exit restored the original settings through the same authorized path,
+    # restoring only from the journal (no caller-supplied values), and settled
+    # the journal record only after the restoration was verified. Automatic
+    # mode leaves PWM to firmware, so the pwm file keeps its intervened value.
+    assert read_fan(priv_gpu, 1) == (255, 2)
+    log_lines = sudo_log.read_text().splitlines()
+    fan_lines = [line for line in log_lines if "awtarchy-probe" not in line]
+    assert any(line == "%s restore %s 1 0000:03:00.0" % (priv_helper, priv_gpu)
+               for line in fan_lines), log_lines
+    assert all(len(line.split()) == 5 for line in fan_lines), log_lines
+    journal_data = json.loads((priv_journal / "recovery.json").read_text())
+    assert any(item["status"] == "restored" and item["pci"] == "0000:03:00.0"
+               for item in journal_data["entries"]), journal_data["entries"]
+    channels = intervention_channels(priv_state)
+    assert len(channels) == 1 and channels[0]["status"] == "restored", channels
+
+    # A helper that reports success without changing the hardware fails the
+    # independent sysfs readback verification instead of claiming protection.
+    readback_dir = base / "readback-failure"
+    readback_hwmon = readback_dir / "hwmon"
+    readback_pci = readback_dir / "pci" / "card0" / "0000:03:00.0"
+    readback_pci.mkdir(parents=True)
+    readback_gpu = make_gpu(readback_hwmon, "hwmon0", "amdgpu",
+                            temps={1: {"input": 96000, "crit": 100000}},
+                            fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                            device_target=readback_pci)
+    (readback_gpu / "pwm1").chmod(0o444)
+    readback_bins = fake_sudo(readback_dir / "bin",
+                              "printf '{\"ok\": true}\\n'\n")
+    readback_env = {"AWTARCHY_THERMAL_HWMON_ROOT": readback_hwmon,
+                    "THERMAL_BACKEND_FIXTURE": readback_dir / "backends.json",
+                    "PATH": str(readback_bins) + ":" + os.environ["PATH"]}
+    (readback_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    readback_state = readback_dir / "state"
+    write_config(readback_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(readback_state, launcher_stub, "monitor", "--max-cycles", "3",
+                     env=readback_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    snapshot = read_state(readback_state)
+    assert any("readback did not confirm" in note for note in snapshot["notes"]), snapshot["notes"]
+    assert snapshot["intervention"]["active"] is False
+    assert int((readback_gpu / "pwm1").read_text()) == 87
+    assert int((readback_gpu / "pwm1_enable").read_text()) == 2
+    # The failed channel is preserved as an accurate non-actionable record.
+    channels = intervention_channels(readback_state)
+    assert len(channels) == 1 and channels[0]["status"] == "not-intervened"
+
+    # ------------------------------------------------------------------
+    # Crash safety: a killed monitor leaves a stale latch; the next monitor
+    # restores the owned channels before taking over. Recovery records from
+    # a dead session are preserved and retried, never dropped.
+    # ------------------------------------------------------------------
+    crash_dir = base / "crash"
+    crash_hwmon = crash_dir / "hwmon"
+    crash_gpu = make_gpu(crash_hwmon, "hwmon0", "amdgpu",
+                         temps={1: {"input": 96000, "crit": 100000}},
+                         fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    crash_env = {"AWTARCHY_THERMAL_HWMON_ROOT": crash_hwmon,
+                 "THERMAL_BACKEND_FIXTURE": crash_dir / "backends.json"}
+    (crash_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    crash_state = crash_dir / "state"
+    write_config(crash_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(crash_state, launcher_stub, env=crash_env)
+    try:
+        latched = wait_until(lambda: (read_state(crash_state) or {}).get(
+            "intervention", {}).get("active") is True)
+        assert latched, "crash-test latch failed"
+        assert read_fan(crash_gpu, 1) == (255, 1)
+        process.kill()
+        process.wait(timeout=10)
+        # The killed monitor cannot restore; the fan stays latched and the
+        # pid is dead.
+        assert read_fan(crash_gpu, 1) == (255, 1)
+        assert read_state(crash_state)["intervention"]["active"] is True
+        # Recovery happens through the explicit owned-settings restore path.
+        result = thermal(crash_state, launcher_stub, "restore-owned", env=crash_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        # Automatic restore: mode 2 only, PWM left to firmware control.
+        assert read_fan(crash_gpu, 1) == (255, 2)
+        snapshot = read_state(crash_state)
+        assert snapshot["intervention"]["active"] is False
+        assert any("restored" in note for note in snapshot["intervention"]["notes"])
+        # A fresh monitor also recovers a stale latch recorded in state, even
+        # in the pre-schema-2 record shape without status/pci fields.
+        set_fan(crash_gpu, 1, 255, 1)
+        stale = {"schema": 1, "monitor_pid": dead_pid(),
+                 "intervention": {"active": True, "gpu": "hwmon0", "since": 1,
+                                  "channels": [{"directory": str(crash_gpu), "channel": 1,
+                                                "original_pwm": 87, "original_enable": 2,
+                                                "target_pwm": 255}]}}
+        (crash_state / "state.json").write_text(json.dumps(stale))
+        result = thermal(crash_state, launcher_stub, "monitor", "--max-cycles", "1",
+                         env=crash_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(crash_gpu, 1) == (255, 2)
+        notes = (read_state(crash_state) or {}).get("notes", [])
+        assert any("recovery was attempted" in note for note in notes), notes
+    finally:
+        stop_monitor(process)
+
+    # ------------------------------------------------------------------
+    # Recovery preservation: a failed restoration keeps its record unresolved
+    # in state (active stays honestly True) and the next restore attempt
+    # retries it instead of dropping it.
+    # ------------------------------------------------------------------
+    recover_dir = base / "recovery-preserved"
+    recover_hwmon = recover_dir / "hwmon"
+    recover_gpu = make_gpu(recover_hwmon, "hwmon0", "amdgpu",
+                           temps={1: {"input": 96000, "crit": 100000}},
+                           fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    recover_bins = fake_sudo(recover_dir / "bin", "exit 1\n")
+    recover_env = {"AWTARCHY_THERMAL_HWMON_ROOT": recover_hwmon,
+                   "THERMAL_BACKEND_FIXTURE": recover_dir / "backends.json",
+                   "PATH": str(recover_bins) + ":" + os.environ["PATH"]}
+    (recover_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    recover_state = recover_dir / "state"
+    write_config(recover_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(recover_state, launcher_stub, env=recover_env)
+    try:
+        latched = wait_until(lambda: fan_latch_confirmed(recover_state, recover_gpu, (1,)))
+        assert latched, "recovery-test latch failed"
+        assert read_fan(recover_gpu, 1) == (255, 1)
+        # Make restoration fail: the fan files become non-writable and the
+        # only remaining path (sudo) is unavailable.
+        (recover_gpu / "pwm1").chmod(0o444)
+        (recover_gpu / "pwm1_enable").chmod(0o444)
+        (recover_dir / "backends.json").write_text(json.dumps(running_backends()))
+        pending = wait_until(lambda: any("recovery record was preserved" in note
+                                         for note in (read_state(recover_state) or {}).get("notes", [])),
+                             timeout=20)
+        assert pending, "recovery-preservation note missing"
+        channels = intervention_channels(recover_state)
+        assert len(channels) == 1 and channels[0]["status"] == "unresolved", channels
+        # active stays honestly True: the fan may still be held at maximum.
+        assert (read_state(recover_state) or {}).get("intervention", {}).get("active") is True
+        assert read_fan(recover_gpu, 1) == (255, 1)
+    finally:
+        stop_monitor(process)
+    # The record survived in state after the monitor exited; a later restore
+    # attempt retries and completes it.
+    channels = intervention_channels(recover_state)
+    assert len(channels) == 1 and channels[0]["status"] == "unresolved", channels
+    (recover_gpu / "pwm1").chmod(0o644)
+    (recover_gpu / "pwm1_enable").chmod(0o644)
+    result = thermal(recover_state, launcher_stub, "restore-owned", env=recover_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    # Automatic restore: mode 2 only, PWM left to firmware control.
+    assert read_fan(recover_gpu, 1) == (255, 2)
+    channels = intervention_channels(recover_state)
+    assert len(channels) == 1 and channels[0]["status"] == "restored", channels
+    assert (read_state(recover_state) or {}).get("intervention", {}).get("active") is False
+
+    # ------------------------------------------------------------------
+    # Single instance and disable-while-running behavior.
+    # ------------------------------------------------------------------
+    single_dir = base / "single-instance"
+    make_gpu(single_dir / "hwmon", "hwmon0", "amdgpu",
+             temps={1: {"input": 50000, "crit": 100000}},
+             fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    single_env = {"AWTARCHY_THERMAL_HWMON_ROOT": single_dir / "hwmon",
+                  "THERMAL_BACKEND_FIXTURE": single_dir / "backends.json"}
+    (single_dir / "backends.json").write_text(json.dumps(running_backends()))
+    single_state = single_dir / "state"
+    write_config(single_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 3, "interval_seconds": 2})
+    process = start_monitor(single_state, launcher_stub, env=single_env)
+    try:
+        assert wait_until(lambda: (single_state / "monitor.pid").exists(), timeout=15)
+        result = thermal(single_state, launcher_stub, "monitor", env=single_env)
+        assert result.returncode != 0 and "already running" in result.stderr
+        # Disabling while running stops the monitor at the next cycle and
+        # records the reason without touching fans.
+        thermal(single_state, launcher_stub, "disable-config", env=single_env)
+        assert process.wait(timeout=15) == 0
+        notes = (read_state(single_state) or {}).get("notes", [])
+        assert any("disabled" in note for note in notes), notes
+        assert read_fan(single_dir / "hwmon" / "hwmon0", 1) == (87, 2)
+    finally:
+        stop_monitor(process)
+
+    # ------------------------------------------------------------------
+    # No verified backend means no intervention, even when hot: a remote or
+    # ambiguous workload is never attributed to a local GPU. Unknown backend
+    # status is equally conservative: no new fan write without verification.
+    # ------------------------------------------------------------------
+    idle_dir = base / "no-backend"
+    idle_gpu = make_gpu(idle_dir / "hwmon", "hwmon0", "amdgpu",
+                        temps={1: {"input": 99000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    idle_env = {"AWTARCHY_THERMAL_HWMON_ROOT": idle_dir / "hwmon",
+                "THERMAL_BACKEND_FIXTURE": idle_dir / "backends.json"}
+    (idle_dir / "backends.json").write_text(json.dumps(running_backends()))
+    idle_state = idle_dir / "state"
+    write_config(idle_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(idle_state, launcher_stub, "monitor", "--max-cycles", "3",
+                     env=idle_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert read_fan(idle_gpu, 1) == (87, 2)
+    assert (read_state(idle_state) or {}).get("intervention", {}).get("active") is False
+    # Warnings still report the hot GPU honestly.
+    warnings = [warning for row in read_state(idle_state)["gpus"]
+                for warning in row["warnings"]]
+    assert any("warning threshold" in warning for warning in warnings), warnings
+    # Unknown status (no error key, everything Unknown): no new intervention.
+    unknown_dir = base / "unknown-backend"
+    unknown_gpu = make_gpu(unknown_dir / "hwmon", "hwmon0", "amdgpu",
+                           temps={1: {"input": 99000, "crit": 100000}},
+                           fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    unknown_env = {"AWTARCHY_THERMAL_HWMON_ROOT": unknown_dir / "hwmon",
+                   "THERMAL_BACKEND_FIXTURE": unknown_dir / "backends.json"}
+    (unknown_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    unknown_state = unknown_dir / "state"
+    write_config(unknown_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(unknown_state, launcher_stub, "monitor", "--max-cycles", "3",
+                     env=unknown_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert read_fan(unknown_gpu, 1) == (87, 2)
+    assert (read_state(unknown_state) or {}).get("intervention", {}).get("active") is False
+
+    # ------------------------------------------------------------------
+    # Multiple simultaneous backends are all verified and reported.
+    # ------------------------------------------------------------------
+    multi_dir = base / "multi-backend"
+    multi_gpu = make_gpu(multi_dir / "hwmon", "hwmon0", "amdgpu",
+                         temps={1: {"input": 96000, "crit": 100000}},
+                         fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    multi_env = {"AWTARCHY_THERMAL_HWMON_ROOT": multi_dir / "hwmon",
+                 "THERMAL_BACKEND_FIXTURE": multi_dir / "backends.json"}
+    (multi_dir / "backends.json").write_text(
+        json.dumps(running_backends("ollama", "llama.cpp", "strata")))
+    multi_state = multi_dir / "state"
+    write_config(multi_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(multi_state, launcher_stub, "monitor", "--max-cycles", "2",
+                     env=multi_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    snapshot = read_state(multi_state)
+    assert sorted(snapshot["backends"]["running"]) == ["llama.cpp", "ollama", "strata"]
+    assert any("documented maximum" in note for note in snapshot["notes"])
+    # The bounded monitor's exit path restored the owned settings: automatic
+    # mode only, PWM left under firmware control.
+    channels = intervention_channels(multi_state)
+    assert len(channels) == 1 and channels[0]["status"] == "restored", channels
+    assert read_fan(multi_gpu, 1) == (255, 2)
+
+    # ------------------------------------------------------------------
+    # Per-channel independence: two fan channels of one GPU are tracked and
+    # recovered independently. An external change releases only its channel;
+    # the still-owned channel is restored separately.
+    # ------------------------------------------------------------------
+    chan_dir = base / "per-channel"
+    chan_hwmon = chan_dir / "hwmon"
+    chan_gpu = make_gpu(chan_hwmon, "hwmon0", "amdgpu",
+                        temps={1: {"input": 96000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000},
+                              2: {"pwm": 90, "enable": 2, "max": 255, "rpm": 1100}})
+    chan_env = {"AWTARCHY_THERMAL_HWMON_ROOT": chan_hwmon,
+                "THERMAL_BACKEND_FIXTURE": chan_dir / "backends.json"}
+    (chan_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    chan_state = chan_dir / "state"
+    write_config(chan_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(chan_state, launcher_stub, env=chan_env)
+    try:
+        latched = wait_until(lambda: fan_latch_confirmed(chan_state, chan_gpu, (1, 2)))
+        assert latched, "per-channel latch failed"
+        assert read_fan(chan_gpu, 1) == (255, 1) and read_fan(chan_gpu, 2) == (255, 1)
+        channels = intervention_channels(chan_state)
+        assert len(channels) == 2
+        assert {item["channel"] for item in channels} == {1, 2}
+        assert all(item["status"] == "latched" for item in channels)
+
+        # An external tool takes over channel 2 only.
+        set_fan(chan_gpu, 2, 150, 2)
+        released = wait_until(lambda: any("external fan ownership detected on hwmon0 fan 2"
+                                          in note
+                                          for note in (read_state(chan_state) or {}).get("notes", [])))
+        assert released, "per-channel external note missing"
+        # Channel 2 keeps the external value; channel 1 stays owned and latched.
+        assert read_fan(chan_gpu, 2) == (150, 2)
+        assert read_fan(chan_gpu, 1) == (255, 1)
+        snapshot = read_state(chan_state)
+        statuses = {item["channel"]: item["status"]
+                    for item in snapshot["intervention"]["channels"]}
+        assert statuses == {1: "latched", 2: "external"}, statuses
+        assert snapshot["intervention"]["active"] is True  # channel 1 still held
+        assert (snapshot.get("external_ownership") or {}).get("hwmon0", {}).get("channels") == [2]
+
+        # Backend stop restores only the still-owned channel.
+        (chan_dir / "backends.json").write_text(json.dumps(running_backends()))
+        stopped = wait_until(lambda: any("backends stopped" in note
+                                         for note in (read_state(chan_state) or {}).get("notes", [])))
+        assert stopped, "per-channel release missing"
+        # Owned channel 1 restored to firmware control (mode 2, no PWM write);
+        # external channel 2 value untouched.
+        assert read_fan(chan_gpu, 1) == (255, 2)   # owned channel restored
+        assert read_fan(chan_gpu, 2) == (150, 2)  # external value untouched
+        statuses = {item["channel"]: item["status"]
+                    for item in intervention_channels(chan_state)}
+        assert statuses == {1: "restored", 2: "external"}, statuses
+    finally:
+        stop_monitor(process)
+
+    # ------------------------------------------------------------------
+    # RPM verification: a latched fan with a 0 RPM or missing tachometer is
+    # honestly reported as unverified cooling, distinctly from a verified one.
+    # ------------------------------------------------------------------
+    rpm0_dir = base / "rpm-zero"
+    rpm0_gpu = make_gpu(rpm0_dir / "hwmon", "hwmon0", "amdgpu",
+                        temps={1: {"input": 96000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 0}})
+    rpm0_env = {"AWTARCHY_THERMAL_HWMON_ROOT": rpm0_dir / "hwmon",
+                "THERMAL_BACKEND_FIXTURE": rpm0_dir / "backends.json"}
+    (rpm0_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    rpm0_state = rpm0_dir / "state"
+    write_config(rpm0_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(rpm0_state, launcher_stub, "monitor", "--max-cycles", "3",
+                     env=rpm0_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    snapshot = read_state(rpm0_state)
+    warnings = [warning for row in snapshot["gpus"] for warning in row["warnings"]]
+    assert any("cooling is unverified" in warning and "0 RPM" in warning
+               for warning in warnings), warnings
+    channels = intervention_channels(rpm0_state)
+    assert len(channels) == 1 and channels[0]["cooling_verified"] is False, channels
+
+    missing_dir = base / "rpm-missing"
+    make_gpu(missing_dir / "hwmon", "hwmon0", "amdgpu",
+             temps={1: {"input": 96000, "crit": 100000}},
+             fans={1: {"pwm": 87, "enable": 2, "max": 255}})
+    missing_env = {"AWTARCHY_THERMAL_HWMON_ROOT": missing_dir / "hwmon",
+                   "THERMAL_BACKEND_FIXTURE": missing_dir / "backends.json"}
+    (missing_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    missing_state = missing_dir / "state"
+    write_config(missing_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(missing_state, launcher_stub, "monitor", "--max-cycles", "3",
+                     env=missing_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    warnings = [warning for row in read_state(missing_state)["gpus"]
+                for warning in row["warnings"]]
+    assert any("cooling is unverified" in warning and "no tachometer" in warning
+               for warning in warnings), warnings
+
+    # ------------------------------------------------------------------
+    # Headless observability: critical warnings and lifecycle events reach
+    # the monitor's stderr (captured by the transient systemd unit into the
+    # user journal), not only the state file.
+    # ------------------------------------------------------------------
+    journal_dir = base / "journal"
+    make_gpu(journal_dir / "hwmon", "hwmon0", "amdgpu",
+             temps={1: {"input": 96000, "crit": 100000}},
+             fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    journal_env = {"AWTARCHY_THERMAL_HWMON_ROOT": journal_dir / "hwmon",
+                   "THERMAL_BACKEND_FIXTURE": journal_dir / "backends.json"}
+    (journal_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    journal_state = journal_dir / "state"
+    write_config(journal_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(journal_state, launcher_stub, "monitor", "--max-cycles", "2",
+                     env=journal_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert "awtarchy-thermal:" in result.stderr, result.stderr
+    assert "CRITICAL" in result.stderr, result.stderr
+    assert "documented maximum" in result.stderr, result.stderr
+    # The critical warning is also persisted for status/flyout consumers.
+    notes = (read_state(journal_state) or {}).get("notes", [])
+    assert any("stop the workload" in note for note in notes), notes
+
+    # ------------------------------------------------------------------
+    # Multiple verified GPUs are tracked independently per PCI identity.
+    # ------------------------------------------------------------------
+    multi_gpu_dir = base / "multi-gpu"
+    multi_gpu_hwmon = multi_gpu_dir / "hwmon"
+    pci0 = multi_gpu_dir / "pci" / "card0" / "0000:03:00.0"
+    pci1 = multi_gpu_dir / "pci" / "card1" / "0000:04:00.0"
+    pci0.mkdir(parents=True)
+    pci1.mkdir(parents=True)
+    gpu_a = make_gpu(multi_gpu_hwmon, "hwmon0", "amdgpu",
+                     temps={1: {"input": 96000, "crit": 100000}},
+                     fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                     device_target=pci0)
+    gpu_b = make_gpu(multi_gpu_hwmon, "hwmon1", "amdgpu",
+                     temps={1: {"input": 96000, "crit": 100000}},
+                     fans={1: {"pwm": 90, "enable": 2, "max": 255, "rpm": 1100}},
+                     device_target=pci1)
+    multi_gpu_env = {"AWTARCHY_THERMAL_HWMON_ROOT": multi_gpu_hwmon,
+                     "THERMAL_BACKEND_FIXTURE": multi_gpu_dir / "backends.json"}
+    (multi_gpu_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    multi_gpu_state = multi_gpu_dir / "state"
+    write_config(multi_gpu_state, True, ["0000:03:00.0", "0000:04:00.0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(multi_gpu_state, launcher_stub, env=multi_gpu_env)
+    try:
+        both = wait_until(lambda: len([item for item in intervention_channels(multi_gpu_state)
+                                       if item.get("status") == "latched"]) == 2)
+        assert both, "both GPUs did not latch independently"
+        assert read_fan(gpu_a, 1) == (255, 1) and read_fan(gpu_b, 1) == (255, 1)
+        records = {item["pci"]: item for item in intervention_channels(multi_gpu_state)
+                   if item.get("status") == "latched"}
+        assert set(records) == {"0000:03:00.0", "0000:04:00.0"}, records
+        assert records["0000:03:00.0"]["gpu_id"] == "hwmon0"
+        assert records["0000:03:00.0"]["original_pwm"] == 87
+        assert records["0000:04:00.0"]["gpu_id"] == "hwmon1"
+        assert records["0000:04:00.0"]["original_pwm"] == 90
+        # One GPU's external change must not disturb the other's latch.
+        set_fan(gpu_b, 1, 160, 2)
+        released = wait_until(lambda: any("external fan ownership detected on 0000:04:00.0"
+                                          in note
+                                          for note in (read_state(multi_gpu_state) or {}).get("notes", [])))
+        assert released, "second-GPU external note missing"
+        assert read_fan(gpu_a, 1) == (255, 1)
+        assert read_fan(gpu_b, 1) == (160, 2)
+    finally:
+        stop_monitor(process)
+    # Exit restored the still-owned channel of GPU A (firmware control, no PWM
+    # write); GPU B kept its external value.
+    assert read_fan(gpu_a, 1) == (255, 2)
+    assert read_fan(gpu_b, 1) == (160, 2)
+
+    # ------------------------------------------------------------------
+    # Round-5 regressions: released channels are never re-acquired without an
+    # explicit reset, unreadable fan state never releases a pending record,
+    # privileged recovery settles only through the authoritative root journal,
+    # and authorization changes are serialized with journal transactions.
+    # ------------------------------------------------------------------
+
+    # A channel released to external fan-control ownership is never re-acquired
+    # by a repeated write-max: the release stays authoritative until the
+    # explicit reset-released operation (run by an explicit re-enable) clears
+    # it. The reset removes only settled released entries and never touches a
+    # pending (owned) record or restored history.
+    rel_gpu, rel_journal, rel_pci = fresh_fixture("card-rel", "0000:20:00.0")
+    rel_auth = base / "auth-rel"
+    write_auth_record(rel_auth, {rel_pci: [1]})
+    assert helper.write_max(str(rel_gpu), 1, rel_pci, str(rel_journal),
+                            str(rel_auth))["ok"] is True
+    # External fan control takes the channel; restore releases the record.
+    set_fan(rel_gpu, 1, 200, 2)
+    result = helper.restore_channel(str(rel_gpu), 1, rel_pci, str(rel_journal),
+                                    str(rel_auth))
+    assert result["ok"] is False and result.get("released") is True
+    # A repeated write-max must not re-acquire the released channel.
+    result = helper.write_max(str(rel_gpu), 1, rel_pci, str(rel_journal),
+                              str(rel_auth))
+    assert result["ok"] is False and "released" in result["error"], result
+    assert read_fan(rel_gpu, 1) == (200, 2), "released channel was overwritten"
+    entry = json.loads((rel_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "released"
+    # The explicit reset clears the settled release state ...
+    result = helper.reset_released(str(rel_journal))
+    assert result["ok"] is True and result["removed"] == 1
+    assert json.loads((rel_journal / "recovery.json").read_text())["entries"] == []
+    # ... and the channel may then be re-acquired normally.
+    set_fan(rel_gpu, 1, 87, 2)
+    assert helper.write_max(str(rel_gpu), 1, rel_pci, str(rel_journal),
+                            str(rel_auth))["ok"] is True
+    assert read_fan(rel_gpu, 1) == (255, 1)
+    assert helper.restore_channel(str(rel_gpu), 1, rel_pci, str(rel_journal),
+                                  str(rel_auth))["ok"] is True
+
+    # A repeated write-max verifies the channel's ACTUAL fan state under the
+    # journal lock, not merely the journal's owned status: a channel that moved
+    # to external control is released without being overwritten, exactly like
+    # restore's ownership settlement.
+    own_gpu, own_journal, own_pci = fresh_fixture("card-own", "0000:28:00.0")
+    own_auth = base / "auth-own"
+    write_auth_record(own_auth, {own_pci: [1]})
+    assert helper.write_max(str(own_gpu), 1, own_pci, str(own_journal),
+                            str(own_auth))["ok"] is True
+    assert read_fan(own_gpu, 1) == (255, 1)
+    # A repeated write-max while the channel is actually owned (manual mode at
+    # the verified target) still proceeds and carries the true originals.
+    assert helper.write_max(str(own_gpu), 1, own_pci, str(own_journal),
+                            str(own_auth))["ok"] is True
+    entry = json.loads((own_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "owned"
+    assert (entry["original_pwm"], entry["original_enable"]) == (87, 2), entry
+    # External fan control takes the channel while the record is still owned.
+    set_fan(own_gpu, 1, 200, 2)
+    result = helper.write_max(str(own_gpu), 1, own_pci, str(own_journal),
+                              str(own_auth))
+    assert result["ok"] is False and result.get("released") is True, result
+    assert read_fan(own_gpu, 1) == (200, 2), "external change was overwritten"
+    entry = json.loads((own_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "released"
+    # The released channel is not re-acquired by a later write-max.
+    result = helper.write_max(str(own_gpu), 1, own_pci, str(own_journal),
+                              str(own_auth))
+    assert result["ok"] is False and "released" in result["error"]
+    assert read_fan(own_gpu, 1) == (200, 2)
+
+    # This feature's own partial-write fingerprint still counts as actually
+    # owned: a repeated write-max retries the failed PWM write and keeps the
+    # true originals, and unreadable state fails closed without releasing.
+    pfp_gpu, pfp_journal, pfp_pci = fresh_fixture("card-own2", "0000:29:00.0")
+    pfp_auth = base / "auth-own2"
+    write_auth_record(pfp_auth, {pfp_pci: [1]})
+    (pfp_gpu / "pwm1").chmod(0o444)
+    assert helper.write_max(str(pfp_gpu), 1, pfp_pci, str(pfp_journal),
+                            str(pfp_auth))["ok"] is False
+    assert read_fan(pfp_gpu, 1) == (87, 1)
+    # Repeated write-max on the partial fingerprint retries (the PWM write is
+    # still blocked) and preserves the owned record and the true originals.
+    result = helper.write_max(str(pfp_gpu), 1, pfp_pci, str(pfp_journal),
+                              str(pfp_auth))
+    assert result["ok"] is False
+    assert read_fan(pfp_gpu, 1) == (87, 1)
+    entry = json.loads((pfp_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "owned"
+    assert (entry["original_pwm"], entry["original_enable"]) == (87, 2), entry
+    # Unreadable fan state during a repeated write-max fails closed and
+    # preserves the record instead of releasing it.
+    (pfp_gpu / "pwm1").chmod(0o644)
+    (pfp_gpu / "pwm1").write_text("broken\n")
+    result = helper.write_max(str(pfp_gpu), 1, pfp_pci, str(pfp_journal),
+                              str(pfp_auth))
+    assert result["ok"] is False and "unreadable" in result["error"], result
+    entry = json.loads((pfp_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "owned"
+    # Once readable and writable again, the retry completes.
+    (pfp_gpu / "pwm1").write_text("87\n")
+    assert helper.write_max(str(pfp_gpu), 1, pfp_pci, str(pfp_journal),
+                            str(pfp_auth))["ok"] is True
+    assert read_fan(pfp_gpu, 1) == (255, 1)
+
+    # reset-released removes only settled released entries: pending (owned)
+    # recovery records and restored history are never touched.
+    mix_journal = base / "reset-mix-journal"
+    mix_journal.mkdir()
+    helper.save_journal(str(mix_journal), [
+        {"pci": "0000:21:00.0", "channel": 1, "directory": str(rel_gpu),
+         "original_pwm": 50, "original_enable": 2, "target_pwm": 255,
+         "status": "released", "restored_at": 1},
+        {"pci": "0000:22:00.0", "channel": 1, "directory": str(rel_gpu),
+         "original_pwm": 50, "original_enable": 2, "target_pwm": 255,
+         "status": "owned", "since": 2},
+        {"pci": "0000:23:00.0", "channel": 1, "directory": str(rel_gpu),
+         "original_pwm": 50, "original_enable": 2, "target_pwm": 255,
+         "status": "restored", "restored_at": 3},
+    ])
+    result = helper.reset_released(str(mix_journal))
+    assert result["ok"] is True and result["removed"] == 1
+    statuses = [item["status"] for item in
+                json.loads((mix_journal / "recovery.json").read_text())["entries"]]
+    assert sorted(statuses) == ["owned", "restored"], statuses
+
+    # reset-released is serialized with the journal lock and fails closed on a
+    # busy or corrupt journal without changing anything.
+    reset_locked = base / "reset-locked-journal"
+    reset_locked.mkdir()
+    handle = open(reset_locked / "journal.lock", "a+")
+    test_fcntl.flock(handle.fileno(), test_fcntl.LOCK_EX)
+    try:
+        result = helper.reset_released(str(reset_locked), lock_timeout=0.2)
+    finally:
+        test_fcntl.flock(handle.fileno(), test_fcntl.LOCK_UN)
+        handle.close()
+    assert result["ok"] is False and "busy" in result["error"]
+    reset_corrupt = base / "reset-corrupt-journal"
+    reset_corrupt.mkdir()
+    (reset_corrupt / "recovery.json").write_text("{not json")
+    result = helper.reset_released(str(reset_corrupt))
+    assert result["ok"] is False and "journal" in result["error"]
+
+    # Unreadable fan state is not evidence of external ownership: a pending
+    # (owned) recovery record is never released while the fan state cannot be
+    # read. It fails closed and is preserved for retry, then restores normally
+    # once readable again.
+    unrel_gpu, unrel_journal, unrel_pci = fresh_fixture("card-unread", "0000:24:00.0")
+    unrel_auth = base / "auth-unread"
+    write_auth_record(unrel_auth, {unrel_pci: [1]})
+    assert helper.write_max(str(unrel_gpu), 1, unrel_pci, str(unrel_journal),
+                            str(unrel_auth))["ok"] is True
+    (unrel_gpu / "pwm1").write_text("broken\n")
+    result = helper.restore_channel(str(unrel_gpu), 1, unrel_pci, str(unrel_journal),
+                                    str(unrel_auth))
+    assert result["ok"] is False and "unreadable" in result["error"], result
+    entry = json.loads((unrel_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "owned", "unreadable state must not release the record"
+    (unrel_gpu / "pwm1").write_text("255\n")
+    (unrel_gpu / "pwm1_enable").write_text("broken\n")
+    result = helper.restore_channel(str(unrel_gpu), 1, unrel_pci, str(unrel_journal),
+                                    str(unrel_auth))
+    assert result["ok"] is False and "unreadable" in result["error"], result
+    entry = json.loads((unrel_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "owned", "unreadable state must not release the record"
+    (unrel_gpu / "pwm1_enable").write_text("1\n")
+    assert helper.restore_channel(str(unrel_gpu), 1, unrel_pci, str(unrel_journal),
+                                  str(unrel_auth))["ok"] is True
+    entry = json.loads((unrel_journal / "recovery.json").read_text())["entries"][0]
+    assert entry["status"] == "restored"
+
+    # Authorization changes are serialized with journal transactions: a
+    # revocation performed while a transaction would hold the lock is seen by
+    # the next transaction when it reads the record under that same lock, so
+    # the write fails closed on authorization instead of racing past it.
+    race_gpu, race_journal, race_pci = fresh_fixture("card-race", "0000:25:00.0")
+    race_auth = base / "auth-race"
+    write_auth_record(race_auth, {race_pci: [1]})
+    peer = open(race_journal / "journal.lock", "a+")
+    test_fcntl.flock(peer.fileno(), test_fcntl.LOCK_EX)
+    try:
+        # The revocation completes under the lock, exactly like the enable and
+        # disable flows do with their flock-wrapped record changes.
+        (race_auth / "authorization.json").unlink()
+    finally:
+        test_fcntl.flock(peer.fileno(), test_fcntl.LOCK_UN)
+        peer.close()
+    result = helper.write_max(str(race_gpu), 1, race_pci, str(race_journal),
+                              str(race_auth))
+    assert result["ok"] is False and "authorization" in result["error"], result
+    assert read_fan(race_gpu, 1) == (87, 2)
+    assert not (race_journal / "recovery.json").exists()
+
+    # The journal lock serializes the helper's fcntl.flock transactions with
+    # the enable/disable flows' /usr/bin/flock wrappers in both directions.
+    compat_dir = base / "lock-compat"
+    compat_journal = compat_dir / "journal"
+    compat_journal.mkdir(parents=True)
+    compat_gpu, _, compat_pci = fresh_fixture("card-compat", "0000:27:00.0")
+    compat_auth = compat_dir / "auth"
+    write_auth_record(compat_auth, {compat_pci: [1]})
+    flock_bin = shutil.which("flock")
+    if flock_bin:
+        # A flock(1) peer holding the lock blocks a helper transaction, which
+        # fails closed as busy instead of racing the authorization change.
+        peer = subprocess.Popen(
+            [flock_bin, "-w", "10", "--", str(compat_journal / "journal.lock"),
+             "sleep", "2"])
+        time.sleep(0.3)
+        result = helper.write_max(str(compat_gpu), 1, compat_pci,
+                                  str(compat_journal), str(compat_auth),
+                                  lock_timeout=0.3)
+        assert result["ok"] is False and "busy" in result["error"], result
+        assert read_fan(compat_gpu, 1) == (87, 2)
+        peer.wait(timeout=15)
+        # A helper fcntl.flock peer blocks a flock(1) command.
+        handle = open(compat_journal / "journal.lock", "a+")
+        test_fcntl.flock(handle.fileno(), test_fcntl.LOCK_EX)
+        try:
+            marker = compat_dir / "flock-ran"
+            proc = subprocess.run(
+                [flock_bin, "-w", "0.5", "--", str(compat_journal / "journal.lock"),
+                 "/usr/bin/touch", str(marker)],
+                capture_output=True, text=True, timeout=15)
+            assert proc.returncode != 0
+            assert not marker.exists(), "flock(1) ran despite the held lock"
+        finally:
+            test_fcntl.flock(handle.fileno(), test_fcntl.LOCK_UN)
+            handle.close()
+
+    # Privileged recovery settles only through the authoritative root journal.
+    # A partial-write fingerprint on a privileged channel (manual mode at the
+    # recorded original PWM) is restored by the helper and the journal entry is
+    # settled, instead of the user side settling the record while the journal
+    # stays pending.
+    pf_dir = base / "priv-partial-fingerprint"
+    pf_hwmon = pf_dir / "hwmon"
+    pf_pci = pf_dir / "pci" / "card0" / "0000:03:00.0"
+    pf_pci.mkdir(parents=True)
+    pf_gpu = make_gpu(pf_hwmon, "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                      device_target=pf_pci)
+    pf_helper, pf_mod = load_helper_module(pf_dir)
+    pf_journal = pf_dir / "recovery-journal"
+    pf_journal.mkdir()
+    pf_auth = pf_dir / "auth"
+    write_auth_record(pf_auth, {"0000:03:00.0": [1]})
+    # A genuine owned journal entry from a real write-max, then the fan placed
+    # at this feature's own partial-write fingerprint and made read-only.
+    assert pf_mod.write_max(str(pf_gpu), 1, "0000:03:00.0", str(pf_journal),
+                            str(pf_auth))["ok"] is True
+    set_fan(pf_gpu, 1, 87, 1)
+    (pf_gpu / "pwm1").chmod(0o444)
+    (pf_gpu / "pwm1_enable").chmod(0o444)
+    pf_bins = privileged_sudo(pf_dir / "bin", pf_dir, pf_helper, pf_journal,
+                              pf_auth, pf_dir / "sudo.log")
+    pf_env = {"AWTARCHY_THERMAL_HWMON_ROOT": pf_hwmon,
+              "PATH": str(pf_bins) + ":" + os.environ["PATH"],
+              "AWTARCHY_THERMAL_FAN_HELPER": str(pf_helper)}
+    pf_state = pf_dir / "state"
+    write_config(pf_state, True, ["hwmon0"])
+    (pf_state / "state.json").write_text(json.dumps({
+        "schema": 1, "updated": 1, "intervention": {"active": True, "since": 1,
+         "channels": [{"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+                       "directory": str(pf_gpu), "channel": 1,
+                       "original_enable": 2, "original_pwm": 87,
+                       "target_pwm": 255, "status": "unresolved", "since": 1}]}}))
+    result = thermal(pf_state, launcher_stub, "restore-owned", env=pf_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert read_fan(pf_gpu, 1) == (87, 2), "partial fingerprint was not restored"
+    journal_data = json.loads((pf_journal / "recovery.json").read_text())
+    assert journal_data["entries"][0]["status"] == "restored", journal_data["entries"]
+    record = intervention_channels(pf_state)[0]
+    assert record["status"] == "restored", record
+
+    # Privileged external-ownership detection settles the authoritative journal
+    # (released, without overwriting) and only then mirrors the settlement on
+    # the user-side record.
+    ex_dir = base / "priv-external"
+    ex_hwmon = ex_dir / "hwmon"
+    ex_pci = ex_dir / "pci" / "card0" / "0000:03:00.0"
+    ex_pci.mkdir(parents=True)
+    ex_gpu = make_gpu(ex_hwmon, "hwmon0", "amdgpu",
+                      temps={1: {"input": 96000, "crit": 100000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                      device_target=ex_pci)
+    (ex_gpu / "pwm1").chmod(0o444)
+    (ex_gpu / "pwm1_enable").chmod(0o444)
+    ex_helper, _ = load_helper_module(ex_dir)
+    ex_journal = ex_dir / "recovery-journal"
+    ex_journal.mkdir()
+    ex_auth = ex_dir / "auth"
+    write_auth_record(ex_auth, {"0000:03:00.0": [1]})
+    ex_bins = privileged_sudo(ex_dir / "bin", ex_dir, ex_helper, ex_journal,
+                              ex_auth, ex_dir / "sudo.log")
+    ex_env = {"AWTARCHY_THERMAL_HWMON_ROOT": ex_hwmon,
+              "THERMAL_BACKEND_FIXTURE": ex_dir / "backends.json",
+              "PATH": str(ex_bins) + ":" + os.environ["PATH"],
+              "AWTARCHY_THERMAL_FAN_HELPER": str(ex_helper)}
+    (ex_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    ex_state = ex_dir / "state"
+    write_config(ex_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    process = start_monitor(ex_state, launcher_stub, env=ex_env)
+    try:
+        latched = wait_until(lambda: fan_latch_confirmed(ex_state, ex_gpu, (1,)))
+        assert latched, "privileged-path latch failed"
+        assert read_fan(ex_gpu, 1) == (255, 1)
+        # External fan control takes the channel while the monitor runs.
+        (ex_gpu / "pwm1").chmod(0o644)
+        (ex_gpu / "pwm1_enable").chmod(0o644)
+        set_fan(ex_gpu, 1, 200, 2)
+        (ex_gpu / "pwm1").chmod(0o444)
+        (ex_gpu / "pwm1_enable").chmod(0o444)
+
+        def ex_journal_released():
+            path = ex_journal / "recovery.json"
+            if not path.exists():
+                return False
+            try:
+                entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
+            except (OSError, ValueError):
+                return False
+            return any(item.get("status") == "released" for item in entries)
+
+        settled = wait_until(ex_journal_released)
+        assert settled, "the journal entry was not settled through the authoritative journal"
+        mirrored = wait_until(lambda: any(
+            item.get("status") == "external" for item in intervention_channels(ex_state)))
+        assert mirrored, "the user-side record did not mirror the journal settlement"
+        assert read_fan(ex_gpu, 1) == (200, 2), "external change was overwritten"
+        snapshot = read_state(ex_state)
+        assert (snapshot.get("external_ownership") or {}).get("0000:03:00.0", {}).get("channels") == [1], snapshot
+    finally:
+        stop_monitor(process)
+
+    # A failed privileged intervention (write-max journaled the record, then
+    # the write failed and the fan stayed at its original settings) reconciles
+    # the journal through the authoritative helper instead of settling the
+    # user-side record while the journal stays owned.
+    ni_dir = base / "priv-not-intervened"
+    ni_hwmon = ni_dir / "hwmon"
+    ni_pci = ni_dir / "pci" / "card0" / "0000:03:00.0"
+    ni_pci.mkdir(parents=True)
+    ni_gpu = make_gpu(ni_hwmon, "hwmon0", "amdgpu",
+                      temps={1: {"input": 96000, "crit": 100000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                      device_target=ni_pci)
+    ni_helper, ni_mod = load_helper_module(ni_dir)
+    ni_journal = ni_dir / "recovery-journal"
+    ni_journal.mkdir()
+    ni_auth = ni_dir / "auth"
+    write_auth_record(ni_auth, {"0000:03:00.0": [1]})
+    # A genuine owned journal entry, then the fan returned to its original
+    # settings (the intervention never stuck) and made read-only.
+    assert ni_mod.write_max(str(ni_gpu), 1, "0000:03:00.0", str(ni_journal),
+                            str(ni_auth))["ok"] is True
+    set_fan(ni_gpu, 1, 87, 2)
+    (ni_gpu / "pwm1").chmod(0o444)
+    (ni_gpu / "pwm1_enable").chmod(0o444)
+    ni_bins = ni_dir / "bin"
+    ni_bins.mkdir(parents=True, exist_ok=True)
+    ni_sudo = ni_bins / "sudo"
+    ni_dispatcher = ni_dir / "helper-dispatcher.py"
+    ni_dispatcher.write_text(DISPATCHER_SOURCE)
+    ni_dispatcher.chmod(0o755)
+    ni_sudo_log = ni_dir / "sudo.log"
+    ni_sudo.write_text(
+        "#!/usr/bin/env bash\n"
+        "while [[ $# -gt 0 && \"$1\" == -* ]]; do shift; done\n"
+        "printf '%%s\\n' \"$*\" >> \"%s\"\n"
+        "op=\"$2\"; dir=\"$3\"; ch=\"$4\"; pci=\"$5\"\n"
+        "if [[ $# -eq 3 && $op == write-max && $dir == awtarchy-probe ]]; then\n"
+        "  echo '{\"ok\": false, \"error\": \"invalid fan helper arguments\"}'\n"
+        "  exit 1\n"
+        "fi\n"
+        "if [[ $op == write-max ]]; then\n"
+        "  # Simulate a privileged fan write that failed without changing the fan.\n"
+        "  echo '{\"ok\": false, \"error\": \"simulated privileged fan write failure\"}'\n"
+        "  exit 1\n"
+        "fi\n"
+        "if [[ $op == restore ]]; then\n"
+        "  chmod u+w \"$dir/pwm$ch\" \"$dir/pwm${ch}_enable\" 2>/dev/null || true\n"
+        "  python3 \"%s\" \"%s\" \"%s\" \"%s\" \"$op\" \"$dir\" \"$ch\" \"$pci\"\n"
+        "  rc=$?\n"
+        "  chmod u-w \"$dir/pwm$ch\" \"$dir/pwm${ch}_enable\" 2>/dev/null || true\n"
+        "  exit $rc\n"
+        "fi\n"
+        "exit 1\n" % (ni_sudo_log, ni_dispatcher, ni_helper, ni_journal, ni_auth))
+    ni_sudo.chmod(0o755)
+    ni_env = {"AWTARCHY_THERMAL_HWMON_ROOT": ni_hwmon,
+              "THERMAL_BACKEND_FIXTURE": ni_dir / "backends.json",
+              "PATH": str(ni_bins) + ":" + os.environ["PATH"],
+              "AWTARCHY_THERMAL_FAN_HELPER": str(ni_helper)}
+    (ni_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    ni_state = ni_dir / "state"
+    write_config(ni_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    result = thermal(ni_state, launcher_stub, "monitor", "--max-cycles", "4",
+                     env=ni_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    journal_data = json.loads((ni_journal / "recovery.json").read_text())
+    assert journal_data["entries"] and all(
+        item["status"] == "released" for item in journal_data["entries"]), journal_data["entries"]
+    records = intervention_channels(ni_state)
+    assert records and all(item["status"] == "not-intervened" for item in records), records
+    snapshot = read_state(ni_state)
+    assert any("left at its original settings" in note for note in snapshot["notes"]), snapshot["notes"]
+    assert read_fan(ni_gpu, 1) == (87, 2)
+
+    # A user-side actionable record whose journal entry was already settled by
+    # an earlier attempt mirrors the settled outcome instead of staying
+    # actionable forever: an externally controlled channel settles as external.
+    st_dir = base / "priv-settled-mirror"
+    st_hwmon = st_dir / "hwmon"
+    st_pci = st_dir / "pci" / "card0" / "0000:03:00.0"
+    st_pci.mkdir(parents=True)
+    st_gpu = make_gpu(st_hwmon, "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 200, "enable": 1, "max": 255, "rpm": 1000}},
+                      device_target=st_pci)
+    (st_gpu / "pwm1").chmod(0o444)
+    (st_gpu / "pwm1_enable").chmod(0o444)
+    st_helper, _ = load_helper_module(st_dir)
+    st_journal = st_dir / "recovery-journal"
+    st_journal.mkdir()
+    st_auth = st_dir / "auth"
+    write_auth_record(st_auth, {"0000:03:00.0": [1]})
+    helper.save_journal(str(st_journal), [
+        {"pci": "0000:03:00.0", "channel": 1, "directory": str(st_gpu),
+         "original_pwm": 87, "original_enable": 2, "target_pwm": 255,
+         "status": "released", "restored_at": 1},
+    ])
+    st_bins = privileged_sudo(st_dir / "bin", st_dir, st_helper, st_journal,
+                              st_auth, st_dir / "sudo.log")
+    st_env = {"AWTARCHY_THERMAL_HWMON_ROOT": st_hwmon,
+              "PATH": str(st_bins) + ":" + os.environ["PATH"],
+              "AWTARCHY_THERMAL_FAN_HELPER": str(st_helper)}
+    st_state = st_dir / "state"
+    write_config(st_state, True, ["hwmon0"])
+    (st_state / "state.json").write_text(json.dumps({
+        "schema": 1, "updated": 1, "intervention": {"active": True, "since": 1,
+         "channels": [{"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+                       "directory": str(st_gpu), "channel": 1,
+                       "original_enable": 2, "original_pwm": 87,
+                       "target_pwm": 255, "status": "unresolved", "since": 1}]}}))
+    result = thermal(st_state, launcher_stub, "restore-owned", env=st_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    record = intervention_channels(st_state)[0]
+    assert record["status"] == "external", record
+    journal_data = json.loads((st_journal / "recovery.json").read_text())
+    assert journal_data["entries"][0]["status"] == "released", journal_data["entries"]
+    assert read_fan(st_gpu, 1) == (200, 1), "external control was overwritten"
+
+    # Contract checks for the privileged bash flows that cannot run offline
+    # (they require real sudo and an interactive confirmation): the sudoers
+    # rule authorizes exactly the fixed fan operations and deliberately does
+    # NOT make reset-released a persistent passwordless capability (it runs
+    # only inside the enable transaction's authenticated sudo approval), an
+    # explicit enable resets the release state after staging, and the
+    # authorization install/revocation hold the journal lock so they can never
+    # race a privileged fan transaction.
+    cli_text = CLI.read_text(encoding="utf-8")
+    assert ('rule="${user} ALL=(root) NOPASSWD: ${helper_command} write-max *, '
+            '${helper_command} restore *, ${helper_command} pending"' in cli_text)
+    assert "${helper_command} pending, ${helper_command} reset-released" not in cli_text
+    assert 'sudo -n -- "$helper_command" reset-released' in cli_text
+    assert ('sudo /usr/bin/flock -w 5 -- "$auth_lock" /usr/bin/install -m 0600 '
+            '-o root -g root "$auth_tmp" "$auth_file"' in cli_text)
+    assert 'sudo -- "$helper_command" revoke-authorization' in cli_text
+    assert "pending, ${helper_command} revoke-authorization" not in cli_text
+
+    # Authorization cannot disappear while a recoverable channel is owned.
+    # A corrupt or unknown journal is also a blocker, rather than being
+    # interpreted as an empty/settled journal.
+    revoke_gpu, revoke_journal, revoke_pci = fresh_fixture("card-atomic-revoke", "0000:26:00.0")
+    write_auth_record(revoke_journal, {revoke_pci: [1]})
+    auth_record = revoke_journal / "authorization.json"
+    assert helper.write_max(str(revoke_gpu), 1, revoke_pci, str(revoke_journal),
+                            str(revoke_journal))["ok"]
+    assert not helper.revoke_authorization(str(revoke_journal))["ok"]
+    assert auth_record.exists()
+    assert helper.restore_channel(str(revoke_gpu), 1, revoke_pci, str(revoke_journal),
+                                  str(revoke_journal))["ok"]
+    journal_file = revoke_journal / "recovery.json"
+    valid = journal_file.read_bytes()
+    for bad in ({"schema": 1, "entries": [None]},
+                {"schema": 1, "entries": [{"status": "unknown"}]},
+                {"schema": 1, "entries": [{"status": "restored"}]}):
+        journal_file.write_text(json.dumps(bad))
+        assert not helper.revoke_authorization(str(revoke_journal))["ok"]
+        assert auth_record.exists()
+    journal_file.write_bytes(valid)
+    handle = open(revoke_journal / "journal.lock", "a+")
+    test_fcntl.flock(handle.fileno(), test_fcntl.LOCK_EX)
+    try:
+        assert not helper.revoke_authorization(str(revoke_journal), lock_timeout=0.2)["ok"]
+        assert auth_record.exists()
+    finally:
+        handle.close()
+    assert helper.revoke_authorization(str(revoke_journal))["ok"]
+    assert not auth_record.exists()
+    assert not helper.write_max(str(revoke_gpu), 1, revoke_pci,
+                                str(revoke_journal), str(revoke_journal))["ok"]
+
+    # ------------------------------------------------------------------
+    # CLI-level fail-closed behavior: with multiple fan-control GPUs and no
+    # explicit --gpu selection, enable refuses instead of guessing backend
+    # attribution; a privilege-requiring enable never attempts sudo without
+    # an interactive terminal; policy argument validation never reaches the
+    # fan path.
+    # ------------------------------------------------------------------
+    ambiguity_dir = base / "cli-ambiguity"
+    ambiguity_hwmon = ambiguity_dir / "hwmon"
+    for entry in ("hwmon0", "hwmon1"):
+        make_gpu(ambiguity_hwmon, entry, "amdgpu",
+                 temps={1: {"input": 50000, "crit": 100000}},
+                 fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    cli_home = ambiguity_dir / "home"
+    cli_home.mkdir(parents=True)
+    cli_state = ambiguity_dir / "state"
+    cli_env = os.environ.copy()
+    cli_env.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
+    cli_env.update({"HOME": str(cli_home), "XDG_STATE_HOME": str(cli_state),
+                    "AWTARCHY_THERMAL_HWMON_ROOT": str(ambiguity_hwmon)})
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "enable"],
+                            env=cli_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    assert "cannot be attributed" in result.stdout + result.stderr, result.stdout + result.stderr
+    # No configuration or fan state was created by the refused enable.
+    assert not (cli_state / "awtarchy/ai-thermal/thermal-protection.json").exists()
+    for entry in ("hwmon0", "hwmon1"):
+        assert read_fan(ambiguity_hwmon / entry, 1) == (87, 2)
+    # A single GPU needing the privileged helper cannot be enabled without an
+    # interactive terminal: it fails closed before any sudo or config write.
+    sudo_dir = base / "cli-needs-sudo"
+    sudo_hwmon = sudo_dir / "hwmon"
+    sudo_gpu = make_gpu(sudo_hwmon, "hwmon0", "amdgpu",
+                        temps={1: {"input": 50000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    (sudo_gpu / "pwm1").chmod(0o444)
+    (sudo_gpu / "pwm1_enable").chmod(0o444)
+    sudo_home = sudo_dir / "home"
+    sudo_home.mkdir(parents=True)
+    sudo_state = sudo_dir / "state"
+    sudo_env = os.environ.copy()
+    sudo_env.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
+    sudo_env.update({"HOME": str(sudo_home), "XDG_STATE_HOME": str(sudo_state),
+                     "AWTARCHY_THERMAL_HWMON_ROOT": str(sudo_hwmon)})
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "enable", "--gpu", "hwmon0"],
+                            env=sudo_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    combined = result.stdout + result.stderr
+    assert "cannot authorize the helper install" in combined, combined
+    assert not (sudo_state / "awtarchy/ai-thermal/thermal-protection.json").exists()
+    assert read_fan(sudo_gpu, 1) == (87, 2)
+    # Policy argument-count validation fails closed through the CLI as well.
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "policy", "set", "warn_offset"],
+                            env=cli_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode != 0 and "Usage" in result.stdout + result.stderr
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "policy", "set", "warn_offset", "31"],
+                            env=cli_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    assert not (cli_state / "awtarchy/ai-thermal/thermal-protection.json").exists()
+
+print("thermal protection fixtures verified")

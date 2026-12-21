@@ -1292,6 +1292,14 @@ clear_workspace_overrides() {
     commit_tmp
 }
 
+set_ai_bar_visible() {
+    local visible
+    visible="$(parse_bool "$1" 'AI bar visibility')"
+    new_tmp
+    jq --argjson visible "$visible" '.ai_bar_visible = $visible' "$STATE_FILE" >"$TMP_FILE"
+    commit_tmp
+}
+
 set_bar_workspace_visible() {
     local workspace="$1" value="$2" visible
     validate_int_range "$workspace" 1 10 'workspace'
@@ -1542,13 +1550,14 @@ flyout_key() {
         network) printf 'network_views\n' ;;
         bluetooth) printf 'bluetooth_views\n' ;;
         battery) printf 'battery_views\n' ;;
+        ai) printf 'ai_views\n' ;;
         *) printf 'invalid flyout: %s\n' "$1" >&2; exit 2 ;;
     esac
 }
 
 capture_key() {
     case "$1" in
-        clipboard|notifications|launcher|network|bluetooth|battery) printf '%s\n' "$1" ;;
+        clipboard|notifications|launcher|network|bluetooth|battery|ai) printf '%s\n' "$1" ;;
         quick-settings) printf 'quick_settings\n' ;;
         *) printf 'invalid capture surface: %s\n' "$1" >&2; exit 2 ;;
     esac
@@ -1896,6 +1905,26 @@ copy_quick_settings_layout() {
     commit_tmp
 }
 
+save_quick_settings_preset() {
+    local name="$1" order_json="$2" hidden_json="$3"
+    [[ "$name" =~ ^[a-zA-Z0-9][a-zA-Z0-9\ _.-]{0,47}$ ]] || {
+        printf 'invalid layout preset name\n' >&2; exit 2;
+    }
+    validate_quick_settings_layout "$order_json" "$hidden_json"
+    new_tmp
+    jq -e --arg name "$name" --argjson order "$order_json" --argjson hidden "$hidden_json" '
+        .quick_settings_layout_presets = (if (.quick_settings_layout_presets | type) == "object"
+            then .quick_settings_layout_presets else {} end)
+        | if (.quick_settings_layout_presets | has($name))
+            then error("layout preset already exists")
+          elif (.quick_settings_layout_presets | length) >= 32
+            then error("too many layout presets")
+          else .quick_settings_layout_presets[$name] = {order:$order, hidden:$hidden, save_version:1}
+          end
+    ' "$STATE_FILE" >"$TMP_FILE"
+    commit_tmp
+}
+
 reset_quick_settings_layout() {
     local monitor="$1"
     [[ -n "$monitor" ]] || { printf 'monitor is required\n' >&2; exit 2; }
@@ -2155,6 +2184,10 @@ case "$cmd" in
     clear-workspace-custom-label)
         clear_workspace_custom_label
         ;;
+    set-ai-bar-visible)
+        [[ $# -eq 2 ]] || exit 2
+        set_ai_bar_visible "$2"
+        ;;
     set-bar-workspace-visible)
         [[ -n ${2:-} && -n ${3:-} ]] || exit 2
         set_bar_workspace_visible "$2" "$3"
@@ -2254,6 +2287,10 @@ case "$cmd" in
         [[ -n ${2:-} && -n ${3:-} && -n ${4:-} ]] || exit 2
         copy_quick_settings_layout "$2" "$3" "${@:4}"
         ;;
+    save-quick-settings-preset)
+        [[ $# -eq 4 ]] || exit 2
+        save_quick_settings_preset "$2" "$3" "$4"
+        ;;
     reset-quick-settings-layout)
         [[ -n ${2:-} ]] || exit 2
         reset_quick_settings_layout "$2"
@@ -2285,7 +2322,7 @@ case "$cmd" in
         reset_defaults
         ;;
     *)
-        printf 'usage: %s {set-cursor-theme <ice|classic>|set-lockscreen-animation <random|swarm|edges|center|split|off>|set-lockscreen-entry-transition <fade|pixel|edges|wipe>|set-lockscreen-logo-physics-hz <30|60|90>|set-lockscreen-visualizer-enabled <true|false>|set-lockscreen-background-opacity <0-100>|set-lockscreen-audio-reactive <true|false>|set-lockscreen-mouse-interactive <true|false>|set-lockscreen-show-logo <true|false>|set-lockscreen-show-time <true|false>|set-lockscreen-show-date <true|false>|set-lockscreen-show-username <true|false>|set-lockscreen-show-weather <true|false>|set-lockscreen-background <black|wallpaper|color>|set-lockscreen-background-color <#RRGGBB>|set-lockscreen-wallpaper <absolute_path>|set-lockscreen-weather-location <location>|save-lockscreen-layout <json>|save-lockscreen-editor <layout_json> <visibility_json> <background> <background_color> <wallpaper_path>|reset-lockscreen-presentation|set-workspace-numbers <true|false>|set-bar-workspace-visible <1-10> <true|false>|set-workspace-icon-style <style>|set-workspace-style <legacy-style>|set-workspace-custom-label <label>|clear-workspace-custom-label|set-workspace-override <1-10> <label>|clear-workspace-override <1-10>|clear-workspace-overrides|set-launcher-icon <label>|reset-launcher-icon|reset-workspace-icons|reset-bar-icons|save-view <MON> <width> <height> <text_percent> <icon_percent> <centered> [capture_allowed]|save-flyout <TYPE> <MON> <width> <height> <text_percent> <icon_percent> <capture_allowed> [popup_limit]|set-update-notifications <true|false>|set-clock-date <MON> <true|false>|set-notification-popup-limit <1-20>|set-notification-popup-position <MON> <automatic|top-left|top-center|top-right|bottom-left|bottom-center|bottom-right>|copy-flyout <TYPE> <width> <height> <text_percent> <icon_percent> <MON>...|reset-flyout <TYPE> <MON>|set-capture <TYPE> <true|false>|save-quick-settings-layout <MON> <order_json> <hidden_json>|copy-quick-settings-layout <order_json> <hidden_json> <MON>...|reset-quick-settings-layout <MON>|lock-size <MON> <width> <height>|unlock-size <MON>|set-scales <MON> <text_percent> <icon_percent>|set-centered <MON> <true|false>|copy-view <width> <height> <text_percent> <icon_percent> <MON>...|reset-monitor <MON>|reset-all|reset-locks|set <field> <value>|set-size <width> <height>|set-all <width> <height> <text_size> <icon_size>|reset}\n' "${0##*/}" >&2
+        printf 'usage: %s {set-cursor-theme <ice|classic>|set-lockscreen-animation <random|swarm|edges|center|split|off>|set-lockscreen-entry-transition <fade|pixel|edges|wipe>|set-lockscreen-logo-physics-hz <30|60|90>|set-lockscreen-visualizer-enabled <true|false>|set-lockscreen-background-opacity <0-100>|set-lockscreen-audio-reactive <true|false>|set-lockscreen-mouse-interactive <true|false>|set-lockscreen-show-logo <true|false>|set-lockscreen-show-time <true|false>|set-lockscreen-show-date <true|false>|set-lockscreen-show-username <true|false>|set-lockscreen-show-weather <true|false>|set-lockscreen-background <black|wallpaper|color>|set-lockscreen-background-color <#RRGGBB>|set-lockscreen-wallpaper <absolute_path>|set-lockscreen-weather-location <location>|save-lockscreen-layout <json>|save-lockscreen-editor <layout_json> <visibility_json> <background> <background_color> <wallpaper_path>|reset-lockscreen-presentation|set-workspace-numbers <true|false>|set-ai-bar-visible <true|false>|set-bar-workspace-visible <1-10> <true|false>|set-workspace-icon-style <style>|set-workspace-style <legacy-style>|set-workspace-custom-label <label>|clear-workspace-custom-label|set-workspace-override <1-10> <label>|clear-workspace-override <1-10>|clear-workspace-overrides|set-launcher-icon <label>|reset-launcher-icon|reset-workspace-icons|reset-bar-icons|save-view <MON> <width> <height> <text_percent> <icon_percent> <centered> [capture_allowed]|save-flyout <TYPE> <MON> <width> <height> <text_percent> <icon_percent> <capture_allowed> [popup_limit]|set-update-notifications <true|false>|set-clock-date <MON> <true|false>|set-notification-popup-limit <1-20>|set-notification-popup-position <MON> <automatic|top-left|top-center|top-right|bottom-left|bottom-center|bottom-right>|copy-flyout <TYPE> <width> <height> <text_percent> <icon_percent> <MON>...|reset-flyout <TYPE> <MON>|set-capture <TYPE> <true|false>|save-quick-settings-layout <MON> <order_json> <hidden_json>|copy-quick-settings-layout <order_json> <hidden_json> <MON>...|save-quick-settings-preset <NAME> <order_json> <hidden_json>|reset-quick-settings-layout <MON>|lock-size <MON> <width> <height>|unlock-size <MON>|set-scales <MON> <text_percent> <icon_percent>|set-centered <MON> <true|false>|copy-view <width> <height> <text_percent> <icon_percent> <MON>...|reset-monitor <MON>|reset-all|reset-locks|set <field> <value>|set-size <width> <height>|set-all <width> <height> <text_size> <icon_size>|reset}\n' "${0##*/}" >&2
         exit 2
         ;;
 esac

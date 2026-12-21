@@ -13,6 +13,7 @@ Item {
     property bool popupHovered: false
     readonly property bool idleControl: ["", "", ""].indexOf(
         String(anchorItem ? anchorItem.label : "")) >= 0
+    readonly property bool aiControl: String(anchorItem ? anchorItem.label : "") === "󰚩"
     readonly property string barPosition: {
         const item = anchorItem;
         const monitorName = item && item.monitorName ? String(item.monitorName) : "";
@@ -75,10 +76,10 @@ Item {
         color: "transparent"
         surfaceFormat.opaque: false
         implicitWidth: root.idleControl
-            ? 340
-            : Math.min(360, Math.max(72, tooltipText.implicitWidth + 18))
+            ? 480
+            : root.aiControl ? 360 : Math.min(360, Math.max(72, tooltipText.implicitWidth + 18))
         implicitHeight: root.idleControl
-            ? 166
+            ? 236
             : Math.max(28, tooltipText.implicitHeight + 10)
 
         // Normal tooltips remain visual-only and click-through. The idle-eye
@@ -110,12 +111,14 @@ Item {
             Text {
                 id: tooltipText
                 anchors.centerIn: parent
+                width: root.aiControl ? Math.max(1, popup.width - 18) : implicitWidth
                 visible: !root.idleControl
                 text: root.text
                 color: Theme.foreground
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
-                horizontalAlignment: Text.AlignHCenter
+                horizontalAlignment: root.aiControl ? Text.AlignLeft : Text.AlignHCenter
+                wrapMode: root.aiControl ? Text.Wrap : Text.NoWrap
                 verticalAlignment: Text.AlignVCenter
             }
 
@@ -150,7 +153,9 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Keeps the session unlocked and displays on after 4 hours idle."
+                            text: SystemState.idleDisplayTimeoutAllowed
+                                ? "Displays may still power off at the normal idle timeout; automatic sleep stays blocked."
+                                : "Keeps the session unlocked and displays on after 4 hours idle."
                             color: Theme.muted
                             font.family: Theme.fontFamily
                             font.pixelSize: 10
@@ -233,8 +238,9 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: SystemState.idleMode === "keep-awake" ? "Keep Awake: On" : "Keep Awake: Off"
-                            color: Theme.foreground
+                            text: SystemState.idleBroken ? "Keep Awake: status unavailable"
+                                : (SystemState.idleMode === "keep-awake" ? "Keep Awake: On" : "Keep Awake: Off")
+                            color: SystemState.idleBroken ? Theme.urgent : Theme.foreground
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
                             font.bold: true
@@ -242,14 +248,87 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: SystemState.idleMode === "always-awake"
-                                ? "Recommended: click the eye to disable Always Awake. Click again for normal Keep Awake."
-                                : "Recommended: click the eye to toggle Keep Awake. The 4-hour safety stays active."
+                            text: SystemState.idleBroken
+                                ? "Idle status could not be verified, so sleep protection is unknown. Click the eye to retry Keep Awake."
+                                : (SystemState.idleMode === "always-awake"
+                                    ? "Recommended: click the eye to disable Always Awake. Click again for normal Keep Awake."
+                                    : "Recommended: click the eye to toggle Keep Awake. The 4-hour safety stays active.")
                             color: Theme.muted
                             font.family: Theme.fontFamily
                             font.pixelSize: 10
                             wrapMode: Text.Wrap
                         }
+                    }
+
+                    // Issue #70: explicit persistent preference letting the
+                    // normal display-off timeout run while the idle inhibitor
+                    // keeps blocking automatic system sleep.
+                    Rectangle {
+                        Layout.row: 3
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 28
+                        color: displayTimeoutMouse.containsMouse
+                            ? Theme.strongHover
+                            : (SystemState.idleDisplayTimeoutAllowed
+                                ? Theme.subtleActive : Theme.subtleHover)
+                        radius: 0
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.preferredWidth: 12
+                                Layout.preferredHeight: 12
+                                Layout.alignment: Qt.AlignVCenter
+                                color: SystemState.idleDisplayTimeoutAllowed
+                                    ? Theme.active : "transparent"
+                                border.width: 1
+                                border.color: SystemState.idleDisplayTimeoutAllowed
+                                    ? Theme.active : Theme.muted
+                                radius: 0
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Allow screen timeout while idle inhibitor is on"
+                                color: Theme.foreground
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                text: SystemState.idleDisplayTimeoutAllowed ? "On" : "Off"
+                                color: SystemState.idleDisplayTimeoutAllowed
+                                    ? Theme.foreground : Theme.muted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                font.bold: true
+                            }
+                        }
+
+                        MouseArea {
+                            id: displayTimeoutMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            acceptedButtons: Qt.LeftButton
+                            onClicked: SystemState.setIdleDisplayTimeoutAllowed(
+                                !SystemState.idleDisplayTimeoutAllowed)
+                        }
+                    }
+
+                    Text {
+                        Layout.row: 4
+                        Layout.fillWidth: true
+                        text: "While Keep Awake or Always Awake is active: displays follow the normal idle timeout; the system stays awake and idle suspend remains blocked."
+                        color: Theme.muted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
+                        wrapMode: Text.Wrap
                     }
                 }
             }

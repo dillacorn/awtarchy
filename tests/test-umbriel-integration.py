@@ -40,6 +40,7 @@ assert position_module.find_vpn_window([valid_vpn], "HDMI-A-1") is None
 assert position_module.anchors_for("launcher", "top", -1, 1920) == ("top_left", 0, 0)
 assert position_module.anchors_for("quick-settings", "bottom", -1, 1920) == ("bottom", 0, 0)
 assert position_module.anchors_for("network", "top", -1, 1920) == ("top_right", 8, 0)
+assert position_module.anchors_for("ai", "bottom", -1, 1920) == ("bottom_right", 8, 0)
 assert position_module.anchors_for("notifications", "top", 1850, 1920) == ("top_right", 70, 0)
 # Live layout changes use the exact Pending title; opening common surfaces
 # uses the native first-frame rule without executing a placement command.
@@ -307,7 +308,7 @@ assert protected_shell["title_bar"] == "off"
 # differs. Never broaden the Public capture exception or include the VPN
 # in this fallback. Normal native positioning rules remain authoritative.
 fallback_pattern = (
-    "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
+    "^Awtarchy Flyout (launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|ai) "
     "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center) "
     "(Pending|Protected|Public)$"
 )
@@ -322,7 +323,7 @@ assert fallback["title_bar"] == "off"
 assert fallback["block_capture"] is True
 assert fallback["border_width"] == fallback["outer_border_width"] == 0
 for role in ("launcher", "clipboard", "notifications", "quick-settings",
-             "network", "bluetooth", "battery"):
+             "network", "bluetooth", "battery", "ai"):
     for placement in position_module.POSITIONS:
         for state in ("Pending", "Protected", "Public"):
             assert re.fullmatch(fallback_pattern, f"Awtarchy Flyout {role} {placement} {state}")
@@ -342,7 +343,7 @@ assert config["window_rule"].index(theme_manager) > config["window_rule"].index(
 assert theme_manager["default_floating"] is True
 public_eye = next(r for r in public_rules if r is not theme_manager)
 assert public_eye["match"]["title"] == (
-    "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
+    "^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|ai) "
     "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
     "|vpn (center|top|bottom|left|right|top-center|bottom-center|"
     "left-center|right-center)) Public$")
@@ -380,7 +381,7 @@ for placement, (anchor, x, y) in vpn_initial_positions.items():
 for regex, sample_role in (
         ("launcher", "launcher"),
         ("clipboard|quick-settings", "quick-settings"),
-        ("network|bluetooth|battery", "network")):
+        ("network|bluetooth|battery|ai", "network")):
     for placement in position_module.POSITIONS:
         anchor, x, y = position_module.anchors_for(sample_role, placement, -1, 1920)
         rule = [r for r in config["window_rule"]
@@ -396,7 +397,7 @@ pending_rules = [r for r in config["window_rule"]
 assert len(pending_rules) == 1 and pending_rules[0]["opacity"] == 0.0
 assert pending_rules[0]["match"] == {
     "app_id": "^awtarchy-umbriel-quickshell$",
-    "title": ("^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery) "
+    "title": ("^Awtarchy Flyout ((launcher|clipboard|notifications|quick-settings|network|bluetooth|battery|ai) "
               "(center|top|bottom|left|right|top-center|bottom-center|left-center|right-center)"
               "|vpn (center|top|bottom|left|right|top-center|bottom-center|"
               "left-center|right-center)) Pending$"),
@@ -756,6 +757,7 @@ with tempfile.TemporaryDirectory(prefix="umbriel-integration-test-") as temp:
         "QuickSettings.qml": "quick-settings",
         "BluetoothMenu.qml": "bluetooth",
         "BatteryMenu.qml": "battery",
+        "AiMenu.qml": "ai",
     }
     for surface, role in flyout_roles.items():
         qml = (rendered / surface).read_text()

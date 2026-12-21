@@ -14,6 +14,7 @@ import subprocess
 import termios
 import textwrap
 import time
+import unicodedata
 from typing import Callable, Optional
 
 APP_ID = "awtarchy-polkit-agent"
@@ -55,6 +56,24 @@ def spinner_text(index: int) -> str:
     return f"Authenticating {SPINNER_FRAMES[index % len(SPINNER_FRAMES)]}"
 
 
+# Backend-provided strings (polkit messages, vendor/description metadata,
+# identity labels, prompts, status text) must never carry terminal control or
+# Unicode format characters into the authentication window: an injected CSI/
+# OSC sequence could spoof prompts or write to the clipboard via OSC 52.
+_STRIP_DISPLAY_CATEGORIES = frozenset(("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
+
+
+def sanitize_display_text(value: str) -> str:
+    """Remove control, format, surrogate, private-use and unassigned
+    characters (plus line/paragraph separators) from display text."""
+    if not value:
+        return ""
+    return "".join(
+        char for char in value
+        if unicodedata.category(char) not in _STRIP_DISPLAY_CATEGORIES
+    )
+
+
 def send_packet(sock: socket.socket, payload: dict) -> None:
     """Send one bounded JSON object over an AF_UNIX SOCK_SEQPACKET socket."""
     if not isinstance(payload, dict) or not isinstance(payload.get("type"), str):
@@ -93,7 +112,9 @@ def journal_message(priority: str, message: str) -> None:
             [SYSTEMD_CAT, "--identifier=awtarchy-polkit-agent-tui", f"--priority={priority}"],
             input=f"{message}\n",
             text=True,
-            stdin=subprocess.DEVNULL,
+            # No stdin=DEVNULL here: passing both it and input= makes
+            # subprocess.run raise ValueError, which the guard below does
+            # not catch and would print a traceback into the auth buffer.
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"},
@@ -268,7 +289,15 @@ class TerminalUI:
         if self.raw_active:
             return
         attrs = termios.tcgetattr(self.tty_fd)
-        attrs[3] &= ~(termios.ECHO | termios.ICANON)
+        # Clear ISIG alongside ECHO/ICANON: the input parser maps Ctrl+C
+        # (0x03) to the graceful escape/cancel path, but with ISIG on the
+        # line discipline delivers SIGINT instead of the byte, raising an
+        # uncaught KeyboardInterrupt and printing a traceback into the
+        # authentication buffer. Clearing ISIG also disables Ctrl+Z and
+        # Ctrl+\ for this dedicated transient window, which is intended:
+        # stray keys must not suspend or kill the authentication frontend.
+        # The saved termios is restored on close.
+        attrs[3] &= ~(termios.ECHO | termios.ICANON | termios.ISIG)
         attrs[6][termios.VMIN] = 1
         attrs[6][termios.VTIME] = 0
         termios.tcsetattr(self.tty_fd, termios.TCSANOW, attrs)
@@ -461,11 +490,11 @@ class TerminalUI:
         identity_index: int,
     ) -> None:
         self.clear_secret()
-        self.action_id = action_id
-        self.message = message or "Authentication is required."
-        self.vendor = vendor or "Unavailable"
-        self.description = description or "Unavailable"
-        self.identities = list(identities)
+        self.action_id = sanitize_display_text(action_id)
+        self.message = sanitize_display_text(message) or "Authentication is required."
+        self.vendor = sanitize_display_text(vendor) or "Unavailable"
+        self.description = sanitize_display_text(description) or "Unavailable"
+        self.identities = [sanitize_display_text(item) for item in identities]
         self.identity_index = max(0, min(identity_index, max(0, len(self.identities) - 1)))
         self.prompt = "Password:"
         self.echo_on = False
@@ -489,7 +518,7 @@ class TerminalUI:
 
     def set_prompt(self, prompt: str, echo_on: bool) -> None:
         self.clear_secret()
-        self.prompt = (prompt or "Password:").strip() or "Password:"
+        self.prompt = sanitize_display_text(prompt or "Password:").strip() or "Password:"
         self.echo_on = bool(echo_on)
         if not self.authenticating:
             self.status = ""
@@ -501,7 +530,7 @@ class TerminalUI:
     def set_status(self, message: str) -> None:
         self.authenticating = False
         self.spinner_index = 0
-        self.status = message or ""
+        self.status = sanitize_display_text(message)
         self.status_error = False
         if self.visible:
             self.render()
@@ -510,7 +539,7 @@ class TerminalUI:
         self.clear_secret()
         self.authenticating = False
         self.spinner_index = 0
-        self.status = message or "Authentication failed."
+        self.status = sanitize_display_text(message) or "Authentication failed."
         self.status_error = True
         self.focus = 0
         if self.visible:
@@ -902,6 +931,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         return run_frontend(args.ipc_fd)
+    except KeyboardInterrupt:
+        # ISIG is cleared in raw mode, so an interrupt can only arrive from
+        # outside the terminal. Never surface a traceback in the
+        # authentication buffer; the backend cancels the pending request
+        # when the frontend exits.
+        journal_message("err", "transient frontend interrupted; cancelling request")
+        return 78
     except Exception as exc:
         journal_message("err", f"transient frontend failed: {type(exc).__name__}: {exc}")
         return 78

@@ -172,6 +172,8 @@ ShellRoot {
             return BluetoothMenu;
         if (surface === "battery")
             return BatteryMenu;
+        if (surface === "ai")
+            return AiMenu;
         return null;
     }
 
@@ -239,6 +241,7 @@ ShellRoot {
     readonly property bool networkReady: NetworkMenu !== null
     readonly property bool bluetoothReady: BluetoothMenu !== null
     readonly property bool batteryReady: BatteryMenu !== null
+    readonly property bool aiReady: AiMenu !== null
     readonly property bool powerReady: PowerMenu !== null
     readonly property bool themesReady: ThemePicker !== null
     readonly property bool lockscreenEditorReady: LockscreenEditor !== null

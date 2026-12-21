@@ -59,6 +59,7 @@ NODE
 flyouts=(
   Launcher.qml
   QuickSettings.qml
+  AiMenu.qml
   NetworkMenu.qml
   BluetoothMenu.qml
   BatteryMenu.qml

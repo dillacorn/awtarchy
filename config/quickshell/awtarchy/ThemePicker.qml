@@ -179,15 +179,35 @@ Singleton {
     property string wallpaperThemeName: ""
     property string wallpaperThemeLabel: ""
     property string wallpaperOutputName: ""
+    // True once the user picks an output manually; the host-screen default
+    // and single-display fallback must never override an explicit choice.
+    property bool wallpaperOutputTouched: false
     property var wallpaperAssociations: ({})
     property var wallpaperOutputs: []
     property string wallpaperInfoError: ""
     property var wallpaperAssets: []
     property var pendingWallpaperAction: null
     property string selectedWallpaperAsset: ""
+    // Back-navigation state for the wallpaper browser: the manager selection
+    // and grid scroll captured when the browser opens, restored on close.
+    property string wallpaperReturnName: ""
+    property real wallpaperReturnScroll: 0
     onWallpaperThemeNameChanged: {
         pendingWallpaperAction = null;
         selectedWallpaperAsset = "";
+        if (!wallpaperThemeName.length && wallpaperReturnName.length) {
+            const values = filteredThemes();
+            const index = values.findIndex(theme => String(theme.name || "") === wallpaperReturnName);
+            const scroll = wallpaperReturnScroll;
+            wallpaperReturnName = "";
+            if (index >= 0) {
+                selectedIndex = index;
+                Qt.callLater(() => {
+                    if (pickerWindow.visible && themeGrid.count > 0)
+                        themeGrid.contentY = scroll;
+                });
+            }
+        }
     }
     onWallpaperOutputNameChanged: {
         pendingWallpaperAction = null;
@@ -229,6 +249,8 @@ Singleton {
     property string reselectName: ""
     property string contextThemeName: ""
     readonly property var contextTheme: themes.find(theme => theme.name === contextThemeName) || null
+    property string hoveredThemeName: ""
+    property string uninstallTargetName: ""
     property var fontChoices: []
     property string editorThemeName: ""
     property string editorThemeKind: ""
@@ -349,6 +371,24 @@ Singleton {
         return Math.min(count - 1, targetRow * columns + col);
     }
 
+    function gridRowAtViewportY(y) {
+        const point = themeGrid.mapToItem(themeGrid.contentItem, 0, y);
+        return Math.max(0, Math.floor((point.y - themeGrid.originY) / themeGrid.cellHeight));
+    }
+
+    function firstVisibleIndex() {
+        if (displayedThemes.length === 0 || themeGrid.columnCount < 1)
+            return -1;
+        return Math.min(displayedThemes.length - 1, gridRowAtViewportY(0) * themeGrid.columnCount);
+    }
+
+    function selectionVisible() {
+        if (selectedIndex < 0 || themeGrid.columnCount < 1)
+            return true;
+        const row = Math.floor(selectedIndex / themeGrid.columnCount);
+        return row >= gridRowAtViewportY(0) && row <= gridRowAtViewportY(Math.max(0, themeGrid.height - 1));
+    }
+
     function navigateGrid(event) {
         if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
             event.accepted = true;
@@ -362,6 +402,13 @@ Singleton {
         const dy = event.key === Qt.Key_Up ? -1 : (event.key === Qt.Key_Down ? 1 : 0);
         if (dx || dy) {
             event.accepted = true;
+            // After a manual scroll the selection may sit off-screen; resume
+            // navigation from the row the user is actually looking at.
+            if (!shift && !selectionVisible()) {
+                const visible = firstVisibleIndex();
+                if (visible >= 0)
+                    selectedIndex = visible;
+            }
             const next = gridNeighbor(selectedIndex, displayedThemes.length, themeGrid.columnCount, dx, dy);
             if (shift) {
                 if (canReorder && !draggedThemeName.length && next >= 0 && selectedTheme())
@@ -390,9 +437,25 @@ Singleton {
     }
 
     function browserShortcut(event) {
-        if (search.activeFocus || urlInput.activeFocus || fontsMenu.visible || appColorsMenu.visible || customizationMenu.visible
-                || themeWallpaperMenu.visible || contextMenu.visible || shortcutsMenu.visible || draggedThemeName.length)
+        // Every text-entry surface (search, URL, fonts, customization) is
+        // covered here so single-letter shortcuts never fire while typing.
+        if (search.activeFocus || urlInput.activeFocus
+                || fontsMenu.visible || appColorsMenu.visible || customizationMenu.visible
+                || contextMenu.visible || shortcutsMenu.visible
+                || uninstallConfirmMenu.visible || draggedThemeName.length)
             return;
+        if (themeWallpaperMenu.visible) {
+            // Inside the wallpaper browser, Q and B go back to the theme
+            // manager; dismissTop() closes any nested dialog first and
+            // restores the captured selection and scroll. Other letters,
+            // including repeats, stay inert so the browser never leaks
+            // manager shortcuts.
+            if ((event.key === Qt.Key_Q || event.key === Qt.Key_B) && !event.isAutoRepeat) {
+                event.accepted = true;
+                dismissTop();
+            }
+            return;
+        }
         if (event.key === Qt.Key_Question && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
             shortcutsMenu.open();
             event.accepted = true;
@@ -410,6 +473,13 @@ Singleton {
         case Qt.Key_O: Quickshell.execDetached(["xdg-open", "https://themes.omarchy.org/"]); break;
         case Qt.Key_E: if (!busy && !browseMode) editSelected(); break;
         case Qt.Key_W: if (!busy && !browseMode) openWallpaperAssociations(); break;
+        case Qt.Key_U:
+            if (!busy && !browseMode) {
+                const target = uninstallTarget();
+                if (target)
+                    requestUninstall(String(target.name || ""));
+            }
+            break;
         default: return;
         }
         event.accepted = true;
@@ -495,6 +565,51 @@ Singleton {
         manage(kind, args);
     }
 
+    // Removal always passes through the confirmation dialog; the engine keeps
+    // the active-theme and cross-session safeguards inside session-remove.
+    function adjacentThemeName(name) {
+        const index = themes.findIndex(theme => theme.name === name);
+        if (index < 0)
+            return "";
+        const next = index + 1 < themes.length ? themes[index + 1] : (index > 0 ? themes[index - 1] : null);
+        return next ? String(next.name || "") : "";
+    }
+
+    function uninstallTarget() {
+        if (hoveredThemeName.length > 0) {
+            const hovered = themes.find(theme => theme.name === hoveredThemeName);
+            if (hovered)
+                return hovered;
+        }
+        return selectedTheme();
+    }
+
+    function requestUninstall(name) {
+        if (busy || browseMode || !name.length)
+            return;
+        const item = themes.find(theme => theme.name === name);
+        if (!item || item.kind === "stock" || !item.colors)
+            return;
+        const index = displayedThemes.findIndex(theme => theme.name === name);
+        if (index >= 0)
+            selectIndex(index);
+        uninstallTargetName = name;
+    }
+
+    function cancelUninstall() {
+        uninstallTargetName = "";
+    }
+
+    function confirmUninstall() {
+        const name = uninstallTargetName;
+        uninstallTargetName = "";
+        if (!name.length || busy || browseMode)
+            return;
+        reselectName = adjacentThemeName(name);
+        manage("remove", ["session-remove", name, "--fallback", previousThemeName]);
+        Qt.callLater(() => themeGrid.forceActiveFocus());
+    }
+
     function chooseContextPreview() {
         const name = contextThemeName;
         contextMenu.close();
@@ -510,6 +625,10 @@ Singleton {
                 combo.popup.close();
                 return;
             }
+        }
+        if (uninstallConfirmMenu.visible) {
+            cancelUninstall();
+            return;
         }
         if (shortcutsMenu.visible) shortcutsMenu.close();
         else if (contextMenu.visible) contextMenu.close();
@@ -528,6 +647,7 @@ Singleton {
     function close() {
         contextMenu.close();
         shortcutsMenu.close();
+        uninstallTargetName = "";
         wallpaperPickerSuspended = false;
         appColorsMenu.close();
         fontsMenu.close();
@@ -893,9 +1013,12 @@ Singleton {
         }
         editorThemeName = "";
         createPanelOpen = false;
+        wallpaperReturnName = selected.name;
+        wallpaperReturnScroll = themeGrid.contentY;
         wallpaperThemeName = selected.name;
         wallpaperThemeLabel = selected.display_name || selected.name;
         wallpaperOutputName = "";
+        wallpaperOutputTouched = false;
         wallpaperAssociations = ({});
         wallpaperOutputs = [];
         wallpaperAssets = [];
@@ -979,8 +1102,17 @@ Singleton {
                 if (JSON.stringify(root.wallpaperOutputs) !== JSON.stringify(rows))
                     root.wallpaperOutputs = rows;
                 root.wallpaperInfoError = result.error || "";
-                const index = rows.findIndex(row => row.output === root.wallpaperOutputName);
-                const next = index >= 0 ? index : (rows.length ? 0 : -1);
+                let index = rows.findIndex(row => row.output === root.wallpaperOutputName);
+                if (index < 0 && !root.wallpaperOutputTouched) {
+                    // Default to the output hosting the theme manager, then
+                    // the only display; never silently pick another output.
+                    const host = pickerWindow.screen && pickerWindow.screen.name
+                        ? String(pickerWindow.screen.name) : "";
+                    index = host.length ? rows.findIndex(row => row.output === host) : -1;
+                    if (index < 0 && rows.length === 1)
+                        index = 0;
+                }
+                const next = index;
                 if (wallpaperOutput.currentIndex !== next)
                     wallpaperOutput.currentIndex = next;
                 if (root.wallpaperOutputName !== (next >= 0 ? rows[next].output : ""))
@@ -1534,13 +1666,70 @@ Singleton {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Tab / Shift+Tab: next / previous control\nF: search   P: URL   B: browse   I: installed\nO: Omarchy website   E: edit   W: wallpapers\nArrows: move with row/column wrapping\nShift+Arrows: reorder installed themes\nSpace: select   Enter: apply\nMenu / Shift+F10: theme actions\nEsc: dismiss top panel   ?: this help"
+                        text: "Tab / Shift+Tab: next / previous control\nF: search   P: URL   B: browse   I: installed\nO: Omarchy website   E: edit   W: wallpapers\nU: uninstall hovered / selected theme\nArrows: move with row/column wrapping\nShift+Arrows: reorder installed themes\nSpace: select   Enter: apply\nMenu / Shift+F10: theme actions\nEsc: dismiss top panel   ?: this help"
                         color: Theme.foreground
                         font.family: Theme.interfaceFontFamily
                         wrapMode: Text.Wrap
                         font.pixelSize: 14
                     }
                     ThemeButton { label: "Close"; onClicked: shortcutsMenu.close() }
+                }
+            }
+
+            Popup {
+                id: uninstallConfirmMenu
+                parent: pickerSurface
+                anchors.centerIn: parent
+                modal: true
+                focus: true
+                closePolicy: Popup.NoAutoClose
+                visible: root.uninstallTargetName.length > 0
+                width: Math.min(parent.width - 24, 560)
+                padding: 14
+                background: Rectangle { color: Theme.popupBackground; border.color: Theme.muted }
+                onClosed: if (pickerWindow.visible) Qt.callLater(() => themeGrid.forceActiveFocus())
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                            || (event.key === Qt.Key_Y && event.modifiers === Qt.NoModifier)) {
+                        event.accepted = true;
+                        if (!event.isAutoRepeat) root.confirmUninstall();
+                    } else if (event.key === Qt.Key_N && event.modifiers === Qt.NoModifier) {
+                        event.accepted = true;
+                        root.cancelUninstall();
+                    }
+                }
+                contentItem: ColumnLayout {
+                    spacing: 10
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Uninstall theme"
+                        color: Theme.foreground
+                        font.family: Theme.interfaceFontFamily
+                        font.pixelSize: 18
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Remove \"" + root.uninstallTargetName + "\"?"
+                        textFormat: Text.PlainText
+                        color: Theme.foreground
+                        font.family: Theme.interfaceFontFamily
+                        font.pixelSize: 14
+                        wrapMode: Text.Wrap
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Enter/Y confirms, Esc/N cancels. If this theme is active, removal first switches to a valid fallback; sessions selected in another compositor stay protected."
+                        color: Theme.muted
+                        font.family: Theme.interfaceFontFamily
+                        font.pixelSize: 12
+                        wrapMode: Text.Wrap
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        ThemeButton { label: "Cancel"; onClicked: root.cancelUninstall() }
+                        ThemeButton { label: "Uninstall"; onClicked: root.confirmUninstall() }
+                    }
                 }
             }
 
@@ -1591,7 +1780,7 @@ Singleton {
                     ThemeButton { label: "Theme wallpapers"; Layout.fillWidth: true; onClicked: { contextMenu.close(); root.openWallpaperAssociations(); } }
                     ThemeButton { label: "View source"; Layout.fillWidth: true; available: !!root.contextTheme && !!root.contextTheme.source; onClicked: Quickshell.execDetached(["xdg-open", root.contextTheme.source]) }
                     ThemeButton { label: "Update theme"; Layout.fillWidth: true; available: !!root.contextTheme && root.contextTheme.kind === "community"; onClicked: root.contextAction("update", ["session-update", root.contextThemeName]) }
-                    ThemeButton { label: "Uninstall"; Layout.fillWidth: true; available: !!root.contextTheme && root.contextTheme.kind !== "stock"; onClicked: root.contextAction("remove", ["session-remove", root.contextThemeName, "--fallback", root.previousThemeName]) }
+                    ThemeButton { label: "Uninstall"; Layout.fillWidth: true; available: !!root.contextTheme && root.contextTheme.kind !== "stock"; onClicked: { contextMenu.close(); root.requestUninstall(root.contextThemeName); } }
                     ThemeButton { label: "Close"; Layout.fillWidth: true; onClicked: contextMenu.close() }
                 }
             }
@@ -2184,7 +2373,10 @@ Singleton {
                             Layout.preferredWidth: 155
                             model: root.wallpaperOutputs.map(row => row.output + (row.connected ? "" : " (offline)"))
                             enabled: !root.busy
-                            onActivated: root.wallpaperOutputName = root.wallpaperOutputs[currentIndex].output
+                            onActivated: {
+                                root.wallpaperOutputTouched = true;
+                                root.wallpaperOutputName = root.wallpaperOutputs[currentIndex].output;
+                            }
                         }
                         ThemeButton {
                             label: "Close"
@@ -2251,7 +2443,7 @@ Singleton {
                                         anchors.fill: parent
                                         anchors.margins: 5
                                         anchors.bottomMargin: 26
-                                        source: wallpaperCard.asset.uri
+                                        source: wallpaperCard.asset.thumbnail_uri || wallpaperCard.asset.uri
                                         sourceSize.width: 500
                                         asynchronous: true
                                         fillMode: Image.PreserveAspectFit
@@ -2772,6 +2964,9 @@ Singleton {
                                     property bool held: false
                                     preventStealing: root.canReorder || held
                                     cursorShape: held ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    onEntered: root.hoveredThemeName = card.theme.name
+                                    onExited: if (root.hoveredThemeName === card.theme.name)
+                                        root.hoveredThemeName = ""
                                     onPressed: {
                                         held = false;
                                         themeGrid.forceActiveFocus();
@@ -2856,8 +3051,7 @@ Singleton {
                     ThemeButton {
                         label: "Uninstall"
                         available: !root.browseMode && !!parent.selected && parent.selected.kind !== "stock" && !!parent.selected.colors && !root.busy
-                        onClicked: root.manage("remove", ["session-remove", parent.selected.name,
-                            "--fallback", root.previousThemeName])
+                        onClicked: root.requestUninstall(parent.selected.name)
                         tooltip: "Uninstall; switch to the previous valid theme first if active"
                     }
                     Item { Layout.fillWidth: true }
@@ -2933,8 +3127,8 @@ Singleton {
                         Text {
                             Layout.fillWidth: true
                             text: root.browseMode
-                                ? "F Search · P URL · I Installed · O Website"
-                                : "F Search · B Browse · E Edit · W Wallpapers · Shift+Arrows Reorder"
+                                ? "F Search · P URL · I Installed · O Website · U Uninstall"
+                                : "F Search · B Browse · E Edit · W Wallpapers · Shift+Arrows Reorder · U Uninstall"
                             color: Theme.muted
                             font.family: Theme.textFontFamily(text)
                             font.pixelSize: 11

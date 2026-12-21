@@ -22,6 +22,8 @@ while source paths, installed baselines, and Quickshell integrations move.
 | Shared CPU/system temperatures and memory topology | `~/.config/awtarchy/scripts/{cpu_temp.sh,system_temperatures.sh,memory_topology.sh}` |
 | Shared battery health and Battery Care telemetry | `~/.config/awtarchy/scripts/{quickshell_battery_health.sh,quickshell_battery_care.sh}` |
 | Shared OBS output idle guard for Sway/Umbriel | `~/.config/awtarchy/scripts/obs_output_active.sh` |
+| Shared secure-lock focused-output helper for Sway/Umbriel lock managers | `~/.config/awtarchy/scripts/quickshell_lock_focus_monitor.sh` |
+| Awtarchy Tips TUI (provisioned for Sway/Umbriel from the Hyprland source) | `~/.config/awtarchy/scripts/awtarchy-tips-tui.sh` |
 | Shared default-app preferences | `~/.config/awtarchy/default-applications.json` (user-owned) |
 | Hyprland-native IPC / window actions | `~/.config/hypr/scripts/` |
 | Sway-native config / helpers / static assets | `~/.config/sway/awtarchy/{config,scripts,assets}/` |

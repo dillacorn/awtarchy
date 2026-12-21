@@ -67,6 +67,8 @@ QtObject {
             return "Awtarchy Bluetooth";
         if (surface === "battery")
             return "Awtarchy Battery";
+        if (surface === "ai")
+            return "Awtarchy AI";
         return "";
     }
 

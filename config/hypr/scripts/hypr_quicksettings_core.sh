@@ -160,20 +160,18 @@ have_cmd() {
 }
 
 close_existing_quicksettings() {
-  local clients address
-  local closed=1
+  # Returns 0 when a matching window was closed, 1 when no matching window
+  # exists, and 2 when the query or close failed. Callers must never treat 2
+  # as "no window" and launch a duplicate (issue #111).
+  local clients addresses address
+  local matched=0
+  local close_failed=0
 
-  have_cmd hyprctl || return 1
-  have_cmd python || return 1
+  have_cmd hyprctl || return 2
+  have_cmd python || return 2
 
-  clients="$(hyprctl -j clients 2>/dev/null)" || return 1
-  while IFS= read -r address; do
-    [[ -n "$address" ]] || continue
-    if run_quiet hyprctl dispatch "hl.dsp.window.close({ window = \"address:${address}\" })"; then
-      closed=0
-    fi
-  done < <(
-    printf '%s' "$clients" | python -c '
+  clients="$(hyprctl -j clients 2>/dev/null)" || return 2
+  if ! addresses="$(printf '%s' "$clients" | python -c '
 import json
 import sys
 
@@ -188,19 +186,47 @@ for client in clients:
         address = client.get("address")
         if address:
             print(address)
-' "$TERM_CLASS"
-  )
+' "$TERM_CLASS")"; then
+    return 2
+  fi
 
-  return "$closed"
+  while IFS= read -r address; do
+    [[ -n "$address" ]] || continue
+    matched=1
+    run_quiet hyprctl dispatch "hl.dsp.window.close({ window = \"address:${address}\" })" \
+      || close_failed=1
+  done <<< "$addresses"
+
+  if (( matched == 0 )); then
+    return 1
+  fi
+  if (( close_failed != 0 )); then
+    return 2
+  fi
+  return 0
 }
 
 launch_terminal() {
   local self
+  local toggle_rc=0
   self="$(readlink -f "${BASH_SOURCE[0]}")"
 
-  if close_existing_quicksettings; then
-    return 0
-  fi
+  close_existing_quicksettings || toggle_rc=$?
+  case "$toggle_rc" in
+    0)
+      return 0
+      ;;
+    1)
+      ;;
+    *)
+      # Query or close failure: launching could duplicate an already-open
+      # Quick Settings window, so notify and stop instead (issue #111).
+      hypr_notify 'Quick Settings: window state unavailable; not launching a duplicate'
+      printf '%s\n' \
+        'quick settings: could not verify existing windows; not launching a duplicate' >&2
+      return 2
+      ;;
+  esac
 
   if [[ -t 1 ]]; then
     exec "$self" --ui

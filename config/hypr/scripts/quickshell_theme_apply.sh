@@ -81,6 +81,22 @@ done <<<"$theme_rows"
 active_border="${theme_values[NEW_ACTIVE_BORDER]:-a0a0a0ff}"
 inactive_border="${theme_values[NEW_INACTIVE_BORDER]:-4b4b4bff}"
 
+# The border values are interpolated into the generated Hyprland Lua
+# rgba(...) literals and the legacy hyprland.conf sed rewrite. Refuse
+# anything that is not exactly eight hex digits so a malformed custom
+# theme cannot write a syntactically invalid hyprland.lua to disk; the
+# Sway and Umbriel border helpers already fail closed the same way.
+[[ "$active_border" =~ ^[0-9a-fA-F]{8}$ ]] || {
+    printf 'ERROR: theme %s has an invalid NEW_ACTIVE_BORDER value: %q\n' \
+        "$name" "$active_border" >&2
+    exit 1
+}
+[[ "$inactive_border" =~ ^[0-9a-fA-F]{8}$ ]] || {
+    printf 'ERROR: theme %s has an invalid NEW_INACTIVE_BORDER value: %q\n' \
+        "$name" "$inactive_border" >&2
+    exit 1
+}
+
 background="${theme_values[QS_BACKGROUND]:-#353535}"
 hover="${theme_values[QS_HOVER]:-#404040}"
 focus="${theme_values[QS_FOCUS]:-#4a4a4a}"

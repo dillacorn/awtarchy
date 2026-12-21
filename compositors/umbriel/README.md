@@ -108,7 +108,7 @@ an explicit runtime override; turn it off and relogin or unset only
 
 Umbriel has native window animations, multi-GPU support, VRR/tearing options and a distinct workspace/output API. Awtarchy maps the supported Hyprland shortcuts, sound preferences, themes, floating utilities, and Quickshell controls into Umbriel-native equivalents. Incompatible compositor features are documented in [COMPOSITOR_PARITY.md](../COMPOSITOR_PARITY.md).
 
-When launched through **Super+Ctrl+M**, `wdisplays` now saves successfully applied output changes on normal close into `awtarchy/config/display-settings.toml`, without rewriting workspace rules or other compositor settings. The native config loads this user-owned file after the initial display profile. Changes made using an independently launched `wdisplays` process are temporary unless explicitly saved with `python3 ~/.config/umbriel/awtarchy/scripts/display-settings.py save`. If you customized the native Umbriel config, include the optional display file yourself; Awtarchy will not overwrite that config. Disconnected monitors, custom saved files, and configuration validation failures are protected. Quickshell layer-shell flyouts are anchored to the bar and are not ordinary movable windows. GPU performance, sched-ext activation and sound playback can vary by host.
+When launched through **Super+Ctrl+M**, `wdisplays` now saves successfully applied output changes on normal close into `awtarchy/config/display-settings.toml`, without rewriting workspace rules or other compositor settings. The native config loads this user-owned file after the initial display profile. Changes made using an independently launched `wdisplays` process are temporary unless explicitly saved with `python3 ~/.config/umbriel/awtarchy/scripts/display-settings.py save`. If you customized the native Umbriel config, include the optional display file yourself; Awtarchy will not overwrite that config. Disconnected monitors, custom saved files, and configuration validation failures are protected. The shared Quickshell bar also exposes a read-only AI status flyout. Umbriel renders it through the existing protected XDG Quickshell path with the dedicated app ID and native window rules; actual screenshot, OBS and portal pixel exclusion still requires physical verification. Other Quickshell flyouts remain anchored to the bar and are not ordinary movable windows. GPU performance, sched-ext activation and sound playback can vary by host.
 
 ## WireGuard and privacy
 
@@ -127,18 +127,27 @@ explanation. This requires on-device screenshot/OBS verification before the
 protected VPN window can be treated as runtime-confirmed.
 
 The separate `awtarchy-vpn-editor` Foot window has its own capture rule.
-**Other Quickshell layer-shell flyouts and bar elements remain visible to
-capture**; their eye toggles must remain disabled until independently safe.
-Sway keeps its VPN layer-shell panel disabled.
+Umbriel renders the editable Awtarchy flyouts, including **Awtarchy AI**, as
+protected XDG toplevels. Their eye controls remain independent, and actual
+screenshot, OBS and portal pixel exclusion must be verified on the physical
+host. Sway keeps its VPN layer-shell panel disabled.
 
 ## Lock, power and idle
 
 The **Super+P** Power Menu uses six keyboard actions: **L** locks, **H** hibernates, **R** reboots, **S** shuts down, **O** logs out, and **Z** suspends. The Lock, Hibernate and Suspend actions use the private Umbriel `lock.sh` and `lock-manager.sh` scripts, which require confirmed Quickshell `WlSessionLock.secure` before sleep; there is no insecure fallback. Reboot and Shutdown retain systemd commands, while Logout calls Umbriel's native `session-quit skip-confirmation` IPC rather than depending on `XDG_SESSION_ID`. A failure to acquire a secure lock must refuse sleeping.
 
+In Quick Settings → Awtarchy, choose **Display timeout** from the presets or
+enter a custom duration in minutes. The setting edits only this profile's
+native display-off listener; the other idle timers are unchanged. **Never**
+disables the ordinary display-off listener, not the independent four-hour
+protected-session safeguard. The Keep Awake display allowance remains a
+separate preference, off by default. Unrecognized or customized listener
+syntax is left for native editing.
+
 Edit the timeout values directly in `~/.config/umbriel/awtarchy/scripts/swayidle.conf`.
 After editing, run `python3 ~/.config/umbriel/awtarchy/scripts/idle-manager.py start`
 in the active Umbriel session or relogin; the manager replaces only its own changed policy.
-Umbriel runs one supervised `swayidle` instance per Wayland session. Its default policy is to lock at **3 minutes**, turn displays off at **4 minutes**, and request suspend at **9 minutes**; resume turns displays back on using native Umbriel DPMS IPC. Automatic idle actions honor Wayland idle inhibition, Awtarchy's manual Keep Awake setting, active OBS output, Teams for Linux inhibitors, and normal logind sleep inhibitors. An explicit Power Menu Suspend is a user-initiated action and follows the existing Awtarchy manual-suspend policy. Runtime lock authentication and GPU suspend/resume must be tested on the physical host.
+Umbriel runs one supervised `swayidle` instance per Wayland session. Its default policy is to lock at **3 minutes**, turn displays off at **4 minutes**, and request suspend at **9 minutes**; resume turns displays back on using native Umbriel DPMS IPC. Automatic idle actions honor Wayland idle inhibition, Awtarchy's manual Keep Awake setting, active OBS output, Teams for Linux inhibitors, and normal logind sleep inhibitors. The idle-eye hover card adds a persistent **Allow screen timeout while idle inhibitor is on** option, off by default. While Keep Awake or Always Awake is active and that option is enabled, the display power-off timeout keeps operating at its normal time — after the verified secure lock — while the automatic lock and suspend actions stay deferred and active OBS/Teams/game/video protection still applies. The system stays awake for background work; this option never changes the suspend policy. An explicit Power Menu Suspend is a user-initiated action and follows the existing Awtarchy manual-suspend policy. Runtime lock authentication and GPU suspend/resume must be tested on the physical host.
 
 ## Upstream
 

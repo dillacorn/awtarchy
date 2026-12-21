@@ -2005,3 +2005,94 @@ f63b5be4ff311a92ff3cf10c8d49400e3d5f50c4709c1dbb95165bb21d78a2fa	.config/awtarch
 2a197ecf7241416ed07c6db0f61c04af2fae1a009b655542bbc0df551226d8e3	.config/hypr/scripts/quickshell_cursor_theme.sh
 38e8267e68645cbaeb02600b27818709e00a02e11cf08bf397333d670cbb2798	.config/quickshell/awtarchy/CursorThemeSettings.qml
 a2044e9820fcabf3487a0d1ae9709654027e17ff7c3449685aa3e1b29e4cad2a	.config/hypr/hyprland.lua
+f271576820cf37ca0edd9d385ffcd432a3c048d022b72749f6bebac078dfa392	.config/quickshell/awtarchy/ThemePicker.qml
+d0707b2e39d4cae21f904833668dd265064d30cfe0e04d71690c20fb1a6df9de	.config/quickshell/awtarchy/ThemePicker.qml
+736cad5e1baa003b49c683ea51e1d91d4452157a62c8e87e24459fcab5d0d431	.config/quickshell/awtarchy/ThemePicker.qml
+
+# 2026-12-19 Quickshell AI backend indicator and managed flyout.
+aae757b34ffe6c9ad7126b2dfbf2bf2a7e9c530b228969fa4734f75ea51aaeb9	.config/quickshell/awtarchy/AiMenu.qml
+055caa501c6f5bc4ce728763c6cee8c8049897b3c8df5b9c2ea9405000376240	.config/quickshell/awtarchy/AiState.qml
+d30eff679ec6be4ff6fa2e7f1e73c2672b21b62ea5a025b059de88268adf6c59	.config/quickshell/awtarchy/Bar.qml
+51a7d1b1f7c4f63b03de8efcdb418000131deb84bd7448012682e65e956d3135	.config/quickshell/awtarchy/BarState.qml
+237a63614017d827c6fdf5ff973ebf264ca911468d9ebb84484a536daba524e6	.config/quickshell/awtarchy/FlyoutManager.qml
+b9f7f7c4dc5fb0e2c26880e0bb92377a31730d7dfbcc2ebd978b4acfc23e686b	.config/quickshell/awtarchy/shell.qml
+a07c77d7d45b99125d2ac24a2604369bb27b3bd21abc503dfbf19e7d867edc96	.config/hypr/scripts/quickshell_application_state.sh
+54f6b369f0d7b1b96c7c7c1c06bcb74411ce3e3fae505f7975c4d2537c06dc56	.config/hypr/scripts/quickshell_flyout_position.sh
+8a82d6c4511ec00b7110ac23926180ec0098420e31681743397d9ca02d45af55	.config/hypr/scripts/quickshell_flyout_prepare.sh
+ae44a9d83cb353e0a093749a11500a43c4763166ef82ccc3f217d5dba53cb851	.config/hypr/scripts/quickshell_runtime_rules.sh
+
+# 2026-12-19 Issue #68 status and lifecycle corrections.
+2e8b284decce64334d1044c8cdbb6af3a5ca7c20e976585d8bbd78dd20bc3619	.config/quickshell/awtarchy/AiMenu.qml
+e52dfb60c11b8805ad0a1d54b8a45a66a6459cdc6c47e1945fd98da0a73fde16	.config/quickshell/awtarchy/AiState.qml
+
+# 2026-12-19 Issue #68 running-backend and attribution corrections.
+b8297ed43080355ff0644513fcb69bcaf7fa04e952a44b9f77a1702a584b60f0	.config/quickshell/awtarchy/AiMenu.qml
+719adc36cd1b6c18d7e2eb565a9e43c18f59d779ad1eb27d8a9c642acf887c74	.config/quickshell/awtarchy/AiState.qml
+
+# 2026-12-19 Issue #70 idle display timeout option.
+c791667f7341367a775899d52d3dd9800379442104af156ff2972a43a07bcfb9	.config/awtarchy/scripts/idle_inhibitor_global.sh
+b50ef8e5b3b709ed934dff3980624db6a1af7e4efa01e32145cbc3b50859541d	.config/quickshell/awtarchy/BarTooltip.qml
+46c651970cbfc10312eb33340f71cc31dfdf161b9f43eb7af9514b44aa4d9a82	.config/quickshell/awtarchy/SystemState.qml
+
+# 2026-12-19 Issue #72 GPU thermal protection flyout status.
+9c1371b8bdb12afbcc74f5b609b68fa64ac3d90bf818618caad0627101919128	.config/quickshell/awtarchy/AiState.qml
+
+# 2026-12-20 Issues #76/#77: compact AI and idle tooltip layout.
+ca5be0f59c30591da553d54157fbf9dc312bb5ed391c8e3ca9f4ddf4144dbc8b	.config/quickshell/awtarchy/AiState.qml
+57cb7a9bc572143070907d7d3c2e4d3992b371820a5e80e11e37f646d759ae59	.config/quickshell/awtarchy/BarTooltip.qml
+641104cb272dafeb6ceb89a45d32a5726805f131dcafe45d71d69a2a02b4c4f4	.config/quickshell/awtarchy/Bar.qml
+
+# 2026-12-20 rc.3 acceptance: concise AI flyout.
+a1814e16afab0ebaa5d2e6edac1dd6d407991582d33d29ecc0af447ba98e3bd7	.config/quickshell/awtarchy/AiMenu.qml
+303e1d505bbe47c0be09aff0f736d017e22ce28a5b76dd38a3287d68e2c52f72	.config/quickshell/awtarchy/AiState.qml
+9d45b44b583d93e720be14256f6750ba8a62862fdab990d4778f7246ee464bb1	.config/quickshell/awtarchy/BarState.qml
+
+
+# 2026-12-20 Reconciled #79: AI flyout usability, bar-visibility toggle, configurable idle display timeout.
+270b18e7c58f3e947fe0c57762e2fb7c256fa5a086e852fb38e72a75a94b4a8e	.config/awtarchy/scripts/idle_inhibitor_global.sh
+0830e52b6e28cdda78a4a6573f2b83a0e9af48d3294db8a42d55469998226e9e	.config/awtarchy/scripts/quickshell_application_state.sh
+270b18e7c58f3e947fe0c57762e2fb7c256fa5a086e852fb38e72a75a94b4a8e	.config/hypr/scripts/idle_inhibitor_global.sh
+0830e52b6e28cdda78a4a6573f2b83a0e9af48d3294db8a42d55469998226e9e	.config/hypr/scripts/quickshell_application_state.sh
+df8efc29faea5b5c2f0896502d9a9a2f361ea4d6771a4158d2c2b89d0f8c5633	.config/quickshell/awtarchy/AiMenu.qml
+b35806c3a7982aa8898a7d48341b65cdc012fa997f75ff3e0ab09903621fb0d2	.config/quickshell/awtarchy/Bar.qml
+daa2a69ca258cf24ecce8961c1712aae634943ccfd775599d39fc8514dfe8896	.config/quickshell/awtarchy/BarState.qml
+d1502fca31e19c31a5bceb324211e280318f6bd836b6339462d8e897a4e5dd75	.config/quickshell/awtarchy/BarTooltip.qml
+9317134972b0fe7049272a6693b2dbb04efb1c7d63d7f794d6a50f6813ba7c5e	.config/quickshell/awtarchy/FlyoutSettings.qml
+775b95bae5a2c2fba70629569e09bd3e0b3a54ef1715de868950547c4c00d32b	.config/quickshell/awtarchy/QuickSettings.qml
+6e217cbee22f147fe979702c4220a5b6a29711b2a849ccb0dba37e6d97b1fca5	.config/quickshell/awtarchy/SystemState.qml
+
+# 2026-12-20 Issue #80: AI inference activity sleep guard.
+cbe48ada80225c833824aecbaaf27a167547369de7c2f5bbc5c0496b79c7ee35	.config/quickshell/awtarchy/AiState.qml
+c2694cd52e1c7b48a681218a3571a7d95e5c9854c7d75b5d40a3b0df699e2595	.config/awtarchy/scripts/ai_activity_guard.py
+
+# 2026-12-21 Issue #90 (#81 audit): idle inhibitor pid-file identity validation.
+d4b0dcb93d5ce6fcba7dc1f887d95968de2ece4c25d546295d92c43a1c21d47a	.config/awtarchy/scripts/idle_inhibitor_global.sh
+d4b0dcb93d5ce6fcba7dc1f887d95968de2ece4c25d546295d92c43a1c21d47a	.config/hypr/scripts/idle_inhibitor_global.sh
+
+# 2026-12-21 Issues #99-#102, #111 (#81 audit): unknown idle status, clipboard detail session tokens, launcher position-failure handling, global popup-limit label, Quick Settings toggle tri-state.
+c1d9a4cf353e101c1c2a909ecedc47f785057b3f8810f76711135eadaecc729c	.config/quickshell/awtarchy/SystemState.qml
+348eac309c20bea3e42fbe77c00c1006d82eafb97a9c86c5e266a5d948efdc33	.config/quickshell/awtarchy/Bar.qml
+f90dde7369e8d6fc759974bd74828b3ff41ea0a3f58badb4b2e378fd70385b97	.config/quickshell/awtarchy/BarTooltip.qml
+cbfa35dc3dcc353e72eb88d8cc800dfa19ce71acc232206f5d73f1c0cdf8876c	.config/quickshell/awtarchy/ClipboardMenu.qml
+dda3842ac5104f94cf8643af412bfc1b26208f8997a505e914b6277208c781ad	.config/quickshell/awtarchy/Launcher.qml
+4dfbd7119899c5063a314d2bfdd6624dc6805070192a0530b85bd714e6970583	.config/quickshell/awtarchy/Notifications.qml
+221395fd955197d32d10032db1714e2cc9b1dffe8e8acb7b5dc3dbef096a3042	.config/hypr/scripts/hypr_quicksettings_core.sh
+1f439f37b4f56f271d7142c2d4fb5aef78db9ff181f7c93d542ec9ec0abf355e	.config/hypr/scripts/hypr_quicksettings.sh
+
+# 2026-12-21 #81 backlog fixes: record current stock hashes for managed
+# helpers changed or staged by the earlier branch commits so updater
+# recognition and the migration stock-hash contract stay intact.
+596ded4599ba0d9354a4ea4596bf8ed6fc0ea114570a5d2a18534388f91469e2	.config/hypr/scripts/hypr-ddc-brightness.sh
+be1ad3e0a390989e45167ac9f3d62b4e1fa6abc69e457a76a352e68a92b41c98	.config/hypr/scripts/quickshell_theme_apply.sh
+82b9c3fe21a9ba0504bf0cf5832ecf5a3c96a69d9cc1644da7bbba00a861a263	.config/hypr/scripts/gif_capture.sh
+cbdae11686826dc82740b3d8289409900791e466580e928853178cca537f536b	.config/hypr/scripts/usb_refresh_fixer.sh
+e177d8a37186c787ba00b074809d8eaa7f18db307ee83ed483a7b52e534df03c	.config/hypr/scripts/quickshell_theme_restore.sh
+0493c2254e79c52a0474897b62bfb1b5101e2ce0d62bdc9028613fa01d16d699	.config/hypr/scripts/screenshot_sound.sh
+71d12a51b14182f20e6e3dbb2e8abea71e3dd280598f8f81861f6a72480d30d9	.config/hypr/scripts/theme_select.sh
+249f8c16959ff101cef09c77889238cfd9c813f13107a36f385280c75b00e476	.config/awtarchy/scripts/cpu_temp.sh
+6a2e4e58859b6611fddbf942dff9cf7e2814225f1bd06e3c9d2445923c248849	.config/awtarchy/scripts/quickshell_lock_focus_monitor.sh
+
+# 2026-12-21 #81 backlog fixes (#82/#83): record the AI activity
+# guard's current stock hash after IPv6 endpoint normalization and
+# truncated-response handling.
+c31ccd445cd1e11ab2fe633ca975275e1224159cb35e2736e356f6f23a76140d	.config/awtarchy/scripts/ai_activity_guard.py

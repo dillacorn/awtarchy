@@ -28,6 +28,7 @@ check_load_saved_view() {
 
 check_load_saved_view "$ROOT/config/quickshell/awtarchy/ClipboardMenu.qml" 'Clipboard'
 check_load_saved_view "$ROOT/config/quickshell/awtarchy/QuickSettings.qml" 'Quick Settings'
+check_load_saved_view "$ROOT/config/quickshell/awtarchy/AiMenu.qml" 'AI'
 check_load_saved_view "$ROOT/config/quickshell/awtarchy/NetworkMenu.qml" 'Network'
 check_load_saved_view "$ROOT/config/quickshell/awtarchy/BluetoothMenu.qml" 'Bluetooth'
 check_load_saved_view "$ROOT/config/quickshell/awtarchy/BatteryMenu.qml" 'Battery'

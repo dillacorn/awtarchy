@@ -159,15 +159,102 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError("Unexpected network redirect")
 
 
+def github_rate_limit_path():
+    return xdg("XDG_CACHE_HOME", ".cache") / "awtarchy" / "themes" / "github-rate-limit.json"
+
+
+def rate_limit_reset(headers, too_many=False):
+    """Resolve when the next unauthenticated GitHub request may run, or None.
+
+    Return None unless the response actually indicates rate limiting: a 429
+    always does, and a 403 only when the quota is exhausted or the server
+    requests a backoff. GitHub sends rate-limit headers on every API response,
+    so their presence alone must never classify an ordinary 403.
+    """
+    now = time.time()
+
+    def epoch(name):
+        try:
+            return int(headers.get(name) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    exhausted = False
+    remaining = headers.get("X-RateLimit-Remaining")
+    if remaining is not None:
+        try:
+            exhausted = int(remaining) == 0
+        except (TypeError, ValueError):
+            exhausted = False
+    retry = epoch("Retry-After")
+    if not (too_many or exhausted or retry > 0):
+        return None
+    # Respect both deadlines when they apply; the later one wins.
+    deadline = 0
+    reset = epoch("X-RateLimit-Reset")
+    if reset > now:
+        deadline = reset
+    if retry > 0 and now + retry > deadline:
+        deadline = now + retry
+    if deadline:
+        return deadline
+    # Quota exhausted without a usable reset value; assume one hour.
+    return now + 3600
+
+
+def github_rate_limit_error(reset):
+    moment = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(reset))
+    return ("GitHub API rate limit exceeded; unauthenticated requests are paused until "
+            + moment + ". Omarchy catalog theme installs and updates do not use the "
+            "GitHub API; retry after the reset time.")
+
+
+def github_rate_limit_wait():
+    # Avoid spending quota (or hammering a limited endpoint) while an earlier
+    # 403/429 response says the unauthenticated allowance stays exhausted.
+    try:
+        document = decode_json(read_bytes(github_rate_limit_path(), 1024))
+    except (FileNotFoundError, OSError, ValueError, KeyError, TypeError):
+        return
+    reset = document.get("reset") if isinstance(document, dict) else None
+    if type(reset) in (int, float) and reset > time.time():
+        raise ValueError(github_rate_limit_error(reset))
+
+
+def record_github_rate_limit(headers, too_many=False):
+    reset = rate_limit_reset(headers, too_many=too_many)
+    if reset is None:
+        return None
+    try:
+        directory(github_rate_limit_path().parent)
+        atomic_json(github_rate_limit_path(), {"reset": reset}, 1024)
+    except (OSError, ValueError):
+        # A best-effort cache must never mask the original rate-limit failure.
+        pass
+    return reset
+
+
 def fetch(url, limit):
     # Only internally constructed fixed-host HTTPS URLs reach this helper.
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.netloc not in ("api.github.com", "cdn.themes.omarchy.org"):
         raise ValueError("Unexpected theme download host")
+    github = parts.netloc == "api.github.com"
+    if github:
+        github_rate_limit_wait()
     opener = urllib.request.build_opener(NoRedirect())
     request = urllib.request.Request(url, headers={"User-Agent": "Awtarchy-Theme-Engine", "Accept": "application/json"})
-    with opener.open(request, timeout=15) as response:
-        data = response.read(limit + 1)
+    try:
+        with opener.open(request, timeout=15) as response:
+            data = response.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        if github and error.code in (403, 429):
+            # A 429 is always a rate limit; a 403 only when the quota is
+            # exhausted or a backoff was requested (see rate_limit_reset).
+            reset = record_github_rate_limit(error.headers, too_many=error.code == 429)
+            if reset is not None:
+                raise ValueError(github_rate_limit_error(reset)) from None
+        raise
     if len(data) > limit:
         raise ValueError("Theme download exceeds size limit")
     return data
@@ -870,6 +957,58 @@ def theme_image_root(library, item):
     return root
 
 
+THUMBNAIL_EDGE = 512
+THUMBNAIL_MAX_BYTES = 4 * 1024 * 1024
+
+
+def image_thumbnail(root, ident, kind):
+    """Return best-effort 512 px JPEG preview keys for a verified wallpaper.
+
+    Previews must never block or break the gallery: an ungeneratable, corrupt
+    or tampered thumbnail simply leaves the row without preview keys, and the
+    UI falls back to the full-resolution image. A valid cached thumbnail is
+    reused without invoking ImageMagick again.
+    """
+    thumb = root / (ident + ".thumb.jpg")
+    if thumb.is_file() and not thumb.is_symlink():
+        try:
+            if thumb.stat().st_size <= THUMBNAIL_MAX_BYTES:
+                with thumb.open("rb") as handle:
+                    if handle.read(3) == b"\xff\xd8\xff":
+                        return dict(thumbnail=str(thumb), thumbnail_uri=thumb.as_uri())
+        except OSError:
+            pass
+    temp, replaced = None, False
+    try:
+        fd, temp = tempfile.mkstemp(prefix=".awtarchy-thumb-", suffix=".tmp", dir=root)
+        os.close(fd)
+        # Force JPEG output explicitly: a .tmp extension alone makes
+        # ImageMagick write PNG bytes, which the JPEG-magic cache check above
+        # would never accept. No disk limit: a zero disk limit exhausts the
+        # pixel cache whenever a memory limit is set.
+        subprocess.run(
+            ["magick", "-limit", "memory", "64MiB", "-limit", "map", "64MiB",
+             "-limit", "time", "10",
+             str(root / (ident + "." + kind)),
+             "-auto-orient", "-background", "white", "-flatten",
+             "-resize", str(THUMBNAIL_EDGE) + "x" + str(THUMBNAIL_EDGE) + ">",
+             "-quality", "85", "JPEG:" + temp],
+            capture_output=True, timeout=20, check=True)
+        os.replace(temp, thumb)
+        replaced = True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        if temp is not None and not replaced:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+    if replaced:
+        return dict(thumbnail=str(thumb), thumbnail_uri=thumb.as_uri())
+    return {}
+
+
 def verified_image_row(root, entry):
     ident = commit_id(entry["id"])
     kind = entry["kind"]
@@ -881,7 +1020,66 @@ def verified_image_row(root, entry):
     raw = read_bytes(path, MAX_THEME_IMAGE_BYTES)
     if len(raw) != size or git_blob_id(raw) != ident or theme_image_kind(raw) != kind:
         raise ValueError("Cached wallpaper does not match its pinned blob")
-    return dict(id=ident, name=name, path=str(path), uri=path.as_uri())
+    return dict(id=ident, name=name, path=str(path), uri=path.as_uri(),
+                **image_thumbnail(root, ident, kind))
+
+
+def read_tree_cache(document):
+    """Return the optional immutable tree-resolution cache, or None if unusable.
+
+    The cache only saves GitHub API requests; a corrupt cache must never break
+    the gallery, so unusable shapes are ignored and the trees are re-fetched.
+    """
+    if not isinstance(document, dict):
+        return None
+    candidates = document.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) > MAX_THEME_IMAGES:
+        return None
+    try:
+        root = commit_id(document.get("root"))
+        rows, seen, total = [], set(), 0
+        for entry in candidates:
+            ident = commit_id(entry["id"])
+            kind = entry["kind"]
+            size = entry["size"]
+            name = label(entry["name"])
+            if kind not in IMAGE_EXTENSIONS.values() or type(size) is not int or not 0 < size <= MAX_THEME_IMAGE_BYTES:
+                return None
+            # Re-apply the fetch-time duplicate and aggregate-size limits so a
+            # tampered cache can never enlarge the gallery beyond them.
+            if ident in seen:
+                return None
+            seen.add(ident)
+            total += size
+            if total > MAX_THEME_IMAGE_TOTAL:
+                return None
+            rows.append(dict(id=ident, name=name, kind=kind, size=size))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return dict(root=root, candidates=rows)
+
+
+def background_candidates(rows):
+    """Filter a backgrounds tree listing into verifiable image candidates."""
+    candidates, seen, total = [], set(), 0
+    for row in sorted(rows, key=lambda row: row.get("path", "")):
+        filename = row.get("path", "")
+        kind = IMAGE_EXTENSIONS.get(Path(filename).suffix.lower())
+        if (not kind or row.get("type") != "blob" or row.get("mode") not in ("100644", "100755")
+                or Path(filename).name != filename or not filename or any(ord(ch) < 32 for ch in filename)):
+            continue
+        size = row.get("size")
+        if type(size) is not int or not 0 < size <= MAX_THEME_IMAGE_BYTES:
+            continue
+        ident = commit_id(row["sha"])
+        if ident in seen:
+            continue
+        if len(candidates) >= MAX_THEME_IMAGES or total + size > MAX_THEME_IMAGE_TOTAL:
+            return candidates, "Gallery limited to 8 static images and 48 MiB."
+        seen.add(ident)
+        total += size
+        candidates.append(dict(id=ident, name=label(filename[:160]), kind=kind, size=size))
+    return candidates, ""
 
 
 def read_theme_image_manifest(root):
@@ -900,7 +1098,11 @@ def read_theme_image_manifest(root):
     rows = [verified_image_row(root, entry) for entry in entries]
     if len({row["id"] for row in rows}) != len(rows) or sum(entry["size"] for entry in entries) > MAX_THEME_IMAGE_TOTAL:
         raise ValueError("Invalid wallpaper manifest size")
-    return dict(assets=rows, warnings=warnings, complete=document["complete"])
+    result = dict(assets=rows, warnings=warnings, complete=document["complete"])
+    trees = read_tree_cache(document.get("trees"))
+    if trees is not None:
+        result["trees"] = trees
+    return result
 
 
 def pinned_theme_images(library, name, *, cached_only=False):
@@ -922,75 +1124,76 @@ def pinned_theme_images(library, name, *, cached_only=False):
         raise ValueError("Load this theme's wallpapers before selecting one")
     base = "https://api.github.com/repos/" + repository_url(item["source"]).removeprefix("https://github.com/")
     revision = commit_id(item["commit"])
-    rev = decode_json(fetch(base + "/commits/" + revision, 2 * 1024 * 1024))
-    if commit_id(rev["sha"]) != revision:
-        raise ValueError("Wallpaper source revision mismatch")
-    tree_sha = commit_id(rev["commit"]["tree"]["sha"])
-    tree = decode_json(fetch(base + "/git/trees/" + tree_sha, 2 * 1024 * 1024))
-    if tree.get("truncated") or commit_id(tree["sha"]) != tree_sha:
-        raise ValueError("Incomplete wallpaper source tree")
-    matches = [row for row in tree["tree"] if row.get("path") == "backgrounds"]
+    trees = (cached or {}).get("trees")
+    if trees is not None and trees["root"] != revision:
+        # A resolution recorded for another revision must not seed this gallery.
+        trees = None
+    if trees is None:
+        # A pinned commit resolves directly at the trees endpoint; skipping a
+        # separate commit lookup saves one API request per gallery run. The
+        # response echoes the requested revision, which restores the revision
+        # verification the previous commit-lookup flow performed.
+        tree = decode_json(fetch(base + "/git/trees/" + revision, 2 * 1024 * 1024))
+        if tree.get("truncated"):
+            raise ValueError("Incomplete wallpaper source tree")
+        if commit_id(tree.get("sha")) != revision:
+            raise ValueError("Wallpaper source revision mismatch")
+        root_sha = commit_id(tree.get("sha"))
+        matches = [row for row in tree["tree"] if row.get("path") == "backgrounds"]
+        candidates, limit_warning = [], ""
+        if matches:
+            if len(matches) != 1 or matches[0].get("mode") != "040000" or matches[0].get("type") != "tree":
+                raise ValueError("Theme backgrounds must be a regular directory")
+            backgrounds_sha = commit_id(matches[0]["sha"])
+            backgrounds = decode_json(fetch(base + "/git/trees/" + backgrounds_sha, 2 * 1024 * 1024))
+            if backgrounds.get("truncated") or commit_id(backgrounds["sha"]) != backgrounds_sha:
+                raise ValueError("Incomplete backgrounds tree")
+            candidates, limit_warning = background_candidates(backgrounds["tree"])
+        # Persist the resolution so retries after partial failures reuse it;
+        # the commit is immutable, so cached candidates cannot go stale.
+        trees = dict(root=root_sha, candidates=candidates)
+        atomic_json(root / "manifest.json", dict(entries=[], warnings=[], complete=False, trees=trees), MAX_PALETTE)
+    else:
+        candidates, limit_warning = trees["candidates"], ""
     entries, warnings, complete = [], [], True
-    if matches:
-        if len(matches) != 1 or matches[0].get("mode") != "040000" or matches[0].get("type") != "tree":
-            raise ValueError("Theme backgrounds must be a regular directory")
-        backgrounds_sha = commit_id(matches[0]["sha"])
-        backgrounds = decode_json(fetch(base + "/git/trees/" + backgrounds_sha, 2 * 1024 * 1024))
-        if backgrounds.get("truncated") or commit_id(backgrounds["sha"]) != backgrounds_sha:
-            raise ValueError("Incomplete backgrounds tree")
-        total, seen, attempts = 0, set(), 0
-        for row in sorted(backgrounds["tree"], key=lambda row: row.get("path", "")):
-            filename = row.get("path", "")
-            kind = IMAGE_EXTENSIONS.get(Path(filename).suffix.lower())
-            if (not kind or row.get("type") != "blob" or row.get("mode") not in ("100644", "100755")
-                    or Path(filename).name != filename or not filename or any(ord(ch) < 32 for ch in filename)):
-                continue
-            size = row.get("size")
-            if type(size) is not int or not 0 < size <= MAX_THEME_IMAGE_BYTES:
-                continue
-            ident = commit_id(row["sha"])
-            if ident in seen:
-                continue
-            if attempts >= MAX_THEME_IMAGES or total + size > MAX_THEME_IMAGE_TOTAL:
-                warnings.append("Gallery limited to 8 static images and 48 MiB.")
-                break
-            attempts += 1
-            seen.add(ident)
-            total += size
-            entry = dict(id=ident, name=label(filename[:160]), kind=kind, size=size)
-            path = root / (ident + "." + kind)
-            try:
-                if path.exists() or path.is_symlink():
-                    verified_image_row(root, entry)
-                else:
-                    blob = decode_json(fetch(base + "/git/blobs/" + ident, 2 * size + 65536))
-                    if (blob.get("encoding") != "base64" or blob.get("size") != size
-                            or commit_id(blob["sha"]) != ident):
-                        raise ValueError("Invalid wallpaper blob")
-                    raw = base64.b64decode("".join(blob["content"].split()), validate=True)
-                    if len(raw) != size or git_blob_id(raw) != ident:
-                        raise ValueError("Wallpaper blob integrity check failed")
-                    validate_theme_image(raw, kind)
-                    fd, temp = tempfile.mkstemp(prefix=".wallpaper-", dir=root)
+    if limit_warning:
+        warnings.append(limit_warning)
+    for entry in candidates:
+        ident, kind, size = entry["id"], entry["kind"], entry["size"]
+        filename = entry["name"]
+        path = root / (ident + "." + kind)
+        try:
+            if path.exists() or path.is_symlink():
+                verified_image_row(root, entry)
+            else:
+                blob = decode_json(fetch(base + "/git/blobs/" + ident, 2 * size + 65536))
+                if (blob.get("encoding") != "base64" or blob.get("size") != size
+                        or commit_id(blob["sha"]) != ident):
+                    raise ValueError("Invalid wallpaper blob")
+                raw = base64.b64decode("".join(blob["content"].split()), validate=True)
+                if len(raw) != size or git_blob_id(raw) != ident:
+                    raise ValueError("Wallpaper blob integrity check failed")
+                validate_theme_image(raw, kind)
+                fd, temp = tempfile.mkstemp(prefix=".wallpaper-", dir=root)
+                try:
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(raw)
+                        handle.flush()
+                        os.fsync(handle.fileno())
                     try:
-                        with os.fdopen(fd, "wb") as handle:
-                            handle.write(raw)
-                            handle.flush()
-                            os.fsync(handle.fileno())
-                        try:
-                            os.link(temp, path, follow_symlinks=False)
-                        except FileExistsError:
-                            verified_image_row(root, entry)
-                    finally:
-                        os.unlink(temp)
-                entries.append(entry)
-            except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as exc:
-                complete = False
-                if len(warnings) < 16:
-                    warnings.append((filename + ": " + str(exc))[:300])
-        if not entries and not warnings:
-            warnings.append("No supported PNG, JPEG or WebP wallpapers within the image limits.")
-    atomic_json(root / "manifest.json", dict(entries=entries, warnings=warnings, complete=complete), MAX_PALETTE)
+                        os.link(temp, path, follow_symlinks=False)
+                    except FileExistsError:
+                        verified_image_row(root, entry)
+                finally:
+                    os.unlink(temp)
+            entries.append(entry)
+        except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as exc:
+            complete = False
+            if len(warnings) < 16:
+                warnings.append((filename + ": " + str(exc))[:300])
+    if not entries and not warnings:
+        warnings.append("No supported PNG, JPEG or WebP wallpapers within the image limits.")
+    atomic_json(root / "manifest.json", dict(entries=entries, warnings=warnings, complete=complete, trees=trees), MAX_PALETTE)
     return dict(theme=name, **read_theme_image_manifest(root))
 
 
@@ -2850,8 +3053,22 @@ def manual_update(name, library):
     item = library.item(name)
     if item["kind"] != "community":
         raise ValueError("Only community themes have source updates")
-    # Explicit refresh of the actual repository, including URL-only themes.
-    entry = github_palette(item["source"])
+    entry = None
+    if item.get("slug"):
+        # Registry themes: reuse the validated Omarchy catalog (one CDN request)
+        # instead of spending four GitHub API requests per manual update.
+        try:
+            entries = cached_catalog(True)
+        except (OSError, ValueError, urllib.error.URLError):
+            try:
+                entries = cached_catalog()
+            except (OSError, ValueError, KeyError, TypeError):
+                entries = None
+        if entries is not None:
+            entry = next((x for x in entries if x["id"] == name), None)
+    if entry is None:
+        # URL-only themes and unavailable catalogs: explicit repository refresh.
+        entry = github_palette(item["source"])
     return apply_session(name, library, update_entry=entry)
 
 

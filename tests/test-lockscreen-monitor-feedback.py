@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-HELPER = ROOT / "config/hypr/scripts/quickshell_lock_focus_monitor.sh"
+HELPER = ROOT / "config/awtarchy/scripts/quickshell_lock_focus_monitor.sh"
 LOCKER = ROOT / "config/quickshell/awtarchy-lock"
 SHELL = (LOCKER / "shell.qml").read_text(encoding="utf-8")
 SURFACE = (LOCKER / "LockSurface.qml").read_text(encoding="utf-8")

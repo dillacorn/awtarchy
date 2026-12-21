@@ -69,7 +69,9 @@ with tempfile.TemporaryDirectory() as temp:
 
     def check(compositor, players, expected, *, ipc_failure=False, failure=False, legacy=False):
         log.write_text("")
-        env = dict(os.environ, HOME=str(home), PATH=str(bindir) + os.pathsep + os.environ["PATH"],
+        env = dict(os.environ, HOME=str(home),
+                   XDG_CONFIG_HOME=str(home / ".config"),
+                   PATH=str(bindir) + os.pathsep + os.environ["PATH"],
                    PLAYERCTL="playerctl", TIMEOUT_BIN="timeout", MEDIA_LOG=str(log),
                    MEDIA_FIXTURE=json.dumps({"players": players, "windows": windows[compositor],
                                              "ipc_failure": ipc_failure}))

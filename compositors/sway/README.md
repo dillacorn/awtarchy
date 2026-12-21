@@ -98,7 +98,7 @@ Automated checks cover source and configuration; hardware-specific behavior stil
 | Mouse acceleration | Flat/zero Maccel baseline; `awtarchy mouse` supports native flat/adaptive speed when Maccel is inactive. Custom curves are not supported by Sway. See [hardware and Proton guidance](../../UPDATING.md#libinput--maccel-manager). |
 | Fullscreen game tearing | `output * allow_tearing yes`, `max_render_time off`, app-level allow for Steam/Proton/gamescope and matched game classes; hardware/runtime verification required |
 | Quickshell workspace/monitor | Sway IPC tree counts hidden occupied workspaces; live test required |
-| Quickshell menus/power/notifications | Seven flyouts generated as layer-shell panels with output-local margins; power menu plus secondary shades use overlay layer to cover fullscreen windows; live testing required |
+| Quickshell menus/power/notifications | Eight flyouts generated as layer-shell panels with output-local margins; power menu plus secondary shades use overlay layer to cover fullscreen windows; live testing required |
 | Sway session lock | Uses the same installed `awtarchy-lock` QML, PAM authentication, per-monitor profiles, custom media and shared theme as Hyprland; private Sway capture/manager restore frozen-backdrop transitions. No swaylock shortcut or fallback; unavailable/failed WlSessionLock returns failure. |
 | Directory default application | Sway reconciles `inode/directory` with Awtarchy's file-manager choice and preserves custom overrides. The Sway Ly launcher now advertises qt5ct:qt6ct; Qt6 PCManFM-Qt can use its existing qt6ct/Kvantum/MateriaDark configuration. The updater refreshes the live Sway Quickshell/D-Bus environment and backs up/replaces only known unmodified root-owned Ly wrappers. The Sway compositor inherits the new environment on its next normal login. |
 | Automatic Sway idle/suspend | Native swayidle daemon, started once per actual Sway socket and refreshed on managed updates/reloads. 3-minute secure Quickshell lock, 4-minute display power-off, 9-minute suspend (no bypass of logind sleep inhibitors). Keep Awake and active OBS output block these actions. Sway-native idle inhibitors protect fullscreen games and media; personal-app inhibition differences from Hyprland still need live testing. |
@@ -197,6 +197,14 @@ The manager checks the exact active Sway session and PID identity so config
 reloads do not spawn duplicate daemons or affect Hyprland. New managed idle
 files activate during the Sway updater without logging out.
 
+In Quick Settings → Awtarchy, choose **Display timeout** from the presets or
+enter a custom duration in minutes. The setting edits only this profile's
+native display-off listener; the other idle timers are unchanged. **Never**
+disables the ordinary display-off listener, not the independent four-hour
+protected-session safeguard. The Keep Awake display allowance remains a
+separate preference, off by default. Unrecognized or customized listener
+syntax is left for native editing.
+
 The idle timers default to 180 seconds to lock (secure awtarchy-lock), 240 seconds to
 switch displays off, and 540 seconds to request suspend. Edit those timeout
 values directly in swayidle.conf, then reload Sway to restart the policy if changed. Before and after
@@ -205,9 +213,17 @@ verified secure, automatic display-off and suspend refuse to proceed. The
 suspend action honors logind sleep inhibitors, unlike the manual power menu's
 force-allowed suspend. The existing Awtarchy Keep Awake indicator and active
 OBS recording/streaming/replay protect idle actions; Teams sleep inhibitors
-are preserved. Sway's native visible-window idle inhibition remains active,
-including fullscreen games. This is not identical to Hyprland's custom
-60-second bar hide, 120-second dim, or 4-hour protected-session safeguard.
+are preserved. The bar's idle-eye hover card adds a persistent
+**Allow screen timeout while idle inhibitor is on** option, off by default.
+While Keep Awake or Always Awake is active and that option is enabled, the
+display power-off timeout keeps operating at its normal time — after the
+verified secure lock, matching normal idle behavior — while the automatic
+lock and suspend actions stay deferred and the active OBS/Teams/game/video
+protections still apply. The system stays awake for background work; this
+option never changes the suspend policy. Sway's native visible-window idle
+inhibition remains active, including fullscreen games. This is not identical
+to Hyprland's custom 60-second bar hide, 120-second dim, or 4-hour
+protected-session safeguard.
 
 For read-only diagnostics in the Sway session:
 
@@ -219,12 +235,12 @@ systemd-inhibit --list --no-pager
 
 ## Sway Quickshell window model (experimental)
 
-The seven editable Awtarchy flyouts are regular application
+The eight editable Awtarchy flyouts are regular application
 `FloatingWindow` toplevels in the Hyprland source. Sway's title-based
 floating rules can be applied after the first tiled frame, causing the
 visible tile -> float -> move transition reported during testing.
 
-The Sway-only renderer now replaces exactly those seven windows with
+The Sway-only renderer now replaces exactly those eight windows with
 `SwayFlyoutWindow.qml`, a native `PanelWindow` using wlroots layer-shell.
 It uses the selected monitor, edge placement, current panel dimensions,
 and bar size to set **anchors and margins before mapping**. It does not

@@ -178,7 +178,8 @@ eval "$repair_definition"
 repair_v353_update_notifier_target "$v353_target_home" v3.5.3
 # The v3.5.3 repair must still reproduce the fixed historical source.
 # Current main intentionally uses the shared Foot helper rather than the old
-# Hyprland compatibility path; tolerate only that one approved difference.
+# Hyprland compatibility path; tolerate only that one approved difference,
+# plus the one later-notifier comment documented below.
 python3 - "$NOTIFIER" "${v353_target_home}/.config/hypr/scripts/quickshell_update_notifications.sh" <<'PY'
 from pathlib import Path
 import sys
@@ -187,8 +188,17 @@ current = Path(sys.argv[1]).read_text(encoding="utf-8")
 repaired = Path(sys.argv[2]).read_text(encoding="utf-8")
 shared = 'DEFAULT_TERMINAL="${AWTARCHY_DEFAULT_TERMINAL:-${CONFIG_HOME}/awtarchy/scripts/default_terminal.sh}"'
 legacy = 'DEFAULT_TERMINAL="${AWTARCHY_DEFAULT_TERMINAL:-${CONFIG_HOME}/hypr/scripts/default_terminal.sh}"'
-if current.count(shared) != 1 or repaired != current.replace(shared, legacy, 1):
+if current.count(shared) != 1:
     raise SystemExit("FAIL: v3.5.3 post-release repair differs beyond shared-terminal migration")
+tolerated = current.replace(shared, legacy, 1)
+# The notifier evolved legitimately after v3.5.3: exactly one added
+# explanatory comment about unprefixed public maintenance commands. The
+# repaired reconstruction is built from the v3.5.3 fixture, so it never
+# contains that comment; tolerate exactly that one absence (#93 triage).
+tolerated = tolerated.replace(
+    "# Background notifications launch unprefixed public maintenance commands.\n", "", 1)
+if repaired != tolerated:
+    raise SystemExit("FAIL: v3.5.3 post-release repair differs beyond approved migrations")
 PY
 
 repair_v353_update_notifier_target "$control_target_home" v3.5.2

@@ -118,6 +118,26 @@ if installed_desktop_ready; then fail "Missing Quickshell configuration accepted
 rm -f -- "$TARGET_HOME/.local/state/awtarchy/config-version"
 if installed_desktop_ready; then fail "Missing configuration version accepted"; fi
 
+# The installer subprocess regressions below must never reach the host
+# package manager, regardless of what is installed on the test machine or
+# how installer behavior evolves. A PATH stub replaces pacman for those
+# subprocesses: every package query reports "not installed" (the exact
+# environment the rejection guards require) and every other operation is
+# a hard error, so the test can neither manage real packages nor modify
+# host configuration.
+stub_bin="$TMP/hermetic-bin"
+stub_log="$TMP/stub-pacman-calls"
+mkdir -p "$stub_bin"
+cat >"$stub_bin/pacman" <<'EOF_STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${AWTARCHY_TEST_STUB_PACMAN_LOG:-/dev/null}"
+case "$1" in
+  -Q|-Qq|-Qi|-Qm|-Qo) exit 1 ;;
+  *) exit 97 ;;
+esac
+EOF_STUB
+chmod 0755 "$stub_bin/pacman"
+
 # A partial installation must fail before *any* user or privileged helper
 # installation. Exercise the installer entrypoint with a command-only home.
 installer_home="$TMP/incomplete-installer-home"
@@ -127,6 +147,7 @@ chmod 0755 "$installer_home/.local/bin/awtarchy"
 : >"$installer_home/.local/share/awtarchy/awtarchy-runtime.sh"
 installer_bin="$TMP/no-installer-writes"
 if HOME="$installer_home" USER="$(id -un)" AWTARCHY_SYSTEM_BIN_DIR="$installer_bin" \
+  PATH="$stub_bin:$PATH" AWTARCHY_TEST_STUB_PACMAN_LOG="$stub_log" \
   bash "$INSTALLER" >"$TMP/partial-install.log" 2>&1; then
   fail "Installer accepted command-only partial desktop"
 fi
@@ -142,6 +163,7 @@ mkdir -p "$legacy_preflight_home/.cache/awtarchy" "$legacy_preflight_home/.confi
 : >"$legacy_preflight_home/.cache/awtarchy/version"
 : >"$legacy_preflight_home/.config/hypr/hyprland.lua"
 if HOME="$legacy_preflight_home" USER="$(id -un)" AWTARCHY_SYSTEM_BIN_DIR="$installer_bin" \
+  PATH="$stub_bin:$PATH" AWTARCHY_TEST_STUB_PACMAN_LOG="$stub_log" \
   bash "$INSTALLER" >"$TMP/partial-legacy.log" 2>&1; then
   fail "Installer accepted legacy desktop without compositor package"
 fi
@@ -149,6 +171,12 @@ grep -Fq 'compositor package is missing' "$TMP/partial-legacy.log" ||
   fail "Legacy preflight did not explain the missing package"
 [[ ! -e "$legacy_preflight_home/vpn" && ! -e "$installer_bin" ]] ||
   fail "Legacy-install rejection made changes before preflight"
+# Every pacman interaction from the installer subprocesses must have been
+# a stubbed read-only query. Any recorded mutation would prove the host
+# package manager was reachable despite the stub.
+if [[ -s $stub_log ]] && grep -Fqv -- '-Q' "$stub_log"; then
+  fail "Installer subprocess attempted a non-query pacman operation"
+fi
 
 # The old helper returned zero when pacman failed or a package stayed missing.
 mock_installed=0

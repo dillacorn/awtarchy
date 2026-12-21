@@ -106,7 +106,7 @@ require_source "$BAR_STATE" 'function batteryViewFor(name)' \
   'BarState cannot load Battery view settings'
 require_source "$APP_STATE" "battery) printf 'battery_views\\n'" \
   'application state helper cannot persist Battery flyout settings'
-require_source "$APP_STATE" 'clipboard|notifications|launcher|network|bluetooth|battery)' \
+require_source "$APP_STATE" 'clipboard|notifications|launcher|network|bluetooth|battery|ai)' \
   'application state helper cannot persist Battery capture state'
 require_source "$BATTERY_MENU" 'const monitor = activeMonitorName;' \
   'Battery flyout does not capture the active monitor before saving'
@@ -126,7 +126,7 @@ require_source "$RUNTIME_RULES" 'capture_allowed battery && battery_protected=fa
   'Battery capture state is not applied to runtime rules'
 require_source "$RUNTIME_RULES" 'match = { title = \"^Awtarchy Battery$\" }' \
   'Battery capture privacy window rule is missing'
-require_source "$RUNTIME_RULES" '^Awtarchy (Clipboard History|Notification Center|Quick Settings|Network|Bluetooth|Battery)$' \
+require_source "$RUNTIME_RULES" '^Awtarchy (Clipboard History|Notification Center|Quick Settings|Network|Bluetooth|Battery|AI)$' \
   'Battery is absent from shared floating flyout runtime rules'
 require_source "$RUNTIME_RULES" '["Awtarchy Battery"] = "battery"' \
   'outside-click/Escape runtime handler cannot close Battery'

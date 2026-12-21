@@ -22,6 +22,15 @@ Singleton {
     property string detailText: ""
     property bool detailLoading: false
     property string detailError: ""
+    // Issue #100: monotonic invalidation tokens so a decode that finishes
+    // after the detail view closed (or was replaced) can never repopulate
+    // detailText with content the user explicitly dismissed. The running
+    // decode is never killed for a replacement; the newest entry is queued
+    // and started when the running decode exits, so no killed-run event can
+    // race the new view.
+    property int detailSession: 0
+    property int detailProcessSession: 0
+    property var detailPendingEntry: null
     property int panelWidthOverride: -1
     property int panelHeightOverride: -1
     property int textScaleOverride: -1
@@ -640,6 +649,18 @@ Singleton {
         settingsOpen = false;
         settingsPanel.resetCopySelection();
         settingsMessage = "";
+        if (detailProcess.running) {
+            // Issue #100: never overlap decodes on the shared process.
+            // Invalidate the running entry's late output and queue this
+            // entry; it starts when the running decode exits, so its
+            // content is the only one that can apply to this view.
+            detailSession += 1;
+            detailPendingEntry = entry;
+            return;
+        }
+        detailPendingEntry = null;
+        detailSession += 1;
+        detailProcessSession = detailSession;
         detailProcess.exec([backend, "decode", entry.key]);
     }
 
@@ -649,6 +670,13 @@ Singleton {
         detailText = "";
         detailError = "";
         detailLoading = false;
+        // Issue #100: stop and invalidate any in-flight or queued decode:
+        // late stdout must not repopulate detailText after the user closed
+        // the detail view.
+        detailPendingEntry = null;
+        detailSession += 1;
+        if (detailProcess.running)
+            detailProcess.running = false;
         if (clipboardWindow.visible)
             Qt.callLater(() => search.forceActiveFocus());
     }
@@ -966,6 +994,8 @@ Singleton {
         id: detailProcess
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.detailProcessSession !== root.detailSession)
+                    return;
                 root.detailText = text;
                 root.detailLoading = false;
                 if (root.detailOpen)
@@ -974,12 +1004,28 @@ Singleton {
         }
         stderr: StdioCollector {
             onStreamFinished: {
+                if (root.detailProcessSession !== root.detailSession)
+                    return;
                 const errorText = text.trim();
                 if (errorText.length > 0)
                     root.detailError = errorText.split("\n")[0];
             }
         }
         onExited: {
+            if (root.detailProcessSession !== root.detailSession) {
+                // Issue #100: the exited decode belonged to an invalidated
+                // session (replaced or dismissed). Start the newest queued
+                // entry while the view is still open so its content is the
+                // only one that can apply.
+                if (root.detailPendingEntry && root.detailOpen) {
+                    const pending = root.detailPendingEntry;
+                    root.detailPendingEntry = null;
+                    root.detailSession += 1;
+                    root.detailProcessSession = root.detailSession;
+                    root.detailProcess.exec([backend, "decode", pending.key]);
+                }
+                return;
+            }
             if (root.detailLoading)
                 root.detailLoading = false;
             if (root.detailOpen && root.detailText.length === 0 && root.detailError.length === 0)

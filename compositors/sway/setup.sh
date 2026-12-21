@@ -106,6 +106,10 @@ shared_awtwall_source="$repo/config/awtarchy/scripts/awtwall.sh"
 shared_awtwall_target="$config/awtarchy/scripts/awtwall.sh"
 shared_wireguard_source="$repo/config/awtarchy/scripts/quickshell_wireguard.sh"
 shared_wireguard_target="$config/awtarchy/scripts/quickshell_wireguard.sh"
+shared_lock_focus_source="$repo/config/awtarchy/scripts/quickshell_lock_focus_monitor.sh"
+shared_lock_focus_target="$config/awtarchy/scripts/quickshell_lock_focus_monitor.sh"
+shared_tips_source="$repo/config/hypr/scripts/awtarchy-tips-tui.sh"
+shared_tips_target="$config/awtarchy/scripts/awtarchy-tips-tui.sh"
 # Hardware telemetry and the Foot terminal wrapper are compositor-neutral.
 # Sway-only installs must provide both without requiring Hyprland dotfiles.
 for helper in default_terminal.sh idle_media_guard.py play_pause.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
@@ -170,6 +174,16 @@ done
 [[ ! -e "$shared_wireguard_target" && ! -L "$shared_wireguard_target" ||
    ( -f "$shared_wireguard_target" && ! -L "$shared_wireguard_target" ) ]] ||
     { fail "Unsafe shared WireGuard helper destination"; exit 1; }
+[[ -f "$shared_lock_focus_source" && ! -L "$shared_lock_focus_source" ]] ||
+    { fail "Missing safe shared lock focus helper source"; exit 1; }
+[[ ! -e "$shared_lock_focus_target" && ! -L "$shared_lock_focus_target" ||
+   ( -f "$shared_lock_focus_target" && ! -L "$shared_lock_focus_target" ) ]] ||
+    { fail "Unsafe shared lock focus helper destination"; exit 1; }
+[[ -f "$shared_tips_source" && ! -L "$shared_tips_source" ]] ||
+    { fail "Missing safe Awtarchy Tips TUI source"; exit 1; }
+[[ ! -e "$shared_tips_target" && ! -L "$shared_tips_target" ||
+   ( -f "$shared_tips_target" && ! -L "$shared_tips_target" ) ]] ||
+    { fail "Unsafe Awtarchy Tips TUI destination"; exit 1; }
 # Sway-only installations must receive the exact Awtarchy login MP3.
 # Never depend on the user's installed Hyprland configuration.
 login_audio_source="$repo/config/hypr/sounds/awtarchy-login.mp3"
@@ -242,6 +256,12 @@ done
     install -m 0755 -- "$shared_awtwall_source" "$shared_awtwall_target"
 [[ -e "$shared_wireguard_target" ]] ||
     install -m 0755 -- "$shared_wireguard_source" "$shared_wireguard_target"
+# Issue #107: the secure-lock focused-output helper and the Tips TUI must
+# reach Sway-only installs without depending on Hyprland dotfiles.
+[[ -e "$shared_lock_focus_target" ]] ||
+    install -m 0755 -- "$shared_lock_focus_source" "$shared_lock_focus_target"
+[[ -e "$shared_tips_target" ]] ||
+    install -m 0755 -- "$shared_tips_source" "$shared_tips_target"
 for helper in default_terminal.sh idle_media_guard.py play_pause.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
     src="$repo/config/awtarchy/scripts/$helper"
     dest="$config/awtarchy/scripts/$helper"

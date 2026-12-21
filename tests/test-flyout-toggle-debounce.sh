@@ -37,6 +37,7 @@ require_source "$BAR_BUTTON" 'root.hoverEntered();' \
 for hook in \
   'Launcher.prewarmForScreen(bar.screen)' \
   'QuickSettings.prewarmForScreen(bar.screen)' \
+  'AiMenu.prewarmForScreen(bar.screen)' \
   'BatteryMenu.prewarmForScreen(bar.screen)' \
   'NetworkMenu.prewarmForScreen(bar.screen)' \
   'BluetoothMenu.prewarmForScreen(bar.screen)' \
@@ -66,6 +67,9 @@ PY
 require_source "${QML_DIR}/QuickSettings.qml" \
   'FlyoutManager.acceptToggle("quick-settings")' \
   'quick settings bypasses the toggle gate'
+require_source "${QML_DIR}/AiMenu.qml" \
+  'FlyoutManager.acceptToggle("ai")' \
+  'AI flyout bypasses the toggle gate'
 require_source "${QML_DIR}/NetworkMenu.qml" \
   'FlyoutManager.acceptToggle("network")' \
   'network flyout bypasses the toggle gate'
@@ -172,7 +176,7 @@ require_source "$MANAGER" \
 require_source "$MANAGER" \
   'watchChanges: true' \
   'shared animation-state file is not watched for Super+A changes'
-for flyout in QuickSettings.qml NetworkMenu.qml BluetoothMenu.qml BatteryMenu.qml ClipboardMenu.qml Notifications.qml; do
+for flyout in QuickSettings.qml AiMenu.qml NetworkMenu.qml BluetoothMenu.qml BatteryMenu.qml ClipboardMenu.qml Notifications.qml; do
   path="${QML_DIR}/${flyout}"
   require_source "$path" 'property bool panelPresented: false' \
     "${flyout} is missing local panel presentation state"
@@ -199,6 +203,7 @@ for flyout in QuickSettings.qml NetworkMenu.qml BluetoothMenu.qml BatteryMenu.qm
   fi
   case "$flyout" in
     QuickSettings.qml) window_id='quickSettingsWindow' ;;
+    AiMenu.qml) window_id='aiWindow' ;;
     NetworkMenu.qml) window_id='networkWindow' ;;
     BluetoothMenu.qml) window_id='bluetoothWindow' ;;
     BatteryMenu.qml) window_id='batteryWindow' ;;
@@ -207,8 +212,9 @@ for flyout in QuickSettings.qml NetworkMenu.qml BluetoothMenu.qml BatteryMenu.qm
   esac
   presented_line="$(grep -nF -- 'panelPresented = true;' "$path" | head -n1 | cut -d: -f1)"
   visible_line="$(grep -nF -- "${window_id}.visible = true;" "$path" | head -n1 | cut -d: -f1)"
-  if [[ "$flyout" == "QuickSettings.qml" || "$flyout" == "NetworkMenu.qml" \
-      || "$flyout" == "BluetoothMenu.qml" || "$flyout" == "BatteryMenu.qml" ]]; then
+  if [[ "$flyout" == "QuickSettings.qml" || "$flyout" == "AiMenu.qml" \
+      || "$flyout" == "NetworkMenu.qml" || "$flyout" == "BluetoothMenu.qml" \
+      || "$flyout" == "BatteryMenu.qml" ]]; then
     [[ -n "$presented_line" && -n "$visible_line" && "$visible_line" -lt "$presented_line" ]] \
       || fail "${flyout} does not map before starting its visible fade"
   else

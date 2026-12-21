@@ -182,7 +182,10 @@ detect_target_user_install() {
   if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
     TARGET_USER="${SUDO_USER}"
   elif [[ "${EUID}" -eq 0 ]]; then
-    TARGET_USER="$(awk -F: '$3>=1000 && $1!="nobody"{print $1; exit}' /etc/passwd || true)"
+    # Issue #106: never guess the install target on a multi-user machine;
+    # installing for a guessed uid>=1000 account could write managed
+    # configuration into the wrong user's home.
+    die "Could not determine the install target user. Run with sudo from the user account to install for."
   else
     TARGET_USER="${USER:-}"
     if [[ -z "${TARGET_USER}" ]]; then
@@ -3360,18 +3363,81 @@ enable_keyring_pam_stage() {
     return 0
   fi
   (( ENABLE_KEYRING_PAM == 1 )) || { warn "Skipping GNOME Keyring PAM change."; return 0; }
-  local tmpfile
-  tmpfile="$(mktemp)"
-  cat /etc/pam.d/login > "$tmpfile"
-  if ! grep -q "pam_gnome_keyring.so" "$tmpfile"; then
-    {
-      printf '\n# GNOME Keyring Integration\n'
-      printf '%s\n' 'auth       optional     pam_gnome_keyring.so'
-      printf '%s\n' 'session    optional     pam_gnome_keyring.so auto_start'
-    } >> "$tmpfile"
-    cp "$tmpfile" /etc/pam.d/login
+
+  local pam_dir="${AWTARCHY_PAM_DIR:-/etc/pam.d}"
+  local login_file="${pam_dir}/login"
+  local backup_file="${login_file}.awtarchy-backup"
+  local staged="" staged_final="" mode="" owner="" group=""
+
+  if [[ -n "${AWTARCHY_PAM_DIR:-}" && "$pam_dir" != /tmp/* ]]; then
+    die "AWTARCHY_PAM_DIR test override must stay under /tmp."
   fi
-  rm -f "$tmpfile"
+  # Refuse symlinked login/backup paths so a crafted file can never redirect
+  # the write to an unintended system target.
+  if [[ -L "$login_file" || -L "$backup_file" ]]; then
+    warn "Refusing symbolic-link GNOME Keyring PAM path: ${login_file}"
+    return 0
+  fi
+  if [[ ! -f "$login_file" ]]; then
+    warn "PAM login file ${login_file} is missing; leaving PAM unchanged."
+    return 0
+  fi
+
+  mode="$(stat -c '%a' -- "$login_file" 2>/dev/null || true)"
+  owner="$(stat -c '%u' -- "$login_file" 2>/dev/null || true)"
+  group="$(stat -c '%g' -- "$login_file" 2>/dev/null || true)"
+  if [[ ! "$mode" =~ ^[0-7]{3,4}$ || ! "$owner" =~ ^[0-9]+$ || ! "$group" =~ ^[0-9]+$ ]]; then
+    warn "Could not read ${login_file} metadata; leaving PAM unchanged."
+    return 0
+  fi
+
+  # Build the candidate in a same-directory temp file. The final write is an
+  # atomic same-filesystem rename, never an in-place truncation of the live
+  # PAM file: a kill or power loss mid-write would otherwise corrupt PAM and
+  # can break TTY logins system-wide.
+  staged="$(mktemp "${pam_dir}/.login.awtarchy.XXXXXX")" || {
+    warn "Could not create a PAM staging file; leaving PAM unchanged."
+    return 0
+  }
+  if ! cat -- "$login_file" >"$staged"; then
+    rm -f -- "$staged"
+    warn "Could not read ${login_file}; leaving PAM unchanged."
+    return 0
+  fi
+  if grep -q "pam_gnome_keyring.so" "$staged"; then
+    rm -f -- "$staged"
+    return 0
+  fi
+  {
+    printf '\n# GNOME Keyring Integration\n'
+    printf '%s\n' 'auth       optional     pam_gnome_keyring.so'
+    printf '%s\n' 'session    optional     pam_gnome_keyring.so auto_start'
+  } >>"$staged"
+
+  # Back up the live file once before the first change.
+  if [[ ! -e "$backup_file" ]] && ! cp -a -- "$login_file" "$backup_file"; then
+    rm -f -- "$staged"
+    warn "Could not back up ${login_file}; leaving PAM unchanged."
+    return 0
+  fi
+  # Stage a copy carrying the live file's mode/owner, then rename atomically.
+  staged_final="$(mktemp "${pam_dir}/.login.awtarchy.final.XXXXXX")" || {
+    rm -f -- "$staged"
+    warn "Could not create a PAM replacement file; leaving PAM unchanged."
+    return 0
+  }
+  if ! install -m "$mode" -o "$owner" -g "$group" -- "$staged" "$staged_final"; then
+    rm -f -- "$staged" "$staged_final"
+    warn "Could not stage the GNOME Keyring PAM change; leaving PAM unchanged."
+    return 0
+  fi
+  if ! mv -Tf -- "$staged_final" "$login_file"; then
+    rm -f -- "$staged" "$staged_final"
+    warn "Could not atomically replace ${login_file}; leaving PAM unchanged."
+    return 0
+  fi
+  rm -f -- "$staged"
+  log "Enabled GNOME Keyring PAM integration in ${login_file}."
 }
 
 install_ly_stage() {
@@ -4407,7 +4473,7 @@ copy_awtarchy_configs_stage() {
             die "Unsafe shared Awtarchy directory: $directory"
           create_directory "$directory"
         done
-        for helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh theme_engine.py quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py obs_output_active.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+        for helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh theme_engine.py quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py ai_activity_guard.py obs_output_active.sh quickshell_lock_focus_monitor.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
           shared_src="${REPO_DIR}/config/awtarchy/scripts/$helper"
           shared_dest="${HOME_DIR}/.config/awtarchy/scripts/$helper"
           [[ -f "$shared_src" && ! -L "$shared_src" ]] ||
@@ -4536,7 +4602,7 @@ EOF
   fi
   # Shared scripts are executable; user preferences remain private.
   local shared_helper
-  for shared_helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh theme_engine.py quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py obs_output_active.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
+  for shared_helper in default_applications.py default_terminal.sh screenshot_sound.sh play_pause.sh login_sound.sh foot_theme_live.py quickshell_theme_restore.sh theme_engine.py quickshell_application_state.sh idle_inhibitor_global.sh idle_media_guard.py ai_activity_guard.py obs_output_active.sh quickshell_lock_focus_monitor.sh quickshell_volume.sh awtwall.sh cpu_temp.sh system_temperatures.sh memory_topology.sh quickshell_battery_care.sh quickshell_battery_health.sh; do
     if [[ -f "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" &&
           ! -L "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ]]; then
       run_as_target chmod u+x -- "${HOME_DIR}/.config/awtarchy/scripts/$shared_helper" ||
@@ -4845,7 +4911,9 @@ run_backup_cleaner_entry() {
     if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
       target="${SUDO_USER}"
     else
-      target="$(awk -F: '$3>=1000 && $1!="nobody"{print $1; exit}' /etc/passwd || true)"
+      # Issue #106: fail closed instead of guessing the first uid>=1000
+      # account; the cleaner deletes backups in the target user's home.
+      die "Do not run the Awtarchy backup cleaner directly as root. Run awtarchy as your normal user, or via sudo from that user's account."
     fi
     [[ -n "$target" ]] || die "Could not determine normal user for backup cleaner."
     exec runuser -u "$target" -- bash "${BASH_SOURCE[0]}" __backup-cleaner "$@"
@@ -4987,17 +5055,16 @@ EUID_NOW="${EUID:-$(id -u)}"
 RUN_USER=""
 USER_HOME=""
 
-pick_run_user_from_getent(){
-  # first real user (uid>=1000) that isn't nologin/false
-  getent passwd | awk -F: '
-    $3>=1000 && $1!="nobody" && $7!~/(nologin|false)$/ {print $1; exit}
-  '
-}
-
 if [[ "$EUID_NOW" -eq 0 ]]; then
   RUN_USER="${SUDO_USER:-}"
   if [[ -z "$RUN_USER" || "$RUN_USER" == "root" ]]; then
-    RUN_USER="$(pick_run_user_from_getent || true)"
+    # Issue #106: fail closed instead of guessing the first uid>=1000
+    # account; AUR builds must never run in another user's home context on a
+    # multi-user machine. The explicit updater test harness (root with
+    # AWTARCHY_TEST_TARGET_USER=root) is the only sanctioned context.
+    [[ "${AWTARCHY_TEST_TARGET_USER:-}" == "root" ]] ||
+      die "Do not run Awtarchy AUR maintenance directly as root. Run awtarchy as your normal user, or via sudo from that user's account."
+    RUN_USER="root"
   fi
 else
   RUN_USER="${USER:-}"
@@ -5963,11 +6030,13 @@ gpu_dependencies_original_main(){
     dry_run_banner
   fi
 
-  if (( DO_UPGRADE )); then
-    as_root pacman -Syu --noconfirm
-  else
-    as_root pacman -Sy --noconfirm
-  fi
+  # GPU driver packages must be installed against a consistent system. A
+  # standalone `pacman -Sy` refresh would create the classic Arch partial
+  # upgrade hazard (mixed old/new library ABI) that this project prohibits;
+  # the 404-recovery path uses a full upgrade for the same reason. Full
+  # upgrade unconditionally so the driver install can never leave the system
+  # partially upgraded, regardless of the --upgrade flag.
+  as_root pacman -Syu --noconfirm
 
   install_common_base
 
@@ -6275,7 +6344,14 @@ init_target_user() {
   if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
     TARGET_USER="${SUDO_USER}"
   elif [[ "${EUID}" -eq 0 ]]; then
-    TARGET_USER="$(awk -F: '$3 >= 1000 && $1 != "nobody" { print $1; exit }' /etc/passwd)"
+    # Issue #106: fail closed. Guessing the first uid>=1000 account could
+    # place managed configuration and state in the wrong user's home on a
+    # multi-user machine. The explicit updater test-harness hook is the only
+    # sanctioned root context without SUDO_USER; it mirrors
+    # drop_update_privileges, which dies in the same situation.
+    [[ -n "${AWTARCHY_TEST_TARGET_USER:-}" ]] ||
+      die "Do not run Awtarchy config maintenance directly as root. Run awtarchy as your normal user, or via sudo from that user's account."
+    TARGET_USER="${AWTARCHY_TEST_TARGET_USER}"
   else
     TARGET_USER="${USER:-$(id -un)}"
   fi
@@ -6296,6 +6372,10 @@ init_target_user() {
   if [[ "${EUID}" -eq 0 ]]; then
     chown -R "${TARGET_USER}:${TARGET_USER}" "$STATE_DIR" 2>/dev/null || true
   fi
+  # Issue #105: recover any interrupted baseline swap before consumers read
+  # the baseline state.
+  reconcile_baseline_leftovers ||
+    die "Could not recover the interrupted Awtarchy baseline state."
 }
 
 parse_args() {
@@ -8770,6 +8850,7 @@ apply_plan() {
          [[ "$rel" == ".config/awtarchy/scripts/quickshell_application_state.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/idle_inhibitor_global.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/idle_media_guard.py" ]] ||
+         [[ "$rel" == ".config/awtarchy/scripts/ai_activity_guard.py" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/obs_output_active.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/quickshell_volume.sh" ]] ||
          [[ "$rel" == ".config/awtarchy/scripts/awtwall.sh" ]] ||
@@ -8999,6 +9080,37 @@ validate_live() {
   fi
 }
 
+reconcile_baseline_leftovers() {
+  # Issue #105: an interrupted commit_baseline swap can leave baseline.new
+  # and/or baseline.old beside a missing baseline. Recover deterministically
+  # before any consumer reads the baseline state, instead of silently
+  # degrading to a re-bootstrap.
+  local baseline="${STATE_DIR}/baseline"
+  local new_baseline="${STATE_DIR}/baseline.new"
+  local old_baseline="${STATE_DIR}/baseline.old"
+
+  if [[ -d "$baseline" ]]; then
+    # The live baseline is authoritative; leftovers are stale fragments.
+    rm -rf -- "$new_baseline" "$old_baseline"
+    return 0
+  fi
+
+  # metadata is written last by commit_baseline, so its presence proves the
+  # candidate was built completely before the swap was interrupted. Promote
+  # it; otherwise discard the partial candidate and restore the previous
+  # baseline kept aside by the interrupted swap.
+  if [[ -f "$new_baseline/metadata" ]]; then
+    mv -- "$new_baseline" "$baseline" || return 1
+    rm -rf -- "$old_baseline"
+  else
+    rm -rf -- "$new_baseline"
+    if [[ -d "$old_baseline" ]]; then
+      mv -- "$old_baseline" "$baseline" || return 1
+    fi
+  fi
+  return 0
+}
+
 commit_baseline() {
   local target_home="$1" tag="$2" active_theme="$3" new_baseline="${STATE_DIR}/baseline.new"
   rm -rf -- "$new_baseline"
@@ -9010,8 +9122,22 @@ commit_baseline() {
     printf 'theme=%s\n' "$active_theme"
     printf 'generated_at=%s\n' "$(ts)"
   } >"$new_baseline/metadata"
-  rm -rf -- "${STATE_DIR}/baseline"
-  mv -- "$new_baseline" "${STATE_DIR}/baseline"
+  # Issue #105: never destroy the previous baseline before the replacement is
+  # in place. The old baseline is kept aside as baseline.old until the new one
+  # is renamed into position; an interrupted swap is recovered by
+  # reconcile_baseline_leftovers on the next run instead of losing both.
+  local old_baseline="${STATE_DIR}/baseline.old"
+  rm -rf -- "$old_baseline"
+  if [[ -d "${STATE_DIR}/baseline" ]]; then
+    mv -- "${STATE_DIR}/baseline" "$old_baseline"
+  fi
+  if ! mv -- "$new_baseline" "${STATE_DIR}/baseline"; then
+    if [[ -d "$old_baseline" ]]; then
+      mv -- "$old_baseline" "${STATE_DIR}/baseline" || true
+    fi
+    return 1
+  fi
+  rm -rf -- "$old_baseline"
   BASELINE_HOME="${STATE_DIR}/baseline/home"
   MANIFEST_FILE="${STATE_DIR}/baseline/manifest.paths"
 }
@@ -9964,6 +10090,98 @@ ensure_yazi_application_for_target() {
     || die "Yazi installation completed without a detectable yazi package."
 }
 
+# #65: swayidle is shared by the managed Sway trial and Umbriel idle
+# policies. A Sway removal with optional dependencies, an interrupted
+# transaction, or a manual package change can leave a managed profile
+# without its idle manager. Repair it for managed installations only,
+# through the same approved package path as the other runtime repairs.
+swayidle_repair_pacman_bin() {
+  if [[ -n ${AWTARCHY_TEST_PACMAN_BIN:-}
+    && ${AWTARCHY_TEST_TARGET_HOME:-} == /tmp/*
+    && -n ${AWTARCHY_TEST_ARCHIVE:-} ]];
+  then
+    printf '%s\n' "$AWTARCHY_TEST_PACMAN_BIN"
+  else
+    printf '%s\n' '/usr/bin/pacman'
+  fi
+}
+
+# Verify the real executable, not just pacman registration: an interrupted
+# transaction can leave the package database listing swayidle while
+# /usr/bin/swayidle is gone (#65 review).
+swayidle_dependency_present() {
+  "$1" -Qq swayidle >/dev/null 2>&1 || return 1
+  # The executable-override hook is honored only inside the isolated test
+  # fixture (stub pacman + /tmp target home + archive), exactly like
+  # swayidle_repair_pacman_bin; a stray environment variable must never
+  # redirect the production check (#65 review).
+  if [[ -n ${AWTARCHY_TEST_SWAYIDLE_BIN:-}
+    && -n ${AWTARCHY_TEST_PACMAN_BIN:-}
+    && ${AWTARCHY_TEST_TARGET_HOME:-} == /tmp/*
+    && -n ${AWTARCHY_TEST_ARCHIVE:-} ]]; then
+    [[ -x ${AWTARCHY_TEST_SWAYIDLE_BIN} ]]
+    return
+  fi
+  [[ -x /usr/bin/swayidle ]]
+}
+
+swayidle_managed_profile_installed() {
+  local pacman_bin="$1" managed_state_home="$2"
+
+  if "$pacman_bin" -Qq sway >/dev/null 2>&1 &&
+     [[ -f "${managed_state_home}/.local/state/awtarchy/sway-managed-baseline.json" &&
+        ! -L "${managed_state_home}/.local/state/awtarchy/sway-managed-baseline.json" ]]; then
+    return 0
+  fi
+  if { "$pacman_bin" -Qq umbriel >/dev/null 2>&1 ||
+       "$pacman_bin" -Qq umbriel-git >/dev/null 2>&1; } &&
+     { [[ -f "${managed_state_home}/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+          ! -L "${managed_state_home}/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
+        [[ -f "${managed_state_home}/.local/state/awtarchy/umbriel-trial-baseline.json" &&
+          ! -L "${managed_state_home}/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; }; then
+    return 0
+  fi
+  return 1
+}
+
+# True when a managed profile would need the swayidle repair. Used to gate
+# the pre-approval recovery prompt without performing any transaction.
+swayidle_repair_is_needed() {
+  local pacman_bin managed_state_home="${HOME_DIR:-}"
+
+  pacman_bin="$(swayidle_repair_pacman_bin)"
+  [[ -n $managed_state_home && -x "$pacman_bin" ]] || return 1
+  swayidle_dependency_present "$pacman_bin" && return 1
+  swayidle_managed_profile_installed "$pacman_bin" "$managed_state_home"
+}
+
+ensure_swayidle_for_managed_profiles() {
+  local pacman_bin managed_state_home="${HOME_DIR:-}"
+
+  pacman_bin="$(swayidle_repair_pacman_bin)"
+  [[ -n $managed_state_home ]] || return 0
+  [[ -x "$pacman_bin" ]] \
+    || die "A managed compositor profile needs swayidle, but pacman is unavailable."
+  swayidle_dependency_present "$pacman_bin" && return 0
+  swayidle_managed_profile_installed "$pacman_bin" "$managed_state_home" || return 0
+
+  if "$pacman_bin" -Qq swayidle >/dev/null 2>&1; then
+    # The package is registered but its executable is gone; --needed would
+    # skip it, so force a plain reinstall through the same bounded 404
+    # recovery as the fresh-install path (#65 review).
+    log "swayidle package is registered but its executable is missing; reinstalling swayidle."
+    update_pacman_install_with_404_recovery root "$pacman_bin" --force-reinstall swayidle ||
+      die "Could not reinstall swayidle; no managed configurations changed."
+  else
+    log "Repairing shared idle dependency for a managed compositor profile: swayidle"
+    update_pacman_install_with_404_recovery root "$pacman_bin" swayidle ||
+      die "Could not install swayidle; no managed configurations changed."
+  fi
+  swayidle_dependency_present "$pacman_bin" ||
+    die "swayidle repair could not be verified; run 'sudo pacman -S swayidle', confirm /usr/bin/swayidle exists, then retry the update."
+  record_managed_packages swayidle
+}
+
 target_requires_yazi_fd() {
   local target_home="$1"
   local init_file="${target_home}/.config/yazi/init.lua"
@@ -9979,7 +10197,7 @@ target_requires_yazi_fd() {
 # executable (also used by the isolated updater tests).
 update_pacman_install_with_404_recovery() {
   local mode="$1" output_file
-  local -a pacman_command=()
+  local -a pacman_command=() install_flags=(-S --needed --noconfirm)
   case "$mode" in
     root)
       [[ $# -ge 3 ]] || return 2
@@ -9996,8 +10214,17 @@ update_pacman_install_with_404_recovery() {
       ;;
   esac
 
+  # An optional --force-reinstall drops --needed so pacman reinstalls a
+  # package it still registers (#65: swayidle whose executable was removed).
+  # Every other caller keeps the --needed behavior unchanged.
+  if [[ ${1:-} == --force-reinstall ]]; then
+    install_flags=(-S --noconfirm)
+    shift
+  fi
+  [[ $# -ge 1 ]] || return 2
+
   output_file="$(mktemp)" || return 1
-  if "${pacman_command[@]}" -S --needed --noconfirm "$@" 2>&1 | tee "$output_file"; then
+  if "${pacman_command[@]}" "${install_flags[@]}" "$@" 2>&1 | tee "$output_file"; then
     rm -f -- "$output_file"
     return 0
   fi
@@ -10022,7 +10249,7 @@ update_pacman_install_with_404_recovery() {
   fi
 
   log "Retrying required package installation after pacman recovery..."
-  "${pacman_command[@]}" -S --needed --noconfirm "$@"
+  "${pacman_command[@]}" "${install_flags[@]}" "$@"
 }
 
 ensure_yazi_fd_dependency_for_target() {
@@ -11324,6 +11551,16 @@ main() {
     [[ -f "$repo_dir/compositors/update_transaction.py" &&
        ! -L "$repo_dir/compositors/update_transaction.py" ]] ||
       die "This target lacks compositor recovery support; select a recovery-capable release."
+    # #65: recovery can restore a managed Sway/Umbriel profile that relies
+    # on the shared swayidle dependency. The repair performs package
+    # transactions (including a full upgrade after an HTTP 404), so it runs
+    # only with explicit approval: an interactive y/n prompt, or the explicit
+    # --yes flag in noninteractive runs. Read-only review never reaches here.
+    if swayidle_repair_is_needed; then
+      ask_yes_no "A managed compositor profile is missing the shared swayidle dependency. Repair it before recovering the interrupted transaction?" ||
+        die "Declined swayidle repair; the interrupted transaction was not recovered."
+      ensure_swayidle_for_managed_profiles
+    fi
     log "Recovering the previous interrupted compositor staging transaction..."
     run_target env "HOME=${HOME_DIR}" python3 "$repo_dir/compositors/update_transaction.py" recover ||
       die "Compositor recovery requires manual review; no new managed files were changed."
@@ -11492,6 +11729,9 @@ main() {
   ensure_yazi_ripdrag_dependency_for_target "$target_home"
   ensure_qalc_for_target "$target_home" \
     || die "Qalc is required for the new calculator shortcut; no managed files were changed."
+  # #65: keep the shared Sway/Umbriel idle dependency present even after a
+  # Sway removal with optional dependencies removed swayidle.
+  ensure_swayidle_for_managed_profiles
 
   # Repair portable utility dependencies only for managed optional profiles
   # and only when the exact selected release ships the shared adapter.

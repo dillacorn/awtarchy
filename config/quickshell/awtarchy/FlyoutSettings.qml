@@ -9,6 +9,7 @@ Item {
     id: root
 
     property string surfaceLabel: "Flyout"
+    property bool showAiVisibility: false
     property string monitorName: ""
     property int panelWidth: 0
     property int panelHeight: 0
@@ -52,6 +53,7 @@ Item {
     readonly property string runtimeRulesScript: configHome
         + "/hypr/scripts/quickshell_runtime_rules.sh"
 
+    signal aiManagementRequested()
     signal resetRequested()
     signal widthAdjustmentRequested(int delta)
     signal heightAdjustmentRequested(int delta)
@@ -64,10 +66,10 @@ Item {
     signal quickSettingsVisibilityRequested(string sectionId, bool visible)
     signal quickSettingsLayoutResetRequested()
 
-    implicitHeight: inlineCopy
+    implicitHeight: (inlineCopy
         ? 139 + displayScaleSection.implicitHeight
             + quickSettingsSectionControls.implicitHeight + 3 + (copyOpen ? 31 : 0)
-        : (copyOpen ? 104 : 139)
+        : (copyOpen ? 104 : 139)) + (showAiVisibility ? aiVisibilityRow.implicitHeight + 3 : 0)
 
     function quickSettingsSectionLabel(sectionId) {
         const labels = {
@@ -179,6 +181,43 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         spacing: 3
+
+        ColumnLayout {
+            id: aiVisibilityRow
+            visible: root.showAiVisibility
+            Layout.fillWidth: true
+            spacing: 3
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "AI icon in bar"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    color: Theme.foreground
+                }
+                SettingsButton {
+                    label: BarState.aiBarVisible() ? "On" : "Off"
+                    active: BarState.aiBarVisible()
+                    available: !BarState.aiVisibilityBusy
+                    onClicked: BarState.setAiBarVisible(!BarState.aiBarVisible())
+                }
+                SettingsButton {
+                    visible: root.inlineCopy
+                    label: "Open AI"
+                    onClicked: root.aiManagementRequested()
+                }
+            }
+            Text {
+                visible: BarState.aiVisibilityMessage.length > 0
+                Layout.fillWidth: true
+                text: BarState.aiVisibilityMessage
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                color: Theme.muted
+                wrapMode: Text.Wrap
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true

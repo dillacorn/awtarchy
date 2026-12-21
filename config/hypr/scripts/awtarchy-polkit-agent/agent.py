@@ -274,9 +274,23 @@ class AwtarchyPolkitAgent:
         parameters: GLib.Variant,
         invocation: Gio.DBusMethodInvocation,
     ) -> None:
-        del connection, sender, object_path
+        del object_path
         if interface_name != INTERFACE_NAME:
             invocation.return_dbus_error(ERROR_FAILED, "Unsupported PolicyKit interface")
+            return
+        if not self._verify_caller(connection, sender):
+            # The only legitimate caller is polkitd, which always runs as
+            # root. Rejecting unverified senders keeps arbitrary processes
+            # from driving the authentication window even if they can reach
+            # the system-bus object.
+            journal_message(
+                "warning",
+                f"rejected PolicyKit method call from unverified sender {sender!r}",
+            )
+            invocation.return_dbus_error(
+                ERROR_FAILED,
+                "Awtarchy PolicyKit agent rejected an unverified caller",
+            )
             return
         if method_name == "BeginAuthentication":
             self._begin_authentication(parameters, invocation)
@@ -284,6 +298,33 @@ class AwtarchyPolkitAgent:
             self._cancel_authentication(parameters, invocation)
         else:
             invocation.return_dbus_error(ERROR_FAILED, "Unsupported PolicyKit method")
+
+    def _verify_caller(
+        self,
+        connection: Gio.DBusConnection,
+        sender: str,
+    ) -> bool:
+        """Fail closed unless the D-Bus sender is a root-owned connection."""
+        try:
+            reply = connection.call_sync(
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "GetConnectionUnixUser",
+                GLib.Variant("(s)", (sender,)),
+                None,
+                GLib.VariantType("(u)"),
+                Gio.DBusCallFlags.NONE,
+                2000,
+                None,
+            )
+        except GLib.Error:
+            return False
+        try:
+            uid = int(reply.unpack()[0])
+        except (AttributeError, IndexError, TypeError, ValueError):
+            return False
+        return uid == 0
 
     @staticmethod
     def _frontend_environment() -> dict[str, str]:

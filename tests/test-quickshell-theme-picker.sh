@@ -53,6 +53,13 @@ require_picker 'root.changeWallpaperAssociation("choose-only")' 'Missing selecti
 require_picker '"wallpaper-assets"' 'Missing pinned source wallpaper gallery'
 require_picker 'root.changeWallpaperAssociation("apply-now")' 'Missing independent one-off wallpaper application'
 require_picker 'Change with theme: Off' 'Missing independent wallpaper opt-in'
+require_picker 'wallpaperOutputTouched = false;' 'Wallpaper output default is not reset when the browser opens'
+require_picker 'root.wallpaperOutputTouched = true' 'Manual wallpaper output selection is not preserved'
+require_picker 'pickerWindow.screen.name' 'Wallpaper output does not default to the output hosting the manager'
+require_picker 'wallpaperCard.asset.thumbnail_uri || wallpaperCard.asset.uri' 'Wallpaper grid does not use cached thumbnails'
+if grep -Fq 'rows.length ? 0 : -1' "$PICKER"; then
+    fail 'Wallpaper output still falls back silently to the first output'
+fi
 require_picker 'id: appColorsMenu' 'Missing separate application color menu'
 require_picker 'onClicked: appColorsMenu.open()' 'Application color menu has no reachable opener'
 require_picker 'id: themeWallpaperMenu' 'Missing dedicated wallpaper gallery menu'
@@ -143,6 +150,62 @@ if grep -Fq 'text: "≡"' "$PICKER"; then
     fail 'Obsolete dedicated reorder grip still visible'
 fi
 require_picker '"Active theme: " + root.activeDisplayName' 'ThemePicker header does not render active theme as one inline label'
+
+# Issue #64 phase 1: quick uninstall with confirmation and scroll-aware keyboard navigation.
+require_picker 'case Qt.Key_U:' 'Missing U quick-uninstall shortcut'
+require_picker 'U: uninstall hovered / selected theme' 'Shortcut help does not document the U uninstall key'
+require_picker 'id: uninstallConfirmMenu' 'Missing uninstall confirmation dialog'
+require_picker 'root.confirmUninstall()' 'Uninstall confirmation lacks a confirm action'
+require_picker 'root.cancelUninstall()' 'Uninstall confirmation lacks a cancel action'
+require_picker 'manage("remove", ["session-remove", name, "--fallback", previousThemeName])' 'Confirmed uninstall must reuse the session-remove transaction'
+require_picker 'onEntered: root.hoveredThemeName = card.theme.name' 'U shortcut does not target the hovered theme'
+require_picker 'function uninstallTarget()' 'U shortcut lacks hovered-or-selected target resolution'
+require_picker 'uninstallConfirmMenu.visible || draggedThemeName.length' 'Shortcut guard does not cover the uninstall confirmation dialog'
+require_picker 'function selectionVisible()' 'Grid navigation lacks scroll-aware selection detection'
+require_picker 'function firstVisibleIndex()' 'Grid navigation lacks a visible-row anchor for arrow keys'
+require_picker 'root.requestUninstall(root.contextThemeName)' 'Context-menu uninstall bypasses the confirmation dialog'
+require_picker 'onClicked: root.requestUninstall(parent.selected.name)' 'Detail-panel uninstall bypasses the confirmation dialog'
+if grep -Fq 'onClicked: root.manage("remove"' "$PICKER"; then
+    fail 'An uninstall control still removes themes without confirmation'
+fi
+
+# Issue #64 phase 2: topmost-first Escape stack and wallpaper browser back navigation.
+require_picker 'function dismissTop()' 'Theme manager lacks a topmost-first escape stack'
+require_picker 'for (const combo of [fontKind, fontChoice, personalMode, colorRole, wallpaperOutput])' 'Escape does not close nested combo popups first'
+require_picker 'else if (wallpaperThemeName.length) wallpaperThemeName = "";' 'Escape does not close the wallpaper browser'
+require_picker 'else if (editorThemeName.length || createPanelOpen) {' 'Escape does not close the theme editor'
+require_picker 'Qt.callLater(() => themeGrid.forceActiveFocus());' 'Escape does not return focus to the theme manager'
+require_picker 'property string wallpaperReturnName: ""' 'Wallpaper browser does not capture the return selection'
+require_picker 'wallpaperReturnScroll = themeGrid.contentY;' 'Wallpaper browser does not capture the return scroll position'
+require_picker 'themeGrid.contentY = scroll;' 'Wallpaper browser does not restore the scroll position'
+
+python3 - "$PICKER" <<'PY' || fail 'browserShortcut/dismissTop do not scope wallpaper-browser back navigation correctly'
+from pathlib import Path
+import sys
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+
+start = text.index("function browserShortcut(event) {")
+end = text.index("\n    function ", start + 1)
+block = text[start:end]
+guard_start = block.index("if (search.activeFocus")
+guard = block[guard_start:block.index("return;", guard_start)]
+if "themeWallpaperMenu.visible" in guard:
+    raise SystemExit("typing guard still blocks the wallpaper browser back keys")
+browser_branch = block[block.index("if (themeWallpaperMenu.visible) {"):]
+if "Qt.Key_Q || event.key === Qt.Key_B" not in browser_branch:
+    raise SystemExit("wallpaper browser branch lacks Q/B back navigation")
+if "dismissTop();" not in browser_branch:
+    raise SystemExit("wallpaper browser back navigation does not reuse dismissTop")
+
+dismiss_start = text.index("function dismissTop() {")
+dismiss_end = text.index("\n    function ", dismiss_start + 1)
+dismiss = text[dismiss_start:dismiss_end]
+wallpaper_at = dismiss.index('wallpaperThemeName.length) wallpaperThemeName = ""')
+editor_at = dismiss.index("editorThemeName.length || createPanelOpen")
+if wallpaper_at >= editor_at:
+    raise SystemExit("dismissTop does not close the wallpaper browser before the editor")
+PY
 
 if grep -Fq "find '" "$PICKER"; then
     fail 'ThemePicker still uses the old filename find command'

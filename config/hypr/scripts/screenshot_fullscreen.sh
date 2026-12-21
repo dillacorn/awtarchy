@@ -53,7 +53,9 @@ GEOM="$(slurp -o -r -c '#00000000')" || exit 1
 
 TMP_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 TMPFILE="$(mktemp "$TMP_DIR/satty-shot-XXXXXX.png")"
-OUTFILE="$HOME/Pictures/Screenshots/$(date +%m%d%Y-%I%p-%S).png"
+# Minutes are part of the name: captures in different minutes can share the
+# same seconds, and without %M those distinct captures would collide.
+OUTFILE="$HOME/Pictures/Screenshots/$(date +%m%d%Y-%I%p-%M%S).png"
 
 grim -g "$GEOM" "$TMPFILE"
 stop_freeze

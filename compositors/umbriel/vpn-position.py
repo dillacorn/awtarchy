@@ -17,9 +17,9 @@ APP_ID = "awtarchy-umbriel-quickshell"
 TITLE = "Awtarchy WireGuard VPN"
 ROLES = frozenset((
     "launcher", "clipboard", "notifications", "quick-settings",
-    "network", "bluetooth", "battery", "vpn",
+    "network", "bluetooth", "battery", "ai", "vpn",
 ))
-CORNER_ROLES = frozenset(("network", "bluetooth", "battery", "vpn"))
+CORNER_ROLES = frozenset(("network", "bluetooth", "battery", "ai", "vpn"))
 
 # Backward-compatible VPN corner anchors from the first XDG VPN trial.
 POSITIONS = {

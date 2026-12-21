@@ -34,13 +34,31 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
     mock = home / "mock"
     mock.mkdir()
     log = home / "events"
+    journal = home / "journal"
+    flip = home / "flip"
     scripts = {
-        "lock.sh": '#!/usr/bin/env bash\nprintf "lock:%s\n" "$*" >>"$IDLE_TEST_LOG"\n[[ "$IDLE_TEST_LOCK_FAIL" != 1 ]]\n',
-        "inhibitor.sh": '#!/usr/bin/env bash\n[[ "$IDLE_TEST_MANUAL" == 1 ]]\n',
+        "lock.sh": '#!/usr/bin/env bash\n'
+                   'printf "lock:%s\\n" "$*" >>"$IDLE_TEST_LOG"\n'
+                   '[[ -z "${IDLE_TEST_FLIP_ON_LOCK:-}" ]] || touch "$IDLE_TEST_FLIP_FILE"\n'
+                   '[[ "$IDLE_TEST_LOCK_FAIL" != 1 ]]\n',
+        "inhibitor.sh": '#!/usr/bin/env bash\n'
+                        'case "${1:-}" in\n'
+                        '  guard-state)\n'
+                        '    [[ "${IDLE_TEST_INHIBIT_UNAVAILABLE:-0}" != 1 ]] || { printf "unavailable\\n"; exit 3; }\n'
+                        '    if [[ "$IDLE_TEST_MANUAL" == 1 || -e "${IDLE_TEST_FLIP_FILE:-/nonexistent-awtarchy-flip}" ]]; then\n'
+                        '      printf "keep-awake\\n"\n'
+                        '    else\n'
+                        '      printf "off\\n"\n'
+                        '    fi\n'
+                        '    exit 0\n'
+                        '    ;;\n'
+                        'esac\n'
+                        '[[ "$IDLE_TEST_MANUAL" == 1 ]]\n',
         "obs.sh": '#!/usr/bin/env bash\n[[ "$IDLE_TEST_OBS" == 1 ]]\n',
-        "umbriel": '#!/usr/bin/env bash\nprintf "umbriel:%s\n" "$*" >>"$IDLE_TEST_LOG"\n',
-        "systemctl": '#!/usr/bin/env bash\nprintf "systemctl:%s\n" "$*" >>"$IDLE_TEST_LOG"\n',
+        "umbriel": '#!/usr/bin/env bash\nprintf "umbriel:%s\\n" "$*" >>"$IDLE_TEST_LOG"\n',
+        "systemctl": '#!/usr/bin/env bash\nprintf "systemctl:%s\\n" "$*" >>"$IDLE_TEST_LOG"\n',
         "systemd-inhibit": '#!/usr/bin/env bash\nif [[ "$IDLE_TEST_TEAMS" == 1 ]]; then printf "Microsoft Teams\n"; fi\n',
+        "systemd-cat": '#!/usr/bin/env bash\nprintf "%s\\n" "$(cat)" >>"${IDLE_TEST_JOURNAL:?}"\n',
     }
     for name, content in scripts.items():
         path = mock / name
@@ -48,21 +66,36 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
         path.chmod(0o755)
     media_guard = mock / "media_guard.py"
     media_guard.write_text("import sys\nsys.exit(1)\n")
+    ai_guard = mock / "ai_guard.py"
+    ai_guard.write_text(
+        'import os, sys\n'
+        'rc = int(os.environ.get("IDLE_TEST_AI_GUARD_RC", "1"))\n'
+        'if rc == 0:\n'
+        '    sys.stdout.write(os.environ.get('
+        '"IDLE_TEST_AI_GUARD_REASON", "AI processing active (fixture)")'
+        ' + "\\n")\n'
+        'sys.exit(rc)\n')
     env = dict(os.environ)
     env.update(
         HOME=str(home), PATH=str(mock) + os.pathsep + env.get("PATH", ""),
         IDLE_TEST_LOG=str(log), XDG_CURRENT_DESKTOP="Umbriel",
         WAYLAND_DISPLAY="wayland-test", IDLE_TEST_LOCK_FAIL="0",
         IDLE_TEST_MANUAL="0", IDLE_TEST_OBS="0", IDLE_TEST_TEAMS="0",
+        IDLE_TEST_INHIBIT_UNAVAILABLE="0", IDLE_TEST_FLIP_ON_LOCK="",
+        IDLE_TEST_FLIP_FILE=str(flip), IDLE_TEST_JOURNAL=str(journal),
+        IDLE_TEST_AI_GUARD_RC="1",
         AWTARCHY_UMBRIEL_LOCK_SCRIPT=str(mock / "lock.sh"),
         AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT=str(mock / "inhibitor.sh"),
         AWTARCHY_UMBRIEL_OBS_SCRIPT=str(mock / "obs.sh"),
         AWTARCHY_UMBRIEL_MEDIA_GUARD=str(media_guard),
+        AWTARCHY_UMBRIEL_AI_GUARD=str(ai_guard),
         AWTARCHY_UMBRIEL_BIN=str(mock / "umbriel"),
         AWTARCHY_UMBRIEL_SYSTEMCTL=str(mock / "systemctl")
     )
     def run(action, extra=None):
         log.write_text("")
+        journal.write_text("")
+        flip.unlink(missing_ok=True)
         return subprocess.run(["bash", str(ACTION), action],
                               env=dict(env, **(extra or {})),
                               capture_output=True, text=True, timeout=10)
@@ -90,5 +123,65 @@ with tempfile.TemporaryDirectory(prefix="umbriel-idle-tests-") as t:
         assert log.read_text().splitlines() == ["lock:lock"], action
     result = run("suspend", {"XDG_CURRENT_DESKTOP": "Hyprland"})
     assert result.returncode != 0 and log.read_text() == ""
+
+    # Hardening: automatic suspend fails closed when the inhibitor state
+    # cannot be verified; an unverifiable check is never treated as "off".
+    result = run("suspend", {"IDLE_TEST_INHIBIT_UNAVAILABLE": "1"})
+    assert result.returncode == 0 and "deferred" in result.stdout
+    assert "state unavailable" in result.stdout
+    assert log.read_text() == ""
+    assert "state=unavailable" in journal.read_text()
+
+    # Hardening: a missing inhibitor backend is unverifiable, not intentionally off.
+    result = run("suspend", {"AWTARCHY_UMBRIEL_INHIBITOR_SCRIPT": str(mock / "missing-inhibitor.sh")})
+    assert result.returncode == 0 and "deferred" in result.stdout
+    assert "state unavailable" in result.stdout
+    assert log.read_text() == ""
+
+    # Hardening: the inhibitor becoming active during the secure-lock step
+    # aborts the suspend before systemctl is ever reached.
+    result = run("suspend", {"IDLE_TEST_FLIP_ON_LOCK": "1"})
+    assert result.returncode == 0 and "aborted after lock" in result.stdout
+    assert log.read_text().splitlines() == ["lock:lock"]
+    assert "aborted after lock" in journal.read_text()
+
+    # Hardening: a confirmed-off suspend proceeds and is journaled, and the
+    # lock action leaves the inhibitor state untouched while deferring.
+    result = run("suspend")
+    assert result.returncode == 0
+    assert "requesting system suspend" in journal.read_text()
+    result = run("lock", {"IDLE_TEST_MANUAL": "1"})
+    assert result.returncode == 0 and "deferred" in result.stdout
+    assert log.read_text() == ""
+
+    # Issue #80: the suspend-only AI activity guard defers automatic suspend
+    # while local inference is processing, fails closed on a probe error, and
+    # never affects display power-off or session lock.
+    result = run("suspend", {"IDLE_TEST_AI_GUARD_RC": "0"})
+    assert result.returncode == 0, result.stderr
+    assert "deferred" in result.stdout and "AI sleep guard" in result.stdout
+    assert "AI processing active (fixture)" in result.stdout
+    assert log.read_text() == ""
+    assert "AI sleep guard: AI processing active (fixture)" in journal.read_text()
+
+    # Display power-off and session lock are independent of AI work.
+    result = run("dpms-off", {"IDLE_TEST_AI_GUARD_RC": "0"})
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == ["lock:lock", "umbriel:msg dpms-off"]
+    result = run("lock", {"IDLE_TEST_AI_GUARD_RC": "0"})
+    assert result.returncode == 0, result.stderr
+    assert log.read_text() == "lock:lock\n"
+
+    # A probe error fails closed: suspend stays deferred, never cleared.
+    result = run("suspend", {"IDLE_TEST_AI_GUARD_RC": "2"})
+    assert result.returncode == 0, result.stderr
+    assert "deferred" in result.stdout
+    assert "AI sleep guard unavailable" in result.stdout
+    assert log.read_text() == ""
+
+    # An unstaged guard (older install) leaves the normal suspend policy intact.
+    result = run("suspend", {"AWTARCHY_UMBRIEL_AI_GUARD": str(mock / "missing-ai-guard.py")})
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == ["lock:lock", "systemctl:--no-block suspend"]
 
 print("PASS: Umbriel idle/session startup, inhibitors, secure lock, DPMS, suspend safety")

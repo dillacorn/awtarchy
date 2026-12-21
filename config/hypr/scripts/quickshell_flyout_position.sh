@@ -92,6 +92,15 @@ case "$surface" in
         min_h=360
         layout='corner'
         ;;
+    ai)
+        title='Awtarchy AI'
+        state_key='ai_views'
+        default_w=520
+        default_h=560
+        min_w=440
+        min_h=380
+        layout='corner'
+        ;;
     *)
         printf 'quickshell_flyout_position.sh: invalid surface: %s\n' "$surface" >&2
         exit 2

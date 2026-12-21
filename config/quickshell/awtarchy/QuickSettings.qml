@@ -845,6 +845,12 @@ Singleton {
         close();
     }
 
+    function openAiManagement() {
+        const target = flyoutScreen || focusedScreen();
+        close();
+        Qt.callLater(() => AiMenu.openForScreen(target));
+    }
+
     function openAwtarchyManagement() {
         const launcher = Quickshell.env("HOME") + "/.local/bin/awtarchy";
         close();
@@ -1158,6 +1164,7 @@ Singleton {
             quickSettingsWindow.screen = targetScreen;
         placement = placementForScreen(targetScreen);
         brightnessTarget = targetScreen.name;
+        SystemState.refreshDisplayDuration();
         settingsOpen = false;
         layoutEditorOpen = false;
         barIconsOpen = false;
@@ -1687,6 +1694,8 @@ Singleton {
                         anchors.margins: 6
                         visible: root.settingsOpen
                         surfaceLabel: "Quick Settings"
+                        showAiVisibility: true
+                        onAiManagementRequested: root.openAiManagement()
                         monitorName: root.activeMonitorName
                         panelWidth: root.livePanelWidth
                         panelHeight: root.livePanelHeight
@@ -2771,6 +2780,135 @@ Singleton {
                                         textSize: root.scaledText(9)
                                         onClicked: root.openAwtarchyTips()
                                     }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "AI management"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.scaledText(10)
+                                    }
+                                    SettingsButton {
+                                        label: BarState.aiBarVisible() ? "Bar: On" : "Bar: Off"
+                                        active: BarState.aiBarVisible()
+                                        available: !BarState.aiVisibilityBusy
+                                        textSize: root.scaledText(9)
+                                        onClicked: BarState.setAiBarVisible(!BarState.aiBarVisible())
+                                    }
+                                    SettingsButton {
+                                        label: "Open"
+                                        textSize: root.scaledText(9)
+                                        onClicked: root.openAiManagement()
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Display timeout · " + SystemState.displayDurationLabel()
+                                    color: Theme.foreground
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.scaledText(10)
+                                    font.bold: true
+                                }
+
+                                Flow {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: childrenRect.height
+                                    spacing: 4
+                                    enabled: !SystemState.idleDisplayDurationBusy
+                                        && SystemState.idleDisplayDuration !== "unavailable"
+                                    Repeater {
+                                        model: [4, 5, 10, 15, 30, 60, 120, 240, "never"]
+                                        SettingsButton {
+                                            required property var modelData
+                                            label: modelData === "never" ? "Never" : String(modelData) + "m"
+                                            textSize: root.scaledText(9)
+                                            active: SystemState.idleDisplayDuration ===
+                                                (modelData === "never" ? "never" : String(modelData * 60))
+                                            onClicked: SystemState.setDisplayDuration(
+                                                modelData === "never" ? "never" : modelData * 60)
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    enabled: !SystemState.idleDisplayDurationBusy
+                                        && SystemState.idleDisplayDuration !== "unavailable"
+                                    Text {
+                                        text: "Custom (minutes)"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.scaledText(9)
+                                        color: Theme.foreground
+                                    }
+                                    Rectangle {
+                                        Layout.preferredWidth: 65
+                                        Layout.preferredHeight: 26
+                                        color: Theme.background
+                                        border.width: 1
+                                        border.color: idleMinutes.activeFocus ? Theme.focus : Theme.muted
+                                        TextInput {
+                                            id: idleMinutes
+                                            anchors.fill: parent
+                                            anchors.margins: 4
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            color: Theme.foreground
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: root.scaledText(10)
+                                            clip: true
+                                            selectByMouse: true
+                                            validator: IntValidator { bottom: 1; top: 1440 }
+                                            onAccepted: if (acceptableInput)
+                                                SystemState.setDisplayDuration(Number(text) * 60)
+                                        }
+                                    }
+                                    SettingsButton {
+                                        label: "Apply"
+                                        textSize: root.scaledText(9)
+                                        available: idleMinutes.acceptableInput
+                                        onClicked: SystemState.setDisplayDuration(Number(idleMinutes.text) * 60)
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Allow display timeout while kept awake"
+                                        color: Theme.foreground
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: root.scaledText(9)
+                                        wrapMode: Text.Wrap
+                                    }
+                                    SettingsButton {
+                                        label: SystemState.idleDisplayTimeoutAllowed ? "On" : "Off"
+                                        active: SystemState.idleDisplayTimeoutAllowed
+                                        textSize: root.scaledText(9)
+                                        onClicked: SystemState.setIdleDisplayTimeoutAllowed(
+                                            !SystemState.idleDisplayTimeoutAllowed)
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: SystemState.idleDisplayDurationMessage ||
+                                        (SystemState.idleDisplayDuration === "unavailable"
+                                            ? "Native display policy unavailable or customized; edit it directly."
+                                            : "Applies to this compositor. Lock, suspend and the 4-hour safety stay separate.")
+                                    color: Theme.muted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: root.scaledText(9)
+                                    wrapMode: Text.Wrap
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    color: Theme.active
                                 }
 
                                 ScreenshotSoundSettings {

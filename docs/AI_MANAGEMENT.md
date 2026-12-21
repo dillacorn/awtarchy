@@ -18,7 +18,8 @@ isolated test without replacing the command, run `bash local/bin/awtarchy ai`
 from the verified branch checkout. Neither method requires a config reset.
 
 Open the **AI Management** entry in the Awtarchy maintenance menu, or run
-`awtarchy ai`. Choose **Guided setup**, or run `awtarchy ai setup` directly.
+`awtarchy ai` / `awtarchy ai menu`. Choose **Guided setup**, or run
+`awtarchy ai setup` directly.
 The maintenance and AI menus use a single vertical numbered list with
 short section headings and separators. Up/Down wraps between actions,
 Enter chooses the highlight, or type the displayed number and press Enter.
@@ -91,8 +92,7 @@ offers manual controls; no repeated autonomous backend retries.
 
 ### Local inference backend and context
 
-The **Model performance settings** submenu separates package
-installation from the active service policy. Choose Auto, Vulkan, ROCm,
+The **Model performance settings** submenu shows the configured Ollama backend and default context on entry, including any known temporary override. It separates package installation from the active service policy. Choose Auto, Vulkan, ROCm,
 CUDA, or CPU after installing the appropriate package. Auto removes only
 Awtarchy's own backend override. Mixed CUDA/ROCm installations require
 native configuration when selecting ROCm, since HIP also interprets CUDA
@@ -158,6 +158,309 @@ require native server-side authentication; Awtarchy does not collect HF tokens.
 See [Hugging Face Ollama instructions](https://huggingface.co/docs/hub/ollama). OpenCode also provides
 its native model picker. The selected global model is a default; project
 configuration, system policy and existing sessions can override it.
+
+### Default model selection
+
+**Select preferred OpenCode model** in the model menu lists the models actually
+configured under your native OpenCode providers, plus an option for the live
+Ollama server inventory. Choosing a configured model writes only the global
+OpenCode default through the guarded atomic configuration write; provider
+settings, endpoints, credentials and unrelated settings are preserved. Custom
+or ambiguous default shapes are preserved and must be managed with native
+OpenCode. The AI Management menu summary reflects the current default on each
+visit.
+
+```bash
+awtarchy ai models default PROVIDER MODEL
+```
+
+PROVIDER and MODEL must be an exact pair configured in your native OpenCode
+configuration; unknown pairs fail closed without changing the file. The live
+Ollama flow (`awtarchy ai models select MODEL:TAG`) is unchanged and selects
+from the actual server inventory.
+
+### llama.cpp service
+
+The **llama.cpp service** menu controls a user-level llama-server systemd unit
+when one exists. Detection uses native systemd metadata only: a unit is
+eligible when its ExecStart executable is exactly `llama-server`. There is no
+hardcoded unit name, Awtarchy registry, or package ownership, and Awtarchy
+never installs, enables, downloads, or adopts the unit. Multiple verified
+units require an explicit selection in the service menu or an exact unit argument; an unselected mutation fails closed. A unit that
+changes between detection and action is not acted upon.
+
+Status, start, graceful stop, and restart verify the resulting service state;
+stop and restart require explicit confirmation because active inference
+requests are interrupted. A wildcard bind address is probed on loopback for
+API readiness after starting. User units need no sudo, and the Ollama service,
+packages, models and session files are untouched.
+
+```bash
+awtarchy ai llama menu
+awtarchy ai llama status
+awtarchy ai llama start
+awtarchy ai llama stop
+awtarchy ai llama restart
+```
+
+### Optional Strata backend
+
+Strata is an optional user-installed local inference engine. Awtarchy does not
+install Strata, manage its engines, models, presets, credentials or sessions, or
+rewrite its configuration. The **Strata backend** menu and CLI delegate only the
+documented Terminal operations:
+
+```bash
+awtarchy ai strata status
+awtarchy ai strata presets
+awtarchy ai strata start-preset NAME
+awtarchy ai strata start
+awtarchy ai strata stop
+awtarchy ai strata guide
+```
+
+`status` shows what native `strata launch --status` reports.
+**Start saved preset** lists native presets as selectable menu entries; no name typing is required.
+It shows the native launch plan before asking for confirmation; it never
+requests a replacement launch. If you have only launched with explicit flags
+and have no saved presets, the menu offers native setup; alternatively, add `--save-preset NAME` to your normal
+`strata launch` command (or save a preset through native setup). The separate
+**List native models** action delegates to `strata models list`.
+`start` must run in
+an interactive terminal; after confirmation it opens native `strata launch` so
+Strata can choose the model and settings. That setup may download an engine or
+model. A completed command alone does not prove serving, and Awtarchy does not
+infer RAM/VRAM residency. `stop` requires explicit confirmation because active
+inference requests are interrupted. There is no Awtarchy restart action; use
+native Strata controls for a replacement launch.
+
+Configure the actual Strata API endpoint in native OpenCode provider configuration.
+A configured provider entry is not proof that the CLI, server or model is
+installed, running or resident. Use Ollama or llama.cpp when Strata requirements
+are not met; their services, models and session files remain separate.
+
+### Optional Basalt backend
+
+Basalt is detection and guidance only in Awtarchy. It documents support for
+NVIDIA Blackwell sm_120 on Linux x86-64, or integrated Blackwell sm_121 on
+supported DGX Spark / RTX Spark Arm64 systems, with NVIDIA R580+ drivers,
+CUDA 13 / cuBLAS, AVX2 on x86-64 and a compatible build or package. Awtarchy does
+not execute an unverified installer, adopt a community service, or claim
+compatibility from package presence alone. AMD-only systems do not meet the currently documented NVIDIA requirements; if hardware cannot be verified, the menu says so rather than guessing.
+
+```bash
+awtarchy ai basalt status
+awtarchy ai basalt doctor
+awtarchy ai basalt guide
+```
+
+`status` reports whether a Basalt command is available and prints a bounded,
+read-only GPU report when `nvidia-smi` can provide one. That report is guidance,
+not a compatibility certification. `doctor` delegates to the installed native
+Basalt doctor command when available. Awtarchy does not install, start, stop,
+restart, reconfigure or unload Basalt. After a verified native installation,
+configure its actual local API endpoint through native OpenCode provider
+configuration; otherwise use Ollama or llama.cpp.
+
+## GPU thermal protection
+
+AI Management includes an optional **GPU thermal protection** feature for
+sustained local inference workloads. It is configuration entry point only:
+enabling it is an explicit, separate decision from the #67–#69 backend
+features, and nothing is activated at boot.
+
+What it does, and what it never does:
+
+- **AMD amdgpu first.** Fan control uses the documented sysfs hardware
+  monitoring interface (`/sys/class/hwmon/.../pwm*`, `pwm*_enable` and
+  `fan*_input`). Other GPU sensors, including NVIDIA, are **monitoring-only**
+  until a verified control interface exists for them.
+- **Opt-in automatic intervention.** When enabled and a verified local
+  inference backend is running (Ollama service, a verified llama.cpp user
+  service, or a serving Strata launch), a selected GPU that stays above its
+  hardware-derived intervention threshold has its fans raised to the
+  documented maximum in manual PWM mode and stays latched there until the
+  backend stops or protection is disabled. This uses the documented amdgpu
+  `pwm*_enable` semantics (0 = fan control disabled, 1 = manual PWM,
+  2 = automatic): intervention writes manual mode (1) and the channel maximum,
+  and never writes 0. A healthy but idle server is not treated as an active
+  workload, and configured models or installed commands never prove GPU
+  residency. Unknown or unavailable backend status is handled conservatively:
+  it never starts a new fan intervention and never falsely releases an existing
+  one.
+- **Hardware-derived thresholds, no universal constant.** Warning,
+  intervention and critical-margin thresholds are offsets in degrees Celsius
+  below each sensor's hardware-reported limit (`temp*_crit`, falling back to
+  `temp*_max`). A sensor without a hardware limit cannot trigger intervention
+  and is reported honestly. The policy is validated and configurable:
+  `awtarchy ai thermal policy show`, then `awtarchy ai thermal policy set KEY
+  VALUE` within the printed bounds. `intervene_offset` must stay below
+  `warn_offset`; invalid configurations fail closed.
+- **Debounce and hysteresis.** Intervention requires consecutive samples above
+  the intervention threshold (`debounce_samples`), and the monitor polls at
+  `interval_seconds`.
+- **Ownership and recovery.** Original fan settings are recorded per GPU and
+  fan channel in a root-owned recovery journal (`/var/lib/awtarchy/thermal-fan/`)
+  before any write, and a repeated intervention never overwrites those recorded
+  originals with the intervened settings — the true originals survive until
+  recovery settles. Only those recorded settings are restored, and only while
+  this feature still owns the channel: the privileged helper never accepts
+  caller-supplied PWM or control-mode values, it restores only what its own
+  journal recorded for that exact GPU and channel, and it re-verifies the
+  stable PCI GPU identity immediately before every write, so a reassigned hwmon
+  directory can never be mistaken for the selected GPU. Restoration is refused
+  once external fan-control software has taken the channel: the record is
+  released without overwriting, fighting or re-acquiring the external change.
+  A repeated write re-verifies the channel's actual fan state under the journal
+  lock before re-intervening, because a journal status alone is never ownership
+  proof: only manual mode at the previously verified target, or this feature's
+  own partial-write fingerprint, counts as actually owned, and a channel that
+  moved to external fan control is released without being overwritten. A
+  released channel stays released and is never re-acquired by a later write
+  until protection is explicitly enabled again, which resets the release state
+  (the `reset-released` helper operation removes only settled released entries;
+  pending recovery records and restored history are never touched). Unreadable
+  fan state never releases a pending recovery record; it fails closed and the
+  record is preserved for retry. Privileged recovery is reconciled entirely
+  through the authoritative root journal — the user-side monitor status mirrors
+  journal settlements and never settles a privileged record on its own.
+  Journal transactions are serialized with a lock inside the root-owned journal
+  directory. Intervention and recovery are tracked independently per verified
+  GPU identity and channel. Returning a channel to automatic control switches
+  to firmware control and leaves PWM entirely under firmware control — no PWM
+  write occurs, so PWM is never reduced before firmware resumes; an exact PWM
+  readback is not required there. Monitor crashes, failed or
+  partial writes, readback mismatches, engine exit and reboots are handled: a
+  stale latch from a dead monitor is restored on the next monitor start or when
+  protection is disabled, and a restoration that cannot be confirmed keeps its
+  recovery record (rather than being dropped or trimmed) for retry. Maximum fan
+  speed is never claimed to guarantee safe temperatures.
+- **Bounded and independent.** The monitor is a lightweight user process
+  (`systemd-run --user` transient unit, no privileged service, no boot
+  activation) that works with the display off, locked or without a compositor.
+  It performs no inference calls and no repeated privilege prompts. Fan writes
+  that need root go through a root-owned helper installed transactionally at
+  enable time under `/usr/local/libexec/awtarchy`, authorized only for its
+  fixed fan operations (`write-max`, `restore` and the read-only `pending`
+  journal query) by a narrow per-user sudoers rule validated with `visudo`.
+  The `reset-released` release-state reset used by an explicit re-enable is
+  deliberately not a persistent capability: it runs only inside the enable
+  transaction's authenticated sudo approval, so no passwordless release reset
+  survives the enable. Every privileged write is additionally gated by a
+  root-owned authorization record covering exactly the GPUs and fan channels
+  explicitly selected at enable time, so a caller-supplied PCI identity alone
+  is never sufficient; a missing, corrupt or out-of-scope record fails closed.
+  The record is read under the journal lock, and authorization changes and
+  revocation hold the same lock, so an authorization change can never race a
+  privileged fan transaction. A failed enable attempts to roll back what it
+  staged without discarding pending recovery, and no broad passwordless sudo is granted and no user-writable code is
+  ever run as root. The helper, its authorization record and its sudoers rule
+  are revoked automatically when protection is disabled and recovery is
+  complete, consulting the authoritative root-owned recovery journal (not just
+  the user-visible state) so an unknown or unresolved record keeps them until
+  the retry finishes; the recovery journal is preserved unless empty. A failed
+  privilege path degrades to honest monitoring-only warnings.
+- **Verified cooling and headless observability.** Where a fan tachometer
+  reports RPM, actual rotation is verified; otherwise cooling is honestly
+  reported as unverified rather than assumed. Critical warnings and lifecycle
+  events are written to the user journal (`journalctl --user -u
+  awtarchy-ai-thermal`), so they remain observable during headless operation.
+- **Honest limits.** Missing sensors, missing permission, ambiguous GPU
+  selection and readback failures produce explicit warnings. Warnings also
+  appear if temperatures keep rising after intervention or approach the
+  hardware limit; in that case stop the workload and investigate cooling.
+  Clocks, voltages, power limits, kernel security settings and firmware are
+  never changed.
+
+The thermal menu displays current sensor temperatures, fan RPM and mode,
+refreshing every five seconds without starting the monitor or changing fan
+settings. Detailed status and policy remain separate actions. Read-only live
+monitoring is useful even with automatic intervention disabled.
+
+Disable consults the root-owned journal again **under the same lock** that
+revokes authorization. Unknown, malformed or pending records prevent removal;
+the helper and recovery files remain available for retries. An installed older
+helper that lacks the atomic revocation operation is retained rather than
+removed unsafely; inspect the recovery status and have an administrator review
+the existing installation. New enablement will not replace existing privileged
+artifacts or unresolved journals.
+
+Enable, disable, policy and status:
+
+```bash
+awtarchy ai thermal live            # current read-only readings
+awtarchy ai thermal status
+awtarchy ai thermal enable          # interactive GPU selection and confirmation
+awtarchy ai thermal disable
+awtarchy ai thermal policy show
+```
+
+With multiple GPU sensors, a running backend cannot be attributed to one GPU
+automatically; enable requires an explicit selection (interactive menu or
+`--gpu ID`). The AI Management menu and the desktop AI flyout expose the same
+state read-only. Validate real thermal behavior on your hardware separately;
+never intentionally overheat a GPU to test this feature.
+
+## AI sleep guard
+
+Active local AI work should survive idle time, but an installed or idle server
+should not keep the machine awake. The **AI sleep guard** (on by default) is
+consulted only when a compositor is about to suspend automatically, and defers
+that suspend only while work is actually being processed. Hyprland, Sway and
+Umbriel all use the same shared guard.
+
+What it protects, and what it never does:
+
+- **Defers during active work.** A Strata launch reporting busy or queued
+  requests through its native status endpoint, and a llama.cpp user service
+  exposing its native `requests_processing` metrics gauge, defer automatic
+  suspend during prefill, generation and reliably observable queued work.
+  Work started unattended from SSH or a service is protected too.
+- **Never defers on residency.** Installed, running, listening or
+  model-resident backends are not active work. Ollama currently exposes no
+  native activity signal, so a running Ollama service is explicitly reported
+  as unsupported rather than guessed; Basalt stays detection and guidance
+  only; a llama.cpp unit that does not enable its metrics endpoint is
+  reported as unsupported (enable `--metrics` on the unit for protection).
+- **Leaves other decisions alone.** It never blocks the display timeout or
+  session lock, never takes a logind inhibitor lock, and never delays or
+  refuses an explicit user sleep/shutdown. The four-hour safety timer and
+  Keep Awake behave exactly as before.
+
+Guarantees and honest limits:
+
+- **Between requests the guard clears.** During gaps such as agent tool-call
+  pauses, where the engine is genuinely idle, automatic suspend may proceed
+  once the idle timer expires. Use Keep Awake when the machine must stay
+  awake through a longer idle-but-intentional session.
+- **Unknown never means idle.** If a probe fails or a state cannot be
+  verified while the backend process is alive, suspend stays deferred
+  (fail closed) and the guard journals it under the `awtarchy-idle`
+  identifier. It recovers automatically on the next successful probe or when
+  the backend exits; the compositor's existing suspend retry rechecks. There
+  is no daemon and no stale lock to clean up.
+- **Credentials stay local.** For a key-gated Strata server, the guard makes
+  one in-memory retry with that launch's local-config key. The key is never
+  logged, printed or persisted, and is only ever sent to a verified loopback
+  endpoint; a key-gated server on a non-local address is reported unknown and
+  stays deferred. A starting, not-yet-probeable launch is also unknown
+  (deferred), never idle.
+
+Controls:
+
+```bash
+awtarchy ai sleep-guard status       # JSON state snapshot
+awtarchy ai sleep-guard enable       # turn protection on (default)
+awtarchy ai sleep-guard disable      # let automatic suspend proceed
+awtarchy ai sleep-guard diagnose     # per-backend probe detail
+```
+
+The AI Management menu exposes the same controls with the current on/off
+state. While the guard is deferring a suspend, the desktop AI bar indicator
+tooltip reports **Sleep prevented: AI processing** (or that activity is
+unverified). The on/off preference lives in
+`~/.local/state/awtarchy/ai-sleep-guard`; a missing or malformed value keeps
+protection enabled.
 
 ## Optional coding clients and desktop agent
 
@@ -489,6 +792,45 @@ The Context7 command is an explicit example, not an automatically added service.
 See [MCP registry](https://registry.modelcontextprotocol.io/),
 [OpenCode MCP](https://opencode.ai/docs/mcp-servers/) and
 [OpenCode plugins](https://opencode.ai/docs/plugins/).
+
+## Desktop AI status indicator
+
+The Quickshell bar shows a compact **Awtarchy AI** indicator only when the
+read-only status snapshot is available. The bar displays a robot icon only.
+Hover for a concise default-model, backend, residency and temperature summary;
+click for the detailed flyout. The gear panel and Quick Settings → Awtarchy
+both let you show or hide the AI bar icon. Quick Settings also opens AI
+Management directly, even when the icon is hidden. Flyout display preferences
+are saved with the same save icon as other flyouts. Lifecycle commands keep
+their terminal output visible until you dismiss it; where multiple native
+llama-server user services exist, select the specific unit instead of guessing. Merely installed Strata/Basalt commands remain
+status-only. Selecting the indicator opens the managed **Awtarchy AI** flyout,
+which shows configured providers and models, endpoint scope categories, service
+state, and explicit unavailable states for active generation and RAM/VRAM
+residency.
+
+The indicator polls `awtarchy ai bar-status` at most once every 30 seconds and
+stops that read-only process after 10 seconds. The snapshot may make one short
+local API check for each eligible credential-free provider, one check of the
+verified llama-server unit endpoint, and Ollama's native residency endpoint when
+its service is running. It can also read Strata's native JSON launch status when
+that CLI is installed. These checks never start, stop, download, adopt,
+reconfigure, probe remote endpoints, or infer active generation. Native provider
+IDs are user-selected and do not establish llama.cpp backend identity; the
+llama.cpp status line uses only the verified systemd unit and its endpoint.
+A served model is not evidence of RAM/VRAM residency, and Strata launch status is
+not evidence of residency or active generation. Endpoint URLs, API keys and
+credentials are not included in the status JSON. Opening a backend action launches
+the existing guarded AI management command in the managed terminal, where its
+confirmation, sudo, TTY and native Strata safeguards remain in force. When Ollama
+positively verifies resident models, the flyout offers the existing guarded
+`awtarchy ai models unload MODEL:TAG` action for those models; unloading does not
+stop the Ollama service. Basalt remains detection and guidance only.
+
+The flyout uses the same per-monitor sizing, capture preference, ownership and
+close behavior as the other Awtarchy flyouts. Hyprland, Sway and Umbriel use
+their existing managed renderers; physical screenshot/recording behavior still
+requires compositor-specific runtime verification.
 
 ## Resume or start a new OpenCode session
 

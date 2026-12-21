@@ -49,4 +49,19 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-obs-") as temporary:
                           capture_output=True, timeout=5).returncode != 0
     assert subprocess.run(["bash", str(SCRIPT), "bad-command"], env=env,
                           capture_output=True, timeout=5).returncode == 2
-print("PASS: shared OBS guard handles active/stopped outputs without Hyprland")
+    # Issue #86: OBS running but its output log cannot be resolved is the
+    # unknown verdict (rc 2), never a definitive inactive rc 1. Callers must
+    # defer on 2; a silent "inactive" would allow suspend during recording.
+    pgrep.write_text("#!/bin/sh\nprintf '424242\\n'\n")
+    result = subprocess.run(["bash", str(SCRIPT), "obs-active"],
+                            env=dict(env, OBS_PROCESS_REQUIRED="1"),
+                            capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2, result
+    # With the override cleared and no process check, a missing log is also
+    # unknown rather than a crash or a false inactive.
+    result = subprocess.run(["bash", str(SCRIPT), "obs-active"],
+                            env=dict(env, OBS_PROCESS_REQUIRED="0",
+                                     OBS_LOG_FILE_OVERRIDE=""),
+                            capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2, result
+print("PASS: shared OBS guard handles active/stopped/unverifiable outputs without Hyprland")

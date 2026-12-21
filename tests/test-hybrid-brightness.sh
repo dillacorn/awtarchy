@@ -643,6 +643,45 @@ done
 [[ $ddc_current == 120 && $ddc_maximum == 200 ]] ||
   fail "interrupted debounce batch did not recover on next request"
 
+# Issue #113: a DDC monitor reporting max 0 (or non-numeric fields) is a
+# read failure, not a cacheable measurement. The status/set paths must fail
+# closed and the worker must report "read failed" instead of dying silently
+# on a division by zero under set -euo pipefail.
+printf '%s\n' '0 0' >"$ddc_state"
+rm -f "$cache_home/hypr-ddc-brightness/state_DP-1.tsv"
+if status_output="$(run_controller --monitor DP-1 status 2>&1)"; then
+  fail "status accepted a DDC monitor reporting max 0"
+fi
+grep -Fq 'brightness read failed' <<<"$status_output" \
+  || fail "status did not report the DDC max 0 read failure: $status_output"
+if set_output="$(run_controller --monitor DP-1 set 45 2>&1)"; then
+  fail "set accepted a DDC monitor reporting max 0"
+fi
+grep -Fq 'brightness read failed' <<<"$set_output" \
+  || fail "set did not report the DDC max 0 read failure: $set_output"
+
+: >"$notify_log"
+run_controller_mode 1 10 100 --monitor DP-1 up 5
+for _ in {1..200}; do
+  grep -Fq 'read failed' "$notify_log" && break
+  sleep 0.05
+done
+grep -Fq 'read failed' "$notify_log" \
+  || fail "worker did not report the DDC max 0 read failure"
+
+# A legitimate zero current value with a valid maximum is not a failure.
+printf '%s\n' '0 100' >"$ddc_state"
+rm -f "$cache_home/hypr-ddc-brightness/state_DP-1.tsv"
+zero_current_status="$(run_controller --monitor DP-1 status)"
+grep -Fxq 'cur=0' <<<"$zero_current_status" \
+  || fail "status rejected a legitimate zero DDC current value"
+grep -Fxq 'max=100' <<<"$zero_current_status" \
+  || fail "status lost the valid DDC maximum"
+
+# Restore a usable fixture state for any later sections.
+printf '%s\n' '40 100' >"$ddc_state"
+rm -f "$cache_home/hypr-ddc-brightness/state_DP-1.tsv"
+
 grep -Fq 'AWTARCHY_DDC_SCROLL_DEBOUNCE_MS:-0' "$BAR_MODULE_SOURCE" \
   || fail "bar brightness does not request immediate hardware writes while scrolling"
 # These assertions intentionally search for literal shell syntax in managed
