@@ -267,7 +267,10 @@ configuration; otherwise use Ollama or llama.cpp.
 AI Management includes an optional **GPU thermal protection** feature for
 sustained local inference workloads. It is configuration entry point only:
 enabling it is an explicit, separate decision from the #67–#69 backend
-features, and nothing is activated at boot.
+features. Nothing activates without that explicit consent; when you enable
+protection, its monitor is installed as a managed user service (see
+**Persistent supervision** below) so protection cannot silently disappear
+after a reboot or a crash.
 
 What it does, and what it never does:
 
@@ -275,27 +278,39 @@ What it does, and what it never does:
   monitoring interface (`/sys/class/hwmon/.../pwm*`, `pwm*_enable` and
   `fan*_input`). Other GPU sensors, including NVIDIA, are **monitoring-only**
   until a verified control interface exists for them.
-- **Opt-in automatic intervention.** When enabled and a verified local
-  inference backend is running (Ollama service, a verified llama.cpp user
-  service, or a serving Strata launch), a selected GPU that stays above its
-  hardware-derived intervention threshold has its fans raised to the
-  documented maximum in manual PWM mode and stays latched there until the
-  backend stops or protection is disabled. This uses the documented amdgpu
-  `pwm*_enable` semantics (0 = fan control disabled, 1 = manual PWM,
-  2 = automatic): intervention writes manual mode (1) and the channel maximum,
-  and never writes 0. A healthy but idle server is not treated as an active
-  workload, and configured models or installed commands never prove GPU
-  residency. Unknown or unavailable backend status is handled conservatively:
-  it never starts a new fan intervention and never falsely releases an existing
-  one.
+- **Opt-in automatic intervention.** When enabled and a local inference
+  workload is running — a verified backend (Ollama service, a verified
+  llama.cpp user service, or a serving Strata launch) **or** a local inference
+  workload process detected directly (for example a `llama-server`, `ollama`
+  or `strata` process launched from SSH, tmux or a plain shell) — a selected
+  GPU that stays above its hardware-derived intervention threshold has its
+  fans raised to the documented maximum in manual PWM mode and stays latched
+  there until the workload stops or protection is disabled. Process-level
+  detection is conservative evidence for fan intervention only; it never
+  claims model residency or active generation, and a latch releases only when
+  both verified backends and workload processes are gone. This uses the
+  documented amdgpu `pwm*_enable` semantics (0 = fan control disabled,
+  1 = manual PWM, 2 = automatic): intervention writes manual mode (1) and the
+  channel maximum, and never writes 0. A healthy but idle server is not
+  treated as an active workload, and configured models or installed commands
+  never prove GPU residency. Unknown or unavailable backend status is handled
+  conservatively: it never starts a new fan intervention on service evidence
+  alone and never falsely releases an existing one.
 - **Hardware-derived thresholds, no universal constant.** Warning,
   intervention and critical-margin thresholds are offsets in degrees Celsius
   below each sensor's hardware-reported limit (`temp*_crit`, falling back to
   `temp*_max`). A sensor without a hardware limit cannot trigger intervention
-  and is reported honestly. The policy is validated and configurable:
-  `awtarchy ai thermal policy show`, then `awtarchy ai thermal policy set KEY
-  VALUE` within the printed bounds. `intervene_offset` must stay below
-  `warn_offset`; invalid configurations fail closed.
+  and is reported honestly. The defaults are deliberately conservative for
+  sustained inference: warn 25°C and intervene 15°C below the limit, with a
+  critical alert 10°C below it (on a GPU with a 100°C edge limit that warns at
+  75°C, intervenes at 85°C and raises the critical alert at 90°C). The policy
+  is validated and configurable: `awtarchy ai thermal policy show`, then
+  `awtarchy ai thermal policy set KEY VALUE` within the printed bounds.
+  `intervene_offset` must stay below `warn_offset`; invalid configurations fail
+  closed. Configurations saved before the conservative defaults were introduced
+  keep their saved policy unchanged; detailed status offers a passive review
+  hint when the saved intervention offset is less conservative than the
+  default.
 - **Debounce and hysteresis.** Intervention requires consecutive samples above
   the intervention threshold (`debounce_samples`), and the monitor polls at
   `interval_seconds`.
@@ -335,10 +350,9 @@ What it does, and what it never does:
   protection is disabled, and a restoration that cannot be confirmed keeps its
   recovery record (rather than being dropped or trimmed) for retry. Maximum fan
   speed is never claimed to guarantee safe temperatures.
-- **Bounded and independent.** The monitor is a lightweight user process
-  (`systemd-run --user` transient unit, no privileged service, no boot
-  activation) that works with the display off, locked or without a compositor.
-  It performs no inference calls and no repeated privilege prompts. Fan writes
+- **Bounded and independent.** The monitor is a lightweight user process that
+  works with the display off, locked or without a compositor. It performs no
+  inference calls and no repeated privilege prompts. Fan writes
   that need root go through a root-owned helper installed transactionally at
   enable time under `/usr/local/libexec/awtarchy`, authorized only for its
   fixed fan operations (`write-max`, `restore` and the read-only `pending`
@@ -360,6 +374,32 @@ What it does, and what it never does:
   the user-visible state) so an unknown or unresolved record keeps them until
   the retry finishes; the recovery journal is preserved unless empty. A failed
   privilege path degrades to honest monitoring-only warnings.
+- **Persistent supervision, never a silent gap.** Enabling protection (or the
+  explicit persistence toggle) installs a managed user service,
+  `~/.config/systemd/user/awtarchy-ai-thermal.service`, enabled for your user
+  with `systemctl --user enable` and user lingering enabled (with your
+  confirmation, same as the OpenCode boot startup) so monitoring survives
+  reboots, logouts, compositor changes and unexpected monitor termination. The
+  unit restarts the monitor automatically after a crash (`Restart=on-failure`
+  with a bounded restart delay and start limit); a configuration fault that
+  keeps failing turns the unit into a visible failed state instead of looping
+  silently. The unit is user-owned and content-verified: a unit file with
+  different content is treated as user-managed and left untouched, and no new
+  sudo permissions are involved — privileged fan writes still go only through
+  the helper and authorization record above.
+  **Failure visibility:** when protection is enabled but the monitor is
+  missing, stale (no recent state refresh), failed, or running without fan
+  privilege, the AI Management summary, detailed status and the desktop AI
+  indicator say so immediately instead of reporting healthy. Detailed status
+  also shows the supervision mode (persistent / incomplete / legacy transient /
+  none).
+  **Migrating an existing protection:** configurations enabled before this
+  change are never converted silently. They keep working exactly as before,
+  and status plus the AI indicator warn that monitoring is not persistent.
+  Run `awtarchy ai thermal persist enable` (or the thermal menu's *Monitoring
+  persistence* entry) to install the persistent service under its own consent;
+  `awtarchy ai thermal persist disable` removes it again without touching your
+  protection settings or user lingering.
 - **Verified cooling and headless observability.** Where a fan tachometer
   reports RPM, actual rotation is verified; otherwise cooling is honestly
   reported as unverified rather than assumed. Critical warnings and lifecycle
@@ -393,6 +433,9 @@ awtarchy ai thermal status
 awtarchy ai thermal enable          # interactive GPU selection and confirmation
 awtarchy ai thermal disable
 awtarchy ai thermal policy show
+awtarchy ai thermal persist status  # persistent monitoring mode
+awtarchy ai thermal persist enable  # install the persistent user service (consent)
+awtarchy ai thermal persist disable # remove it; protection settings stay
 ```
 
 With multiple GPU sensors, a running backend cannot be attributed to one GPU

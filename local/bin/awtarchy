@@ -6760,8 +6760,10 @@ ai_basalt_cli() {
 # - Fan writes use the documented sysfs PWM interface only, either user-writable
 #   or through one validated sudo -n fan-writer program. Clocks, voltages,
 #   power limits, kernel security and firmware are never touched.
-# - No boot-time activation, privileged service installation or persistent
-#   policy changes without explicit enable consent.
+# - Persistent monitoring is installed only under explicit consent (protection
+#   enable or the persistence toggle): the managed user systemd unit survives
+#   reboots, logouts, compositor changes and monitor crashes. No privileged
+#   service is installed and no sudo permission is broadened.
 
 ai_thermal_dir() {
   printf '%s\n' "$STATE_HOME/awtarchy/ai-thermal"
@@ -6798,6 +6800,58 @@ ai_thermal_backends() {
 import json
 import os
 
+# Fixed allowlist of local inference binaries whose presence is positive
+# workload evidence for thermal protection (issue #77). The scan never
+# executes, signals or otherwise touches the matched processes.
+WORKLOAD_BINARIES = ("llama-server", "ollama", "strata")
+
+
+def proc_root():
+    # Isolated-fixture override for offline regression tests only: absolute,
+    # existing, user-owned and never the real /proc tree (the real /proc is
+    # root-owned, so the ownership check excludes it).
+    override = os.environ.get("AWTARCHY_THERMAL_PROC_ROOT", "")
+    if not override:
+        return "/proc"
+    real = os.path.realpath(override)
+    if (not os.path.isabs(override) or not os.path.isdir(override)
+            or real == "/proc" or real.startswith("/proc/")
+            or os.stat(real).st_uid != os.getuid()):
+        raise SystemExit("invalid thermal process fixture root")
+    return real
+
+
+def workload_processes():
+    # Bounded same-user process scan. A backend launched directly or over SSH
+    # (tmux, screen, a plain SSH shell) leaves no verified systemd service
+    # state, but its process is positive evidence of a local inference
+    # workload. Only the fixed allowlist is matched, only against the current
+    # user's processes; zombie/unreadable entries are skipped.
+    found = set()
+    root = proc_root()
+    try:
+        entries = os.listdir(root)
+    except OSError:
+        return []
+    uid = os.getuid()
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            exe = os.readlink(os.path.join(root, entry, "exe"))
+        except OSError:
+            continue
+        name = os.path.basename(exe)
+        if name not in WORKLOAD_BINARIES:
+            continue
+        try:
+            if os.stat(os.path.join(root, entry)).st_uid != uid:
+                continue
+        except OSError:
+            continue
+        found.add(name)
+    return sorted(found)
+
 
 def strata_state():
     try:
@@ -6824,7 +6878,8 @@ if llama == "Running":
 if strata == "Serving":
     running.append("strata")
 print(json.dumps({"ollama": ollama, "llama_cpp": llama, "strata": strata,
-                  "running": running}, separators=(",", ":")))
+                  "running": running, "processes": workload_processes()},
+                 separators=(",", ":")))
 PY
   rm -rf -- "$work"
 }
@@ -6998,8 +7053,8 @@ print(json.dumps({"ids": [gpu.get("id", "") for gpu in chosen],
   if [[ $monitoring_only != true && $needs_sudo != true ]]; then
     log "The selected GPU fan files are user-writable; no sudo validation is needed."
   fi
-  local confirm_text="Enable GPU thermal protection? While a verified local inference backend (Ollama service, llama.cpp user service or Strata serving) is running, a selected GPU that exceeds its hardware-derived threshold will have its fans raised to the documented maximum and held there until the backend stops or protection is disabled. Maximum fan speed cannot guarantee safe temperatures."
-  [[ $monitoring_only == true ]] && confirm_text="Enable GPU thermal protection in monitoring-only mode? Temperatures will be monitored and warnings shown; no fan will ever be changed."
+  local confirm_text="Enable GPU thermal protection? While a verified local inference backend or a local inference workload process is running, a selected GPU that exceeds its hardware-derived threshold will have its fans raised to the documented maximum and held there until the workload stops or protection is disabled. Awtarchy installs a user systemd service for the monitor and enables it for your user (enabling user lingering if needed) so protection survives reboots, logouts and crashes; no new sudo permissions are added. Maximum fan speed cannot guarantee safe temperatures."
+  [[ $monitoring_only == true ]] && confirm_text="Enable GPU thermal protection in monitoring-only mode? Temperatures will be monitored and warnings shown; no fan will ever be changed. Monitoring runs as a user systemd service that survives reboots and crashes."
   if [[ ! -t 0 || ! -t 1 ]]; then
     log "Enable requires an interactive terminal for confirmation, or run from the AI Management menu."
     return 1
@@ -7099,6 +7154,17 @@ print(json.dumps({"schema": 1, "authorized": authorized}, sort_keys=True))
     fi
     return 1
   fi
+  # Persistent supervision under this enable consent (issue #77): install and
+  # enable the managed user unit so protection survives reboots, logouts,
+  # compositor changes and monitor crashes. The retired transient lifecycle is
+  # stopped first by the installer. If the persistent unit cannot be
+  # established, fall back to the previous transient start for this session
+  # and warn honestly instead of claiming persistence.
+  if ai_thermal_install_persistent_monitor; then
+    log "GPU thermal protection enabled; the monitor runs as your user service, survives reboots and crashes, and is independent of the compositor."
+    return 0
+  fi
+  log "Persistent monitoring could not be established; falling back to a transient monitor for this session only."
   local launcher xdg_state
   launcher="$(ai_thermal_launcher)" || return 1
   xdg_state="${XDG_STATE_HOME:-$HOME/.local/state}"
@@ -7110,29 +7176,16 @@ print(json.dumps({"schema": 1, "authorized": authorized}, sort_keys=True))
     log "The monitor could not be started. Protection stays enabled but inactive; run 'awtarchy ai thermal disable' to remove it or retry from a session with a user systemd manager."
     return 1
   fi
-  log "GPU thermal protection enabled; the monitor runs as your user, independent of the compositor."
+  log "GPU thermal protection enabled for this session only; monitoring is NOT persistent and will not survive a reboot. Fix the reported problem, then run 'awtarchy ai thermal persist enable'."
 }
 
 ai_thermal_disable_locked() {
-  local state waited=0 pid
   ai_confirm "Disable GPU thermal protection? Any active fan intervention will be restored to its original settings." || return 0
-  # Stop only the Awtarchy-owned transient unit; never touch another service.
-  if have systemctl && [[ $(systemctl --user show awtarchy-ai-thermal.service -p LoadState --value 2>/dev/null) == loaded ]]; then
-    local description
-    description="$(systemctl --user show awtarchy-ai-thermal.service -p Description --value 2>/dev/null)" || description=""
-    if [[ $description != "Awtarchy AI thermal protection" ]]; then
-      log "The unit name awtarchy-ai-thermal.service is used by another service; it was left untouched."
-    else
-      systemctl --user stop awtarchy-ai-thermal.service || log "Stopping the thermal monitor failed; attempting recovery directly."
-      # Bounded wait for the monitor to restore and exit before direct recovery.
-      while (( waited < 10 )); do
-        pid="$(cat -- "$(ai_thermal_dir)/monitor.pid" 2>/dev/null)" || pid=""
-        [[ -z $pid ]] || kill -0 "$pid" 2>/dev/null || break
-        sleep 1
-        waited=$((waited + 1))
-      done
-    fi
-  fi
+  # Stop and remove the managed persistent unit first (it restores owned fan
+  # settings on SIGTERM), then clean up any retired transient unit. Both steps
+  # only ever touch Awtarchy-owned units with the verified identity/content.
+  ai_thermal_remove_persistent_monitor || { log "The persistent monitor could not be stopped and removed; protection remains enabled. Check 'awtarchy ai thermal persist status'."; return 1; }
+  ai_thermal_stop_transient_monitor || { log "Stopping the thermal monitor failed; protection remains enabled."; return 1; }
   ai_thermal_python restore-owned || log "Owned fan settings could not be verified or restored; check 'awtarchy ai thermal status'."
   ai_thermal_python disable-config || return 1
   # Revoke the staged fan-write privilege only when recovery is complete.
@@ -7199,12 +7252,346 @@ ai_thermal_policy_menu() {
   done
 }
 
+# --- Persistent monitoring lifecycle (issue #77 reliability follow-up) ---
+# The monitor runs as a managed user systemd unit installed only under explicit
+# consent (protection enable or the persistence toggle). It survives reboots,
+# logouts, compositor changes and monitor crashes. No new sudo permissions are
+# involved: the unit runs as the desktop user, and privileged fan writes still
+# go only through the existing staged root helper and its narrow authorization
+# record. The transaction pattern mirrors the OpenCode boot startup: verified
+# user-owned directories, atomic publish, daemon-reload, loaded verification,
+# enable with rollback, and verified lingering.
+
+ai_thermal_unit_dir() {
+  printf '%s/systemd/user\n' "${XDG_CONFIG_HOME:-$TARGET_HOME/.config}"
+}
+
+ai_thermal_unit_path() {
+  printf '%s/awtarchy-ai-thermal.service\n' "$(ai_thermal_unit_dir)"
+}
+
+ai_thermal_unit_source() {
+  # Static content so the managed file can be verified by exact comparison.
+  # %h resolves to the user's home directory, so the unit always references
+  # the canonical installed command; quoting keeps a spaced home path intact.
+  cat <<'AWTARCHY_THERMAL_UNIT'
+# Awtarchy managed GPU thermal protection monitor
+# Installed only by an explicit awtarchy ai thermal consent transaction.
+[Unit]
+Description=Awtarchy AI thermal protection monitor
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash "%h/.local/bin/awtarchy" ai thermal monitor
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=45
+KillSignal=SIGTERM
+UMask=0077
+
+[Install]
+WantedBy=default.target
+AWTARCHY_THERMAL_UNIT
+}
+
+ai_thermal_unit_dir_safe() {
+  local directory="$1" permissions
+  [[ ! -L $directory ]] || return 1
+  [[ -e $directory ]] || return 0
+  [[ -d $directory && -O $directory ]] || return 1
+  permissions="$(stat -c %a -- "$directory")" || return 1
+  [[ $permissions =~ ^[0-7]{3,4}$ ]] && (( (8#$permissions & 8#022) == 0 ))
+}
+
+ai_thermal_unit_file_safe() {
+  # Our own unit: user-owned, not a symlink, no group/other write, single link
+  # and exact managed content. Anything else is user-managed and left untouched.
+  local path="$1" permissions
+  [[ -f $path && ! -L $path && -O $path ]] || return 1
+  [[ $(stat -c %h -- "$path") == 1 ]] || return 1
+  permissions="$(stat -c %a -- "$path")" || return 1
+  [[ $permissions =~ ^[0-7]{3,4}$ ]] && (( (8#$permissions & 8#022) == 0 )) || return 1
+  cmp -s -- "$path" <(ai_thermal_unit_source)
+}
+
+ai_thermal_unit_linger() {
+  local value
+  value="$(timeout 10s loginctl show-user "$EUID" --property=Linger --value)" || return 1
+  case "$value" in yes|no) printf '%s\n' "$value" ;; *) return 1 ;; esac
+}
+
+ai_thermal_unit_loaded() {
+  local path="$1" unit="$2" properties
+  properties="$(timeout 10s systemctl --user show --property=FragmentPath --property=DropInPaths "$unit")" || return 1
+  grep -Fxq "FragmentPath=$path" <<<"$properties" && grep -Fxq 'DropInPaths=' <<<"$properties"
+}
+
+ai_thermal_unit_state() {
+  # Persistent | Incomplete | Off | Legacy | User-managed | Unavailable
+  local config_home unit path listing name state linger directory
+  config_home="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}"
+  unit=awtarchy-ai-thermal.service
+  path="$config_home/systemd/user/$unit"
+  for directory in "$config_home" "$config_home/systemd" "$config_home/systemd/user"; do
+    ai_thermal_unit_dir_safe "$directory" || { printf 'User-managed\n'; return; }
+  done
+  if [[ -e $path || -L $path ]] && ! ai_thermal_unit_file_safe "$path"; then
+    printf 'User-managed\n'; return
+  fi
+  have systemctl || { printf 'Unavailable\n'; return; }
+  # A filtered list-unit-files returns nonzero when no unit matches. Query the
+  # inventory successfully first, then match the exact unit name.
+  if ! listing="$(timeout 10s systemctl --user list-unit-files --no-legend --no-pager 2>/dev/null | awk -v unit="$unit" '$1 == unit')"; then
+    printf 'Unavailable\n'; return
+  fi
+  if [[ -z $listing ]]; then
+    # No inventory entry: a loaded transient unit with our name is the retired
+    # legacy lifecycle.
+    if [[ $(timeout 10s systemctl --user show "$unit" -p LoadState --value 2>/dev/null) == loaded ]]; then
+      printf 'Legacy\n'; return
+    fi
+    printf 'Off\n'; return
+  fi
+  if [[ $listing == *$'\n'* ]] || [[ ! -f $path ]]; then
+    printf 'User-managed\n'; return
+  fi
+  # The CLI's global IFS intentionally excludes spaces.
+  IFS=$' \t' read -r name state _ <<<"$listing"
+  if [[ $name != "$unit" ]] || ! ai_thermal_unit_loaded "$path" "$unit" 2>/dev/null; then
+    printf 'User-managed\n'; return
+  fi
+  case "$state" in
+    disabled) printf 'Off\n' ;;
+    enabled)
+      linger="$(ai_thermal_unit_linger 2>/dev/null)" || { printf 'Unavailable\n'; return; }
+      if [[ $linger == yes ]]; then printf 'Persistent\n'; else printf 'Incomplete\n'; fi ;;
+    *) printf 'User-managed\n' ;;
+  esac
+}
+
+ai_thermal_stop_transient_monitor() {
+  # Stop only the Awtarchy-owned transient unit (Description-verified); never
+  # touch another service. Called before installing the persistent unit so the
+  # unit name is free, and by disable for cleanup.
+  local pid description waited=0
+  have systemctl || return 0
+  [[ $(systemctl --user show awtarchy-ai-thermal.service -p LoadState --value 2>/dev/null) == loaded ]] || return 0
+  description="$(systemctl --user show awtarchy-ai-thermal.service -p Description --value 2>/dev/null)" || description=""
+  if [[ $description != "Awtarchy AI thermal protection" ]]; then
+    log "The unit name awtarchy-ai-thermal.service is used by another service; it was left untouched."
+    return 1
+  fi
+  systemctl --user stop awtarchy-ai-thermal.service || { log "Stopping the thermal monitor failed."; return 1; }
+  # Bounded wait for the monitor to restore owned settings and exit.
+  while (( waited < 10 )); do
+    pid="$(cat -- "$(ai_thermal_dir)/monitor.pid" 2>/dev/null)" || pid=""
+    [[ -z $pid ]] || kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [[ -n $pid && $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    log "The thermal monitor process is still running after the stop was requested."
+    return 1
+  fi
+  return 0
+}
+
+ai_thermal_install_persistent_monitor() {
+  # Install, enable and start the managed user unit under an explicit consent.
+  # Everything here is user-owned; no sudo is used. A failure leaves the
+  # protection configuration untouched and reports honestly; callers decide
+  # whether a transient fallback is acceptable.
+  local config_home unit path directory temporary linger active_state state waited=0
+  config_home="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}"
+  unit=awtarchy-ai-thermal.service
+  path="$config_home/systemd/user/$unit"
+  [[ $EUID -ne 0 ]] || { log "Thermal monitoring must be configured as its user."; return 1; }
+  [[ -x "$HOME/.local/bin/awtarchy" ]] || {
+    log "The installed awtarchy command (~/.local/bin/awtarchy) is required for persistent monitoring."
+    return 1
+  }
+  have systemctl || { log "systemctl --user is unavailable; persistent monitoring cannot be installed."; return 1; }
+  state="$(ai_thermal_unit_state)" || state=Unavailable
+  case "$state" in
+    Persistent)
+      # Already persistent; make sure it is running with the current config.
+      systemctl --user restart "$unit" || { log "The thermal monitor service could not be restarted."; return 1; }
+      log "Persistent thermal monitoring is already enabled and was restarted."
+      return 0 ;;
+    Legacy)
+      # Free the unit name first; a failure here leaves the transient monitor
+      # running exactly as before.
+      ai_thermal_stop_transient_monitor || {
+        log "The legacy transient monitor could not be stopped; persistent monitoring was not installed."
+        return 1
+      } ;;
+    Incomplete|Off) ;;
+    User-managed)
+      log "An awtarchy-ai-thermal.service unit with different content already exists; it is user-managed and was left untouched."
+      return 1 ;;
+    *)
+      log "Persistent monitoring could not be verified (state: $state)."
+      return 1 ;;
+  esac
+  # Verified directories, then atomic publish (never replace an existing file,
+  # including a concurrent personal unit).
+  mkdir -p -- "$config_home/systemd/user" || return 1
+  for directory in "$config_home" "$config_home/systemd" "$config_home/systemd/user"; do
+    ai_thermal_unit_dir_safe "$directory" || {
+      log "A configuration directory is not safely user-owned; not installing."
+      return 1
+    }
+  done
+  if [[ ! -e $path ]]; then
+    temporary="$(mktemp -- "$config_home/systemd/user/.awtarchy-ai-thermal.XXXXXXXX")" || return 1
+    if ! ai_thermal_unit_source >"$temporary" || ! ln -- "$temporary" "$path"; then
+      rm -f -- "$temporary"
+      log "The persistent monitor unit could not be published."
+      return 1
+    fi
+    rm -f -- "$temporary" || return 1
+  fi
+  ai_thermal_unit_file_safe "$path" || {
+    log "The unit file is not the managed content; it was left untouched."
+    return 1
+  }
+  systemctl --user daemon-reload || { log "The user systemd manager could not be reloaded."; return 1; }
+  ai_thermal_unit_loaded "$path" "$unit" || {
+    log "A conflicting unit or drop-in was found; not enabling."
+    return 1
+  }
+  if ! systemctl --user enable "$unit"; then
+    if [[ $state == Off ]]; then
+      systemctl --user disable "$unit" || log "Boot startup rollback could not be confirmed."
+    fi
+    log "The persistent monitor unit could not be enabled."
+    return 1
+  fi
+  linger="$(ai_thermal_unit_linger)" || { log "Cannot verify user lingering."; return 1; }
+  if [[ $linger == no ]]; then
+    log "Enabling user lingering so thermal monitoring can start before login and remain after logout."
+    if ! loginctl enable-linger "$EUID" || [[ $(ai_thermal_unit_linger) != yes ]]; then
+      if [[ $state == Off || $state == Legacy ]]; then
+        # Roll back to the pre-transaction state: the caller may still fall
+        # back to a transient monitor, which cannot start while a known unit
+        # file occupies the name.
+        systemctl --user disable "$unit" || log "Boot startup rollback could not be confirmed."
+        rm -f -- "$path" || log "The unit file could not be removed during rollback."
+        systemctl --user daemon-reload || true
+      fi
+      log "User lingering was not confirmed; unattended monitoring is not ready."
+      return 1
+    fi
+  fi
+  # Start (or restart) and verify the service actually becomes active.
+  systemctl --user restart "$unit" || { log "The thermal monitor service could not be started."; return 1; }
+  while (( waited < 10 )); do
+    active_state="$(systemctl --user is-active "$unit" 2>/dev/null)" || active_state=""
+    [[ $active_state == active ]] && break
+    if [[ $active_state == failed ]]; then
+      log "The thermal monitor service failed to start; check 'awtarchy ai thermal status' and the user journal."
+      return 1
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [[ $active_state != active ]]; then
+    # Not a hard failure: the monitor exits cleanly while protection is
+    # disabled in configuration, which is a legitimate idle state.
+    log "The thermal monitor service is not active (${active_state:-unknown}); protection may be disabled in configuration. Check 'awtarchy ai thermal status'."
+    return 0
+  fi
+  log "Persistent thermal monitoring is enabled for this user."
+  return 0
+}
+
+ai_thermal_remove_persistent_monitor() {
+  # Stop, disable and remove the managed unit. User lingering is left alone:
+  # disabling monitoring must not disable another feature's lingering. Stopping
+  # lets the monitor restore any fan settings it owns on SIGTERM; any leftover
+  # recovery records are retried by the caller's restore-owned step.
+  local config_home unit path pid waited=0
+  config_home="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}"
+  unit=awtarchy-ai-thermal.service
+  path="$config_home/systemd/user/$unit"
+  if [[ ! -e $path && ! -L $path ]]; then
+    return 0
+  fi
+  ai_thermal_unit_file_safe "$path" || {
+    log "The thermal monitor unit file is not the managed content; it was left untouched."
+    return 1
+  }
+  have systemctl || { log "systemctl --user is unavailable; the unit file was not removed."; return 1; }
+  ai_thermal_unit_loaded "$path" "$unit" || {
+    log "A conflicting or unverifiable loaded unit was found; the unit file was not removed."
+    return 1
+  }
+  systemctl --user stop "$unit" || { log "Stopping the thermal monitor failed; the unit file was not removed."; return 1; }
+  # Bounded wait for the monitor to restore and exit before removing the file.
+  while (( waited < 10 )); do
+    pid="$(cat -- "$(ai_thermal_dir)/monitor.pid" 2>/dev/null)" || pid=""
+    [[ -z $pid ]] || kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [[ -n $pid && $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    log "The thermal monitor process is still running; the unit file was not removed."
+    return 1
+  fi
+  systemctl --user disable "$unit" || { log "Disabling the thermal monitor failed; the unit file was not removed."; return 1; }
+  rm -f -- "$path" || { log "The managed unit file could not be removed."; return 1; }
+  systemctl --user daemon-reload || { log "The user systemd manager could not be reloaded."; return 1; }
+  if [[ -z $pid || ! $pid =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
+    ai_thermal_python restore-owned || log "Owned fan settings could not be verified or restored; check 'awtarchy ai thermal status'."
+  fi
+  log "Persistent thermal monitoring removed; user lingering is unchanged."
+  return 0
+}
+
+ai_thermal_persist() {
+  local action="${1:-status}"
+  case "$action" in
+    status)
+      case "$(ai_thermal_unit_state)" in
+        Persistent) printf 'Persistent (survives reboot, logout and crashes)\n' ;;
+        Incomplete) printf 'Incomplete (enabled, but lingering is off)\n' ;;
+        Off) printf 'Off\n' ;;
+        Legacy) printf 'Legacy transient (will not survive a reboot)\n' ;;
+        User-managed) printf 'User-managed (not Awtarchy-controlled)\n' ;;
+        *) printf 'Unavailable\n' ;;
+      esac
+      return 0 ;;
+    enable)
+      ai_confirm "Enable persistent thermal monitoring? Awtarchy installs a user systemd service (awtarchy-ai-thermal.service), enables it for your user and enables user lingering if needed, so GPU thermal protection survives reboots, logouts and monitor crashes. No new sudo permissions are added." || return 0
+      ai_thermal_install_persistent_monitor ;;
+    disable)
+      ai_confirm "Disable persistent thermal monitoring? The monitor service will be stopped and its unit file removed. Protection settings are kept, but monitoring will not survive a reboot. Any fan settings this feature owns are restored." || return 0
+      ai_thermal_remove_persistent_monitor ;;
+    *)
+      log "Usage: awtarchy ai thermal persist status|enable|disable"
+      return 1 ;;
+  esac
+}
+
+ai_thermal_persist_toggle() {
+  local state
+  state="$(ai_thermal_unit_state)" || state=Unavailable
+  case "$state" in
+    Persistent) ai_thermal_persist disable ;;
+    Incomplete|Off|Legacy) ai_thermal_persist enable ;;
+    *) log "Monitoring persistence is $state; existing configuration preserved." ;;
+  esac
+}
+
 ai_thermal_help() {
   printf '%s\n' \
     "GPU thermal protection" "" \
     "• Live temperatures are read-only and available even with protection off." \
     "• When enabled, supported AMD GPU fans can run at maximum if temperatures approach their hardware limits during local AI use." \
-    "• Original settings are restored when the backend stops or protection is disabled, provided Awtarchy still controls the fans." \
+    "• Monitoring runs as a user systemd service installed with your consent; it survives reboots, logouts and crashes, and failed or stale monitoring is reported instead of hidden." \
+    "• Original settings are restored when the workload stops or protection is disabled, provided Awtarchy still controls the fans." \
     "• Other GPU hardware is monitoring-only. Maximum fan speed is not a guarantee of safe temperatures." "" \
     "If temperatures keep rising, stop the workload. Never intentionally overheat a GPU to test protection." "" \
     "Full documentation and recovery details:" \
@@ -7226,14 +7613,16 @@ ai_thermal_menu() {
   while true; do
     MENU_LIVE_TITLE=ai_thermal_live_title menu_choose choice ai-thermal "GPU thermal protection" 0 \
       "Detailed status / diagnostics" "Enable protection" "Disable protection" \
+      "Monitoring persistence [$(ai_thermal_persist status)]" \
       "Policy settings" "How this works" "Back" || return 0
     clear_screen
     case "$choice" in
       0) (ai_thermal_python status) || log "Thermal status unavailable." ;;
       1) (ai_thermal_enable) || log "Protection not enabled." ;;
       2) (ai_thermal_disable) || log "Protection not disabled." ;;
-      3) ai_thermal_policy_menu ;;
-      4) ai_thermal_help ;;
+      3) ai_thermal_persist_toggle ;;
+      4) ai_thermal_policy_menu ;;
+      5) ai_thermal_help ;;
       *) return 0 ;;
     esac
     pause_menu
@@ -7260,13 +7649,21 @@ ai_thermal_cli() {
         value) (( $# == 3 )) || die "Usage: awtarchy ai thermal policy value KEY"; ai_thermal_python policy value "$3" ;;
         *) die "Usage: awtarchy ai thermal policy [show|set KEY VALUE|bounds KEY|value KEY]" ;;
       esac ;;
+    persist)
+      shift
+      case "${1:-}" in
+        ""|status) (( $# <= 1 )) || die "Unexpected arguments."; ai_thermal_persist status ;;
+        enable) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_persist enable ;;
+        disable) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_persist disable ;;
+        *) die "Usage: awtarchy ai thermal persist status|enable|disable" ;;
+      esac ;;
     monitor)
-      # Internal monitor entry point; the transient user unit runs this in the
-      # background. Running it in the foreground is harmless and bounded by the
-      # saved configuration.
+      # Internal monitor entry point; the managed persistent user unit runs
+      # this under Restart=on-failure supervision. Running it in the foreground
+      # is harmless and bounded by the saved configuration.
       shift
       ai_thermal_python monitor "$@" ;;
-    *) die "Usage: awtarchy ai thermal [status|enable|disable|policy|backends]" ;;
+    *) die "Usage: awtarchy ai thermal [status|enable|disable|policy|persist|backends]" ;;
   esac
 }
 
@@ -8210,7 +8607,13 @@ FAN_CONTROL_DRIVERS = ("amdgpu",)
 GPU_HWMON_DRIVERS = ("amdgpu", "nvidia")
 CONFIG_SCHEMA = 1
 STATE_SCHEMA = 2
-POLICY_DEFAULTS = {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+# Conservative hardware-relative defaults (issue #77 reliability follow-up):
+# warn 25°C and intervene 15°C below each sensor's own hardware-reported limit,
+# with a critical alert 10°C below it. Intervening only a few degrees below the
+# critical limit leaves no margin for sustained inference workloads. Saved
+# policies are never changed silently; existing configurations keep their values
+# and status offers a passive review hint instead.
+POLICY_DEFAULTS = {"warn_offset": 25, "intervene_offset": 15, "critical_margin": 10,
                    "debounce_samples": 3, "interval_seconds": 5}
 POLICY_BOUNDS = {"warn_offset": (5, 30), "intervene_offset": (2, 15),
                  "critical_margin": (2, 15), "debounce_samples": (2, 10),
@@ -8472,6 +8875,148 @@ def pid_alive(pid):
         return True
     except (OSError, ValueError, TypeError):
         return False
+
+
+# --- Persistent supervision observation (issue #77 reliability follow-up) ---
+# The monitor lifecycle itself is owned by the Bash side (managed user unit
+# installation under explicit consent). These helpers are read-only runtime
+# observations used by status/summary/bar so a missing, failed or stale monitor
+# is never reported as healthy. Every systemd/loginctl query is bounded and
+# degrades to an explicit unknown state; a failed query never becomes a warning.
+
+THERMAL_UNIT = "awtarchy-ai-thermal.service"
+
+
+def run_bounded(args, timeout=10):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
+def unit_file_path():
+    base = os.environ.get("XDG_CONFIG_HOME", "")
+    if not base:
+        home = os.environ.get("HOME", "")
+        if not home:
+            return ""
+        base = os.path.join(home, ".config")
+    return os.path.join(base, "systemd", "user", THERMAL_UNIT)
+
+
+def unit_file_installed():
+    path = unit_file_path()
+    if not path:
+        return False
+    return os.path.isfile(path) and not os.path.islink(path)
+
+
+def unit_runtime_state():
+    # active/failed/inactive/unknown. "unknown" means the user systemd manager
+    # could not be queried (fixtures, non-systemd contexts); never warn on it.
+    completed = run_bounded(["systemctl", "--user", "is-active", THERMAL_UNIT])
+    if completed is None:
+        return "unknown"
+    output = completed.stdout.strip()
+    if output == "active":
+        return "active"
+    if output == "failed":
+        return "failed"
+    if output in ("inactive", "deactivating"):
+        return "inactive"
+    return "unknown"
+
+
+def unit_enabled_state():
+    # yes/no/None. A filtered list-unit-files query succeeds with empty output
+    # when no unit matches; a failed query stays unknown.
+    completed = run_bounded(["systemctl", "--user", "list-unit-files",
+                             "--no-legend", "--no-pager", THERMAL_UNIT])
+    if completed is None or completed.returncode != 0:
+        return None
+    for line in completed.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] == THERMAL_UNIT:
+            return "yes" if fields[1] == "enabled" else "no"
+    return "no"
+
+
+def linger_state():
+    completed = run_bounded(["loginctl", "show-user", str(os.getuid()),
+                             "--property=Linger", "--value"])
+    if completed is None or completed.returncode != 0:
+        return None
+    value = completed.stdout.strip()
+    return value if value in ("yes", "no") else None
+
+
+def supervision_snapshot():
+    # One bounded set of read-only queries per report: unit file presence,
+    # enabled state, runtime state and lingering. Every value is explicitly
+    # unknown when it cannot be verified.
+    return {
+        "installed": unit_file_installed(),
+        "enabled": unit_enabled_state(),
+        "runtime": unit_runtime_state(),
+        "linger": linger_state(),
+    }
+
+
+def supervision_mode(snapshot):
+    # persistent / incomplete / not-enabled / legacy-transient / none / unknown.
+    if snapshot["installed"]:
+        if snapshot["enabled"] == "yes":
+            return "incomplete" if snapshot["linger"] == "no" else "persistent"
+        if snapshot["enabled"] == "no":
+            return "not-enabled"
+        return "unknown"
+    if snapshot["runtime"] == "active":
+        # No owned unit file but the unit name is loaded: the retired transient
+        # lifecycle is still running.
+        return "legacy-transient"
+    return "none"
+
+
+def stale_threshold(policy):
+    return max(4 * policy["interval_seconds"], 30)
+
+
+def monitor_stale(state, policy, running):
+    # A running monitor that stops refreshing its state snapshot is hung or
+    # blocked; report it honestly instead of claiming live protection.
+    if not running:
+        return False
+    updated = state.get("updated") if isinstance(state, dict) else None
+    if not isinstance(updated, int) or updated <= 0:
+        return True
+    return int(time.time()) - updated > stale_threshold(policy)
+
+
+def supervision_warnings(config, error, running, state, policy, snapshot=None):
+    # Health warnings for the enabled-but-not-healthy states. Only definitive
+    # observations produce warnings; unknown supervision states stay silent so
+    # fixture and non-systemd environments are never falsely alarmed.
+    warnings = []
+    if error:
+        warnings.append("thermal configuration invalid: " + error)
+        return warnings
+    if config is None or not config["enabled"]:
+        return warnings
+    snapshot = snapshot if snapshot is not None else supervision_snapshot()
+    if not running:
+        warnings.append("thermal protection is enabled but the monitor is not running")
+    mode = supervision_mode(snapshot)
+    if mode == "legacy-transient":
+        warnings.append("monitoring uses the retired transient lifecycle; enable persistent monitoring from AI Management so protection survives reboots and crashes")
+    elif not snapshot["installed"] and not running:
+        warnings.append("monitoring is not persistent: no user service unit is installed, so protection will not survive a reboot")
+    elif mode == "not-enabled" and not running:
+        warnings.append("the thermal monitor unit is installed but not enabled for this user; enable persistent monitoring from AI Management")
+    if snapshot["runtime"] == "failed":
+        warnings.append("the thermal monitor service is in failed state; check 'awtarchy ai thermal status' and the user journal, then restart it")
+    if monitor_stale(state, policy, running):
+        warnings.append("the thermal monitor has not refreshed its state recently; it may be hung or blocked")
+    return warnings
 
 
 def fan_helper():
@@ -8817,6 +9362,29 @@ def action_status():
                  policy["debounce_samples"], policy["interval_seconds"]))
     print("Monitor: %s" % ("running (pid %d)" % pid if running
                            else ("stale pid file" if pid is not None else "not running")))
+    snapshot = supervision_snapshot()
+    mode = supervision_mode(snapshot)
+    supervision_labels = {
+        "persistent": "persistent user service (enabled, lingering on)",
+        "incomplete": "persistent user service installed and enabled, but user lingering is off; it will not start before login or survive logout",
+        "not-enabled": "user service unit installed but not enabled for this user",
+        "legacy-transient": "retired transient lifecycle is still running; it will not survive a reboot or crash",
+        "none": "not persistent: no user service unit is installed",
+        "unknown": "supervision state could not be verified",
+    }
+    print("Supervision: %s (unit %s, runtime %s, lingering %s)"
+          % (supervision_labels.get(mode, mode),
+             "installed" if snapshot["installed"] else "not installed",
+             snapshot["runtime"],
+             {"yes": "on", "no": "off"}.get(snapshot["linger"], "unknown")))
+    if mode == "legacy-transient" or (mode == "none" and config is not None and config["enabled"]):
+        print("ACTION NEEDED: enable persistent monitoring from AI Management so protection survives reboots, logouts and crashes.")
+    if running and monitor_stale(state, config["policy"] if config else POLICY_DEFAULTS, running):
+        print("WARNING: the monitor is running but has not refreshed its state; it may be hung or blocked.")
+    if (config is not None and config["enabled"]
+            and config["policy"]["intervene_offset"] < POLICY_DEFAULTS["intervene_offset"]):
+        print("Policy review: intervention triggers only %d°C below each sensor's hardware limit; the conservative default is %d°C. Review under Policy settings."
+              % (config["policy"]["intervene_offset"], POLICY_DEFAULTS["intervene_offset"]))
     state_gpus = {item.get("id"): item for item in (state.get("gpus") or [])
                   if isinstance(item, dict)}
     for gpu in detection["gpus"]:
@@ -8895,7 +9463,7 @@ def action_status():
         print("Last verified backends: %s"
               % (", ".join(item for item in backends.get("running", []) if isinstance(item, str)) or "none running"))
     print("")
-    print("Automatic fan intervention is opt-in: while a verified local inference backend is running, a selected GPU above its hardware-derived threshold has its fans raised to the documented maximum in manual PWM mode and stays latched until the backend stops or protection is disabled. Actual fan RPM is verified where a tachometer is reported; otherwise cooling is honestly reported as unverified.")
+    print("Automatic fan intervention is opt-in: while a verified local inference backend or a local inference workload process is running, a selected GPU above its hardware-derived threshold has its fans raised to the documented maximum in manual PWM mode and stays latched until the workload stops or protection is disabled. Actual fan RPM is verified where a tachometer is reported; otherwise cooling is honestly reported as unverified.")
     print("Maximum fan speed cannot guarantee safe temperatures. If warnings persist, stop the workload and investigate cooling.")
 
 
@@ -8913,8 +9481,17 @@ def action_summary():
         print("Disabled")
     else:
         pid = monitor_pid()
-        print("Enabled, monitor running" if pid is not None and pid_alive(pid)
-              else "Enabled, monitor not running")
+        running = pid is not None and pid_alive(pid)
+        if not running:
+            # Attention state: the menu list must show that protection is
+            # configured but nothing is monitoring, never a neutral label.
+            print("Enabled, monitor NOT running (protection inactive)")
+        elif monitor_stale(read_state(), config["policy"], running):
+            print("Enabled, monitor stale (no recent state update)")
+        elif supervision_snapshot()["runtime"] == "failed":
+            print("Enabled, monitor unit FAILED")
+        else:
+            print("Enabled, monitor running")
 
 
 def action_live():
@@ -8942,11 +9519,9 @@ def action_bar():
     pid = monitor_pid()
     running = pid is not None and pid_alive(pid)
     intervention = state.get("intervention") or {}
-    warnings = []
-    if error:
-        warnings.append("thermal configuration invalid: " + error)
-    elif config is not None and config["enabled"] and not running:
-        warnings.append("thermal protection is enabled but the monitor is not running")
+    policy = (config or {}).get("policy") or POLICY_DEFAULTS
+    snapshot = supervision_snapshot()
+    warnings = supervision_warnings(config, error, running, state, policy, snapshot)
     state_gpus = {item.get("id"): item for item in (state.get("gpus") or [])
                   if isinstance(item, dict)}
     gpus = []
@@ -8965,6 +9540,9 @@ def action_bar():
     print(json.dumps({
         "enabled": bool(config is not None and config["enabled"] and not error),
         "monitor_running": running,
+        "monitor_unit_state": snapshot["runtime"],
+        "monitor_persistence": supervision_mode(snapshot),
+        "stale": monitor_stale(state, policy, running),
         "intervention_active": intervention.get("active") is True,
         "warnings": warnings[:8],
         "gpus": gpus,
@@ -9116,7 +9694,8 @@ def backends_state():
     except (subprocess.SubprocessError, OSError, ValueError):
         pass
     return {"ollama": "Unknown", "llama_cpp": "Unknown", "strata": "Unknown",
-            "running": [], "error": "verified backend status unavailable"}
+            "running": [], "processes": [],
+            "error": "verified backend status unavailable"}
 
 
 def intervene(gpu, state, notes, external_map):
@@ -9314,8 +9893,20 @@ def action_monitor(args):
             continue
         fail("unexpected monitor arguments")
     config, error = load_config()
-    if error or config is None or not config["enabled"]:
-        fail("thermal protection is not enabled or its configuration is invalid")
+    if config is None and error is None:
+        # No configuration at all: nothing to monitor. Under the persistent
+        # unit this is a setup fault, so fail visibly; the start limit turns a
+        # persistent fault into a failed unit instead of a silent no-op.
+        journal_note("no thermal protection configuration found; the monitor will not run")
+        fail("no thermal protection configuration found")
+    if error:
+        journal_note("thermal protection configuration is invalid: " + error)
+        fail("thermal protection configuration is invalid: " + error)
+    if not config["enabled"]:
+        # Clean idle exit: protection is configured but deliberately disabled.
+        # Exiting 0 keeps Restart=on-failure from looping on that state.
+        journal_note("thermal protection is disabled; the monitor is idle and will not run")
+        return
     detection = detect()
     chosen, missing = selected_gpus(config, detection)
     state = read_state() or {}
@@ -9338,7 +9929,12 @@ def action_monitor(args):
             state = read_state() or {}
     existing_pid = monitor_pid()
     if existing_pid is not None and existing_pid != os.getpid() and pid_alive(existing_pid):
-        fail("a thermal monitor is already running (pid %d)" % existing_pid)
+        # Another monitor is actively protecting the GPU. A clean exit keeps
+        # the persistent unit (Restart=on-failure) from restarting into a
+        # conflict loop while that monitor owns the pid file.
+        journal_note("a thermal monitor is already running (pid %d); this instance is idle"
+                     % existing_pid)
+        return
     ensure_state_dir()
     with open(PID_PATH, "w", encoding="ascii") as stream:
         stream.write(str(os.getpid()))
@@ -9409,6 +10005,16 @@ def action_monitor(args):
             status_unknown = ("error" in backends
                               or any(backends.get(key) == "Unknown"
                                      for key in ("ollama", "llama_cpp", "strata")))
+            # Process-level workload evidence (issue #77): a backend launched
+            # directly or over SSH leaves no verified service state, but its
+            # process is positive evidence of a local inference workload.
+            # Service-verified and process evidence combine conservatively:
+            # either may trigger an intervention, and a latch releases only
+            # when both are absent. Process evidence never releases a latch on
+            # its own while service states are unknown.
+            processes = [item for item in (backends.get("processes") or [])
+                         if isinstance(item, str) and item]
+            workload = running or bool(processes)
             known = {gpu["directory"]: gpu for gpu in detection["gpus"]}
             cycle_notes = []
             cycle_gpus = []
@@ -9515,14 +10121,15 @@ def action_monitor(args):
                     if gpu_latched is not None:
                         if status_unknown:
                             gpu_warnings.append("verified backend status is unavailable or unknown; intervention remains latched")
-                        elif not running:
-                            # All verified backends stopped: release this
-                            # GPU's channels independently of other GPUs.
+                        elif not workload:
+                            # All verified backends and workload processes are
+                            # gone: release this GPU's channels independently
+                            # of other GPUs.
                             for channel in sorted(gpu_latched["records"]):
                                 record = gpu_latched["records"][channel]
                                 persistent_notes.append(restore_record(record, known, external))
-                            persistent_notes.append("all verified local backends stopped; fan intervention released for %s" % identity)
-                            journal_note("all verified local backends stopped; fan intervention released for %s" % identity)
+                            persistent_notes.append("all detected local inference workloads stopped; fan intervention released for %s" % identity)
+                            journal_note("all detected local inference workloads stopped; fan intervention released for %s" % identity)
                             latched.pop(identity, None)
                         elif (hottest is not None and identity in previous_hottest
                               and hottest > previous_hottest[identity]):
@@ -9533,15 +10140,15 @@ def action_monitor(args):
                     # honestly when the temperature reaches the intervention
                     # threshold instead of claiming unsupported protection.
                     consecutive[identity] = 0
-                    if running and any(row["temp"] >= row["intervene_at"] for row in rows):
+                    if workload and any(row["temp"] >= row["intervene_at"] for row in rows):
                         gpu_warnings.append("%s reached its intervention threshold but has no verified fan-control interface; monitoring only, no fan will be changed"
                                             % gpu["id"])
                 elif privilege_unavailable:
                     consecutive[identity] = 0
-                    if running and any(row["temp"] >= row["intervene_at"] for row in rows):
+                    if workload and any(row["temp"] >= row["intervene_at"] for row in rows):
                         gpu_warnings.append("%s reached its intervention threshold but fan write privilege is unavailable; no fan will be changed"
                                             % gpu["id"])
-                elif running and rows:
+                elif workload and rows:
                     exceed = any(row["temp"] >= row["intervene_at"] for row in rows)
                     if exceed:
                         consecutive[identity] = consecutive.get(identity, 0) + 1
@@ -9563,10 +10170,21 @@ def action_monitor(args):
                                                      "since": int(time.time()),
                                                      "records": {record["channel"]: record
                                                                  for record in intervention_records}}
-                                persistent_notes.append("raised %s fans to the documented maximum in manual PWM mode while a verified local backend is running"
-                                                        % identity)
-                                journal_note("raised %s fans to the documented maximum (verified backend running)"
-                                             % identity)
+                                if running:
+                                    persistent_notes.append("raised %s fans to the documented maximum in manual PWM mode while a verified local backend is running"
+                                                            % identity)
+                                    journal_note("raised %s fans to the documented maximum (verified backend running)"
+                                                 % identity)
+                                else:
+                                    persistent_notes.append("raised %s fans to the documented maximum in manual PWM mode while a local inference workload process is running"
+                                                            % identity)
+                                    journal_note("raised %s fans to the documented maximum (workload process running)"
+                                                 % identity)
+                                if not running and processes and "process-workload" not in session_notes:
+                                    session_notes.add("process-workload")
+                                    persistent_notes.append("workload detected as running process(es): %s (direct or SSH launch; not a verified systemd service)"
+                                                            % ", ".join(processes))
+                                    journal_note("process-level workload detected: " + ", ".join(processes))
                 else:
                     consecutive[identity] = 0
                 if hottest is not None:
@@ -11707,7 +12325,9 @@ def main():
         },
         "thermal": json_object(
             os.environ.get("AI_BAR_THERMAL", ""),
-            {"enabled": False, "monitor_running": False, "intervention_active": False,
+            {"enabled": False, "monitor_running": False,
+             "monitor_unit_state": "unknown", "monitor_persistence": "unknown",
+             "stale": False, "intervention_active": False,
              "warnings": [], "gpus": [], "updated": None},
         ),
         "sleep_guard": (json_object(os.environ.get("AI_BAR_SLEEP_GUARD", ""), None)

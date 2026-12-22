@@ -59,7 +59,8 @@ Singleton {
     function emptyThermal() {
         return ({
             enabled: false, monitor_running: false, intervention_active: false,
-            warnings: [], gpus: [], updated: null
+            monitor_unit_state: "unknown", monitor_persistence: "unknown",
+            stale: false, warnings: [], gpus: [], updated: null
         });
     }
 
@@ -78,6 +79,11 @@ Singleton {
             && typeof value.enabled === "boolean"
             && typeof value.monitor_running === "boolean"
             && typeof value.intervention_active === "boolean"
+            && (value.monitor_unit_state === undefined
+                || typeof value.monitor_unit_state === "string")
+            && (value.monitor_persistence === undefined
+                || typeof value.monitor_persistence === "string")
+            && (value.stale === undefined || typeof value.stale === "boolean")
             && Array.isArray(value.warnings)
             && value.warnings.every(item => typeof item === "string")
             && Array.isArray(value.gpus)
@@ -277,8 +283,11 @@ Singleton {
             const rpm = typeof gpu.fan_rpm === "number" ? " · " + gpu.fan_rpm + " RPM" : "";
             return temperature + rpm;
         });
-        const protection = t.intervention_active ? "Fan intervention active"
-            : t.enabled ? (t.monitor_running ? "Protection on" : "Monitor offline") : "Protection off";
+        const protection = t.enabled ? (t.monitor_unit_state === "failed" ? "Monitor failed"
+                : !t.monitor_running ? "Monitor offline"
+                : t.stale === true ? "Monitor stale"
+                : t.intervention_active ? "Fan intervention active" : "Protection on")
+            : "Protection off";
         return (temps.length > 0 ? temps.join(" / ") + " · " : "") + protection;
     }
 
@@ -310,9 +319,16 @@ Singleton {
         const thermal = statusData.thermal;
         if (thermal && thermal.enabled === true) {
             lines.push("GPU thermal protection: enabled"
-                + (thermal.monitor_running === true ? " · monitor running" : " · monitor not running"));
-            if (thermal.intervention_active === true)
-                lines.push("  fan intervention active: selected GPU fans held at maximum until the workload stops or protection is disabled");
+                + (thermal.monitor_unit_state === "failed" ? " · monitor failed"
+                    : !thermal.monitor_running ? " · monitor not running"
+                    : thermal.stale === true ? " · monitor stale" : " · monitor running"));
+            if (thermal.intervention_active === true) {
+                const healthy = thermal.monitor_running && thermal.stale !== true
+                    && thermal.monitor_unit_state !== "failed";
+                lines.push(healthy
+                    ? "  fan intervention active: selected GPU fans held at maximum until the workload stops or protection is disabled"
+                    : "  previous fan intervention recorded; active cooling is unverified");
+            }
             const thermalWarnings = thermal.warnings.filter(item => item.length > 0);
             for (const warning of thermalWarnings.slice(0, 4))
                 lines.push("  warning: " + warning);
@@ -358,8 +374,12 @@ Singleton {
             lines.push("Basalt: installed (unmanaged)");
         const thermal = statusData.thermal;
         if (thermal) {
-            lines.push("Thermal protection: " + (thermal.intervention_active ? "fan intervention"
-                : thermal.enabled ? (thermal.monitor_running ? "on" : "monitor offline") : "off"));
+            lines.push("Thermal protection: " + (thermal.enabled
+                ? (thermal.monitor_unit_state === "failed" ? "on, monitor failed"
+                    : !thermal.monitor_running ? "monitor offline"
+                    : thermal.stale === true ? "on, monitor stale"
+                    : thermal.intervention_active ? "fan intervention" : "on")
+                : "off"));
             for (const gpu of thermal.gpus.slice(0, 2)) {
                 if (typeof gpu.hottest_temp === "number")
                     lines.push("  GPU hottest: " + (gpu.hottest_temp / 1000).toFixed(0) + " °C");

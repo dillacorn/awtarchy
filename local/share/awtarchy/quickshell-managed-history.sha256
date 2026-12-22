@@ -2096,3 +2096,6 @@ e177d8a37186c787ba00b074809d8eaa7f18db307ee83ed483a7b52e534df03c	.config/hypr/sc
 # guard's current stock hash after IPv6 endpoint normalization and
 # truncated-response handling.
 c31ccd445cd1e11ab2fe633ca975275e1224159cb35e2736e356f6f23a76140d	.config/awtarchy/scripts/ai_activity_guard.py
+
+# 2026-12-22 #72/#77: GPU thermal monitor health and persistence.
+0762fd943b9701d7fbb762ebdc201a0589040306f7ff83e002046cab95e113a0	.config/quickshell/awtarchy/AiState.qml

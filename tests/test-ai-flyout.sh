@@ -318,6 +318,17 @@ statusData.strata.status.launches = [];
 assert.equal(context.overviewRows()[2].state, "Status unavailable");
 statusData.thermal.gpus = [];
 assert.equal(context.thermalOverview(), "Protection on");
+statusData.thermal.intervention_active = true;
+assert.equal(context.thermalOverview(), "Fan intervention active");
+statusData.thermal.stale = true;
+assert.equal(context.thermalOverview(), "Monitor stale");
+statusData.thermal.monitor_unit_state = "failed";
+assert.equal(context.thermalOverview(), "Monitor failed");
+statusData.thermal.monitor_unit_state = "inactive";
+statusData.thermal.monitor_running = false;
+assert.equal(context.thermalOverview(), "Monitor offline");
+statusData.thermal.enabled = false;
+assert.equal(context.thermalOverview(), "Protection off");
 context.available = false;
 assert.equal(context.overviewRows().length, 0);
 JS

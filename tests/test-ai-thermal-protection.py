@@ -349,7 +349,26 @@ with tempfile.TemporaryDirectory() as temporary:
     gpu_nvidia = make_gpu(hwmon, "hwmon1", "nvidia", temps={1: {"input": 55000}})
     make_gpu(hwmon, "hwmon2", "k10temp", temps={1: {"input": 41000}})
     make_gpu(hwmon, "hwmon3", "amdgpu", temps={1: {"input": 50000, "crit": 100000}})
-    detect_env = {"AWTARCHY_THERMAL_HWMON_ROOT": hwmon}
+    # Deterministic supervision queries: this suite must never depend on the
+    # host's systemd/loginctl state for the awtarchy thermal unit, so a fixture
+    # fake reports "no unit, nothing loaded, lingering on" for every action.
+    fake_systemd = base / "fake-systemd"
+    fake_systemd.mkdir()
+    fake_systemctl = fake_systemd / "systemctl"
+    fake_systemctl.write_text(
+        '#!/usr/bin/env bash\n'
+        'if [ "${1:-}" = "--user" ] && [ "${2:-}" = "is-active" ]; then\n'
+        '  echo inactive\n'
+        '  exit 3\n'
+        'fi\n'
+        'exit 0\n')
+    fake_systemctl.chmod(0o755)
+    fake_loginctl = fake_systemd / "loginctl"
+    fake_loginctl.write_text('#!/usr/bin/env bash\necho yes\n')
+    fake_loginctl.chmod(0o755)
+    detect_env = {"AWTARCHY_THERMAL_HWMON_ROOT": hwmon,
+                  "PATH": str(fake_systemd) + os.pathsep + os.environ.get("PATH", ""),
+                  "XDG_CONFIG_HOME": str(base / "empty-config")}
     result = thermal(detect_dir / "state", launcher_stub, "detect", env=detect_env)
     assert result.returncode == 0, (result.stdout, result.stderr)
     detected = json.loads(result.stdout)
@@ -378,10 +397,14 @@ with tempfile.TemporaryDirectory() as temporary:
         assert result.returncode == 0, (action, result.stderr)
     assert not (detect_dir / "fresh").exists()
     result = thermal(detect_dir / "fresh", launcher_stub, "monitor", env=detect_env)
-    assert result.returncode != 0 and "not enabled" in result.stderr
+    # No configuration at all is a visible setup fault under the persistent
+    # unit lifecycle, not a silent no-op.
+    assert result.returncode != 0 and "no thermal protection configuration found" in result.stderr
     assert not (detect_dir / "fresh").exists()
     bar = json.loads(thermal(detect_dir / "state", launcher_stub, "bar", env=detect_env).stdout)
     assert bar == {"enabled": False, "monitor_running": False,
+                   "monitor_unit_state": "inactive", "monitor_persistence": "none",
+                   "stale": False,
                    "intervention_active": False, "warnings": [], "gpus": [
                        {"id": "hwmon0", "driver": "amdgpu", "support": "fan-control",
                         "hottest_temp": 74000, "fan_mode": "automatic", "fan_pwm": 87,
@@ -413,7 +436,9 @@ with tempfile.TemporaryDirectory() as temporary:
     policy_dir = base / "policy"
     state = policy_dir / "state"
     result = thermal(state, launcher_stub, "policy", "show", env=detect_env)
-    assert result.returncode == 0 and "warn_offset: 15" in result.stdout
+    # The conservative hardware-relative defaults are visible in a fresh show.
+    assert result.returncode == 0 and "warn_offset: 25" in result.stdout
+    assert "intervene_offset: 15" in result.stdout and "critical_margin: 10" in result.stdout
     for key, value in (("warn_offset", "31"), ("warn_offset", "4"),
                        ("intervene_offset", "16"), ("debounce_samples", "1"),
                        ("interval_seconds", "61"), ("warn_offset", "abc"),
@@ -421,6 +446,15 @@ with tempfile.TemporaryDirectory() as temporary:
         result = thermal(state, launcher_stub, "policy", "set", key, value, env=detect_env)
         assert result.returncode != 0, (key, value, result.stdout)
     assert not (state / "thermal-protection.json").exists()
+    # Ordering is validated against the merged policy: with the conservative
+    # intervene default of 15, lowering warn_offset below it must fail until
+    # intervene is lowered first.
+    result = thermal(state, launcher_stub, "policy", "set", "warn_offset", "10",
+                     env=detect_env)
+    assert result.returncode != 0 and "warn_offset" in result.stderr
+    result = thermal(state, launcher_stub, "policy", "set", "intervene_offset", "5",
+                     env=detect_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
     result = thermal(state, launcher_stub, "policy", "set", "warn_offset", "10",
                      env=detect_env)
     assert result.returncode == 0, (result.stdout, result.stderr)
@@ -646,7 +680,7 @@ with tempfile.TemporaryDirectory() as temporary:
 
         # All verified backends stop: the intervention releases and restores.
         (live2_dir / "backends.json").write_text(json.dumps(running_backends()))
-        stopped = wait_until(lambda: any("backends stopped" in note
+        stopped = wait_until(lambda: any("workloads stopped" in note
                                          for note in (read_state(live2_state) or {}).get("notes", [])))
         assert stopped, "backend-stop release missing"
         # Automatic restore switches to firmware control (2) and writes no PWM,
@@ -681,6 +715,64 @@ with tempfile.TemporaryDirectory() as temporary:
     snapshot = read_state(live2_state)
     assert snapshot["intervention"]["active"] is False
     assert any("restored" in note for note in snapshot["intervention"]["notes"])
+
+    # ------------------------------------------------------------------
+    # Process-level workload evidence (issue #77): a backend launched
+    # directly or over SSH leaves no verified service state, but its
+    # process is positive evidence and must trigger intervention. Process
+    # evidence alone never releases a latch while service states are
+    # unknown; only a fully known, stopped state releases it.
+    # ------------------------------------------------------------------
+    proc_dir = base / "process-workload"
+    proc_hwmon = proc_dir / "hwmon"
+    proc_gpu = make_gpu(proc_hwmon, "hwmon0", "amdgpu",
+                        temps={1: {"input": 96000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    proc_env = {"AWTARCHY_THERMAL_HWMON_ROOT": proc_hwmon,
+                "THERMAL_BACKEND_FIXTURE": proc_dir / "backends.json"}
+    proc_state = proc_dir / "state"
+    write_config(proc_state, True, ["hwmon0"],
+                 {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "debounce_samples": 2, "interval_seconds": 2})
+    # Process-only evidence: every verified service is Unknown, but a
+    # workload process is running (the SSH/direct-launch shape).
+    (proc_dir / "backends.json").write_text(json.dumps(
+        {"ollama": "Unknown", "llama_cpp": "Unknown", "strata": "Unknown",
+         "running": [], "processes": ["llama-server"]}))
+    process = start_monitor(proc_state, launcher_stub, env=proc_env)
+    try:
+        latched = wait_until(lambda: fan_latch_confirmed(proc_state, proc_gpu, (1,)))
+        assert latched, "process-only intervention failed to latch"
+        assert read_fan(proc_gpu, 1) == (255, 1)
+        snapshot = read_state(proc_state)
+        assert any("workload detected as running process(es): llama-server" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+
+        # The process disappears but service states stay unknown: the latch
+        # is held and reported honestly, never silently released on process
+        # evidence alone.
+        (proc_dir / "backends.json").write_text(json.dumps(
+            {"ollama": "Unknown", "llama_cpp": "Unknown", "strata": "Unknown",
+             "running": [], "processes": []}))
+        held = wait_until(lambda: any("intervention remains latched" in warning
+                                      for row in (read_state(proc_state) or {}).get("gpus", [])
+                                      for warning in row["warnings"]), timeout=20)
+        assert held, "held-latch warning missing"
+        snapshot = read_state(proc_state)
+        assert snapshot["intervention"]["active"] is True, snapshot
+        assert read_fan(proc_gpu, 1) == (255, 1)
+
+        # A fully known stopped state with no processes releases and restores.
+        (proc_dir / "backends.json").write_text(json.dumps(running_backends()))
+        stopped = wait_until(lambda: any("workloads stopped" in note
+                                         for note in (read_state(proc_state) or {}).get("notes", [])),
+                             timeout=20)
+        assert stopped, "known-stop release missing"
+        assert read_fan(proc_gpu, 1) == (255, 2)
+        assert not (read_state(proc_state) or {}).get("intervention", {}).get("active")
+    finally:
+        stop_monitor(process)
+    assert not (proc_state / "monitor.pid").exists()
 
     # ------------------------------------------------------------------
     # Monitoring-only GPU: warnings only, never a fan write, and no
@@ -1399,7 +1491,11 @@ with tempfile.TemporaryDirectory() as temporary:
     try:
         assert wait_until(lambda: (single_state / "monitor.pid").exists(), timeout=15)
         result = thermal(single_state, launcher_stub, "monitor", env=single_env)
-        assert result.returncode != 0 and "already running" in result.stderr
+        # A second instance exits cleanly (0) under the persistent unit
+        # lifecycle so Restart=on-failure never loops against the running
+        # monitor; the first instance keeps its pid file and ownership.
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert (single_state / "monitor.pid").exists()
         # Disabling while running stops the monitor at the next cycle and
         # records the reason without touching fans.
         thermal(single_state, launcher_stub, "disable-config", env=single_env)
@@ -1526,7 +1622,7 @@ with tempfile.TemporaryDirectory() as temporary:
 
         # Backend stop restores only the still-owned channel.
         (chan_dir / "backends.json").write_text(json.dumps(running_backends()))
-        stopped = wait_until(lambda: any("backends stopped" in note
+        stopped = wait_until(lambda: any("workloads stopped" in note
                                          for note in (read_state(chan_state) or {}).get("notes", [])))
         assert stopped, "per-channel release missing"
         # Owned channel 1 restored to firmware control (mode 2, no PWM write);
