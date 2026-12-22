@@ -7053,7 +7053,14 @@ print(json.dumps({"ids": [gpu.get("id", "") for gpu in chosen],
   if [[ $monitoring_only != true && $needs_sudo != true ]]; then
     log "The selected GPU fan files are user-writable; no sudo validation is needed."
   fi
-  local confirm_text="Enable GPU thermal protection? While a verified local inference backend or a local inference workload process is running, a selected GPU that exceeds its hardware-derived threshold will have its fans raised to the documented maximum and held there until the workload stops or protection is disabled. Awtarchy installs a user systemd service for the monitor and enables it for your user (enabling user lingering if needed) so protection survives reboots, logouts and crashes; no new sudo permissions are added. Maximum fan speed cannot guarantee safe temperatures."
+  local workload_mode
+  workload_mode="$(ai_thermal_python workload-mode show 2>/dev/null)" || workload_mode="ai-only"
+  local confirm_text
+  if [[ $workload_mode == any ]]; then
+    confirm_text="Enable GPU thermal protection for any workload? A selected GPU that exceeds its hardware-derived threshold will have its fans raised to the documented maximum regardless of workload - gaming, rendering, AI inference - and released after every sensor has stayed safely below the threshold for the cooldown period. Awtarchy installs a user systemd service for the monitor and enables it for your user (enabling user lingering if needed) so protection survives reboots, logouts and crashes; no new sudo permissions are added. Maximum fan speed cannot guarantee safe temperatures."
+  else
+    confirm_text="Enable GPU thermal protection? While a verified local inference backend or a local inference workload process is running, a selected GPU that exceeds its hardware-derived threshold will have its fans raised to the documented maximum and held there until the workload stops or protection is disabled. Awtarchy installs a user systemd service for the monitor and enables it for your user (enabling user lingering if needed) so protection survives reboots, logouts and crashes; no new sudo permissions are added. Maximum fan speed cannot guarantee safe temperatures."
+  fi
   [[ $monitoring_only == true ]] && confirm_text="Enable GPU thermal protection in monitoring-only mode? Temperatures will be monitored and warnings shown; no fan will ever be changed. Monitoring runs as a user systemd service that survives reboots and crashes."
   if [[ ! -t 0 || ! -t 1 ]]; then
     log "Enable requires an interactive terminal for confirmation, or run from the AI Management menu."
@@ -7224,13 +7231,17 @@ else:
 }
 
 ai_thermal_policy_menu() {
+  # Advanced settings: the raw hardware-derived offsets and timing controls.
+  # The primary view reports actual Celsius warn / max-fan thresholds per
+  # sensor, so these numeric controls stay here for deliberate tuning.
   local key value current
-  local -a keys=(warn_offset intervene_offset critical_margin debounce_samples interval_seconds)
+  local -a keys=(warn_offset intervene_offset critical_margin release_margin cooldown_seconds debounce_samples interval_seconds)
   while true; do
     clear_screen
-    printf 'Thermal protection policy (hardware-derived offsets, validated bounds):\n\n'
+    printf 'Advanced thermal settings (hardware-derived offsets, validated bounds):\n\n'
     ai_thermal_python policy show || return 1
-    printf '\nSelect a setting to change, or Back.\n\n'
+    printf '\nRelease margin and cooldown govern general (any-workload) protection: fans release only after every sensor has stayed below its max-fan threshold minus the release margin for the cooldown period.\n\n'
+    printf 'Select a setting to change, or Back.\n\n'
     local -a labels=()
     for key in "${keys[@]}"; do
       current="$(ai_thermal_python policy value "$key" 2>/dev/null)" || current="?"
@@ -7238,7 +7249,7 @@ ai_thermal_policy_menu() {
     done
     labels+=("Back")
     local choice
-    choice="$(single_select_menu "Thermal protection policy" 0 "${labels[@]}")" || return 0
+    choice="$(single_select_menu "Advanced thermal settings" 0 "${labels[@]}")" || return 0
     (( choice < ${#labels[@]} - 1 )) || return 0
     key="${keys[$choice]}"
     printf '%s (allowed: %s): ' "$key" "$(ai_thermal_python policy bounds "$key")" >&2
@@ -7587,23 +7598,100 @@ ai_thermal_persist_toggle() {
 
 ai_thermal_help() {
   printf '%s\n' \
-    "GPU thermal protection" "" \
+    "GPU thermal management" "" \
     "• Live temperatures are read-only and available even with protection off." \
-    "• When enabled, supported AMD GPU fans can run at maximum if temperatures approach their hardware limits during local AI use." \
+    "• When enabled, supported AMD GPU fans can run at maximum when temperatures approach their hardware limits: during local AI use in AI-only mode, or for any workload (gaming, rendering, AI) in general mode." \
+    "• The main view shows each sensor's actual Celsius warn and max-fan temperatures; the raw hardware offsets live under Advanced settings." \
+    "• Maximum fan speed is also available as an explicit manual toggle; it is independent of temperature, restores your previous fan settings when turned off, and is never re-applied after a reboot." \
+    "• A confirmed fan self-test verifies the authorized fan path, readback and spin-up RPM within a bounded hold, then restores; it never requires artificial overheating." \
     "• Monitoring runs as a user systemd service installed with your consent; it survives reboots, logouts and crashes, and failed or stale monitoring is reported instead of hidden." \
-    "• Original settings are restored when the workload stops or protection is disabled, provided Awtarchy still controls the fans." \
+    "• Original settings are restored when protection releases, is disabled, or the monitor stops, provided Awtarchy still controls the fans; external fan control is never fought." \
     "• Other GPU hardware is monitoring-only. Maximum fan speed is not a guarantee of safe temperatures." "" \
     "If temperatures keep rising, stop the workload. Never intentionally overheat a GPU to test protection." "" \
     "Full documentation and recovery details:" \
-    "https://github.com/dillacorn/awtarchy/blob/main/docs/AI_MANAGEMENT.md#gpu-thermal-protection"
+    "https://github.com/dillacorn/awtarchy/blob/main/docs/AI_MANAGEMENT.md#gpu-thermal-management"
 }
 
 ai_thermal_live_title() {
-  printf 'GPU thermal protection (refreshes every 5s)\n'
+  printf 'GPU thermal management (refreshes every 5s)\n'
   # Query only hardware readings and saved state. No engine or fan actions.
   if ! timeout 3s bash "$AWTARCHY_THERMAL_LAUNCHER" ai thermal live 2>/dev/null; then
     printf 'Live readings unavailable.\n'
   fi
+}
+
+ai_thermal_workload_label() {
+  # Short menu label for the saved workload protection mode. Configurations
+  # saved before workload modes existed report the conservative AI-only mode.
+  local mode
+  mode="$(ai_thermal_python workload-mode show 2>/dev/null)" || { printf 'Unknown\n'; return 0; }
+  case "$mode" in
+    any) printf 'Any workload\n' ;;
+    ai-only) printf 'AI backends only\n' ;;
+    *) printf 'Unknown\n' ;;
+  esac
+}
+
+ai_thermal_fan_max_label() {
+  # Short menu label for the manual maximum fan toggle. Unavailable states
+  # (protection disabled, monitor not running) report Off honestly.
+  local status
+  status="$(ai_thermal_python manual-max status 2>/dev/null)" || { printf 'Off\n'; return 0; }
+  if [[ $status == Manual\ maximum\ fan:\ On* ]]; then
+    printf 'On\n'
+  else
+    printf 'Off\n'
+  fi
+}
+
+ai_thermal_fan_max_toggle() {
+  # Manual maximum fan speed: an explicit session toggle, independent of
+  # temperature and workload. It uses the same restricted authorized fan path
+  # as automatic protection, verifies readback and RPM through the monitor,
+  # and restores the previous settings when turned off. It is never
+  # re-applied automatically after a reboot or a fresh enable.
+  local status
+  if ! status="$(ai_thermal_python manual-max status 2>/dev/null)"; then
+    log "The manual maximum fan toggle requires enabled protection and a running monitor."
+    return 1
+  fi
+  if [[ $status == Manual\ maximum\ fan:\ On* ]]; then
+    ai_thermal_python manual-max off || log "The manual maximum fan toggle could not be turned off."
+    return 0
+  fi
+  ai_confirm "Turn on maximum fan speed now? The selected GPU's fans will be raised to their documented maximum immediately, regardless of temperature or workload, until you turn it off, disable protection, or restart. Maximum fan speed cannot guarantee safe temperatures." || return 0
+  ai_thermal_python manual-max on || log "The manual maximum fan request could not be applied."
+}
+
+ai_thermal_selftest_menu() {
+  # Explicitly confirmed, time-limited fan self-test through the authorized
+  # path. Never requires artificial overheating; skipped honestly when another
+  # fan intervention or the manual maximum fan is already active.
+  ai_confirm "Run a fan self-test? This raises the selected GPU's fans to their documented maximum for about 10 seconds, verifies the authorized fan path, fan readback and spin-up RPM, then restores the previous settings. It never overheats the GPU on purpose, and it is skipped if another fan intervention or the manual maximum fan is already active." || return 0
+  clear_screen
+  ai_thermal_python fan-self-test start || log "The fan self-test did not complete."
+}
+
+ai_thermal_workload_menu() {
+  # Workload protection mode selection. Broadening an existing AI-only
+  # authorization to all workloads requires explicit consent: protection can
+  # then act on any workload (gaming, rendering, AI), not just verified AI
+  # backends. Existing policies and GPU selections are otherwise preserved.
+  local current mode new_mode current_raw
+  current="$(ai_thermal_workload_label)"
+  mode="$(single_select_menu "Workload protection (current: $current)" 0 \
+    "AI inference backends only" "Any workload (gaming, rendering, AI)" "Back")" || return 0
+  case "$mode" in
+    0) new_mode="ai-only" ;;
+    1) new_mode="any" ;;
+    *) return 0 ;;
+  esac
+  current_raw="$(ai_thermal_python workload-mode show 2>/dev/null)" || current_raw="ai-only"
+  [[ $new_mode != "$current_raw" ]] || return 0
+  if [[ $new_mode == any && $current_raw != any ]]; then
+    ai_confirm "Expand GPU thermal protection to all workloads? Protection will then act on the temperature thresholds for ANY workload - gaming, rendering, AI inference - not just detected AI backends. Where a selected GPU has fan control, its fans will be raised to the documented maximum. Your GPU selection and thresholds are preserved." || return 0
+  fi
+  ai_thermal_python workload-mode set "$new_mode" || log "The workload protection mode was not changed."
 }
 
 ai_thermal_menu() {
@@ -7611,18 +7699,25 @@ ai_thermal_menu() {
   local AWTARCHY_THERMAL_LAUNCHER
   AWTARCHY_THERMAL_LAUNCHER="$(ai_thermal_launcher)" || return 1
   while true; do
-    MENU_LIVE_TITLE=ai_thermal_live_title menu_choose choice ai-thermal "GPU thermal protection" 0 \
-      "Detailed status / diagnostics" "Enable protection" "Disable protection" \
+    MENU_LIVE_TITLE=ai_thermal_live_title menu_choose choice ai-thermal "GPU thermal management" 0 \
+      "Detailed status / diagnostics" \
+      "Maximum fan speed [$(ai_thermal_fan_max_label)]" \
+      "Fan self-test" \
+      "Enable protection" "Disable protection" \
+      "Workload protection: $(ai_thermal_workload_label)" \
       "Monitoring persistence [$(ai_thermal_persist status)]" \
-      "Policy settings" "How this works" "Back" || return 0
+      "Advanced settings" "How this works" "Back" || return 0
     clear_screen
     case "$choice" in
       0) (ai_thermal_python status) || log "Thermal status unavailable." ;;
-      1) (ai_thermal_enable) || log "Protection not enabled." ;;
-      2) (ai_thermal_disable) || log "Protection not disabled." ;;
-      3) ai_thermal_persist_toggle ;;
-      4) ai_thermal_policy_menu ;;
-      5) ai_thermal_help ;;
+      1) ai_thermal_fan_max_toggle ;;
+      2) ai_thermal_selftest_menu ;;
+      3) (ai_thermal_enable) || log "Protection not enabled." ;;
+      4) (ai_thermal_disable) || log "Protection not disabled." ;;
+      5) ai_thermal_workload_menu ;;
+      6) ai_thermal_persist_toggle ;;
+      7) ai_thermal_policy_menu ;;
+      8) ai_thermal_help ;;
       *) return 0 ;;
     esac
     pause_menu
@@ -7649,6 +7744,28 @@ ai_thermal_cli() {
         value) (( $# == 3 )) || die "Usage: awtarchy ai thermal policy value KEY"; ai_thermal_python policy value "$3" ;;
         *) die "Usage: awtarchy ai thermal policy [show|set KEY VALUE|bounds KEY|value KEY]" ;;
       esac ;;
+    workload-mode)
+      case "${2:-}" in
+        "") (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_python workload-mode show ;;
+        show) (( $# == 2 )) || die "Unexpected arguments."; ai_thermal_python workload-mode show ;;
+        set) (( $# == 3 )) || die "Usage: awtarchy ai thermal workload-mode set ai-only|any"; ai_thermal_python workload-mode set "$3" ;;
+        *) die "Usage: awtarchy ai thermal workload-mode [show|set ai-only|any]" ;;
+      esac ;;
+    manual-max)
+      case "${2:-}" in
+        "") (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_python manual-max status ;;
+        status) (( $# == 2 )) || die "Unexpected arguments."; ai_thermal_python manual-max status ;;
+        on) (( $# == 2 )) || die "Unexpected arguments."; ai_thermal_python manual-max on ;;
+        off) (( $# == 2 )) || die "Unexpected arguments."; ai_thermal_python manual-max off ;;
+        *) die "Usage: awtarchy ai thermal manual-max [status|on|off]" ;;
+      esac ;;
+    self-test)
+      case "${2:-}" in
+        "") (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_python fan-self-test status ;;
+        status) (( $# == 2 )) || die "Unexpected arguments."; ai_thermal_python fan-self-test status ;;
+        start) (( $# == 2 )) || die "Unexpected arguments."; ai_thermal_python fan-self-test start ;;
+        *) die "Usage: awtarchy ai thermal self-test [status|start]" ;;
+      esac ;;
     persist)
       shift
       case "${1:-}" in
@@ -7663,7 +7780,7 @@ ai_thermal_cli() {
       # is harmless and bounded by the saved configuration.
       shift
       ai_thermal_python monitor "$@" ;;
-    *) die "Usage: awtarchy ai thermal [status|enable|disable|policy|persist|backends]" ;;
+    *) die "Usage: awtarchy ai thermal [status|enable|disable|policy|workload-mode|manual-max|self-test|persist|backends]" ;;
   esac
 }
 
@@ -8439,14 +8556,18 @@ ai_thermal_unstage_helper() {
 
 ai_thermal_stage_helper() {
   # Install the trusted fan helper, its root-owned recovery journal directory
-  # and its narrow sudoers rule once, at enable time, after the user's explicit
+  # and its narrow sudoers rule at enable time, after the user's explicit
   # confirmation. The install is transactional: every fallible precondition is
   # checked before the helper is activated, and any failure after activation
   # removes exactly what this call staged, so a failed enable never leaves
-  # partial privilege behind. The rule authorizes only the fixed helper
-  # operations for this user; the helper is root-owned, has no fixture mode and
-  # reads no environment variables, and no user-writable code is executed as
-  # root. This replaces the unreliable detached sudo timestamp strategy.
+  # partial privilege behind. A repeated enable reuses a verified existing
+  # helper and rule when the recovery journal is settled, and rebuilds them
+  # inside the same authenticated transaction when they are stale; an
+  # unresolved recovery record is never deleted. The rule authorizes only the
+  # fixed helper operations for this user; the helper is root-owned, has no
+  # fixture mode and reads no environment variables, and no user-writable code
+  # is executed as root. This replaces the unreliable detached sudo timestamp
+  # strategy.
   local user helper_command="/usr/local/libexec/awtarchy/thermal-fan-helper"
   local helper_dir="/usr/local/libexec/awtarchy" sudoers_dir="/etc/sudoers.d"
   local journal_parent="/var/lib/awtarchy" journal_dir="/var/lib/awtarchy/thermal-fan"
@@ -8477,21 +8598,8 @@ ai_thermal_stage_helper() {
     log "Missing sudoers directory: ${sudoers_dir}"
     return 1
   }
-  if sudo /usr/bin/test -e "$helper_command" || sudo /usr/bin/test -L "$helper_command" ||
-     sudo /usr/bin/test -e "$policy_file" || sudo /usr/bin/test -e "$journal_dir/authorization.json"; then
-    log "A previous thermal fan helper or authorization is present. Disable protection and complete recovery before enabling again."
-    return 1
-  fi
-  # Root-owned recovery journal directory, created before any privileged
-  # artifact so a failure here stages nothing and needs no rollback.
-  sudo /usr/bin/install -d -m 0755 -o root -g root "$journal_parent" || {
-    log "Could not create the thermal fan recovery journal parent directory."
-    return 1
-  }
-  sudo /usr/bin/install -d -m 0700 -o root -g root "$journal_dir" || {
-    log "Could not create the thermal fan recovery journal directory."
-    return 1
-  }
+  # Extract and validate the helper source first: the existing-artifact check
+  # below needs the validated source hash to decide between reuse and rebuild.
   temporary="$(mktemp)" || return 1
   if ! ai_thermal_helper_source > "$temporary"; then
     rm -f -- "$temporary"
@@ -8505,6 +8613,107 @@ ai_thermal_stage_helper() {
   fi
   source_hash="$(sha256sum -- "$temporary" | awk '{print $1}')" || {
     rm -f -- "$temporary"
+    return 1
+  }
+  # Existing artifacts (issue #117): a repeated enable must not fail with an
+  # opaque error. When the authoritative recovery journal is settled, a
+  # verified existing helper and rule are reused as-is; when they are stale or
+  # mismatched, they are rebuilt inside this authenticated transaction. An
+  # unresolved recovery record is never deleted, and authorization is only
+  # revoked through the helper's atomic locked revocation. The authorization
+  # record itself is always rewritten by the enable flow for the current GPU
+  # selection under the journal lock, so it is never reused blindly.
+  local have_helper=false have_policy=false have_auth=false
+  if sudo /usr/bin/test -e "$helper_command" 2>/dev/null || sudo /usr/bin/test -L "$helper_command" 2>/dev/null; then
+    have_helper=true
+  fi
+  if sudo /usr/bin/test -e "$policy_file" 2>/dev/null; then
+    have_policy=true
+  fi
+  if sudo /usr/bin/test -e "$journal_dir/authorization.json" 2>/dev/null; then
+    have_auth=true
+  fi
+  if $have_helper || $have_policy || $have_auth; then
+    if ! $have_helper; then
+      rm -f -- "$temporary"
+      log "The thermal fan helper installation is incomplete: an authorization or sudoers rule exists without the trusted helper, so nothing was changed."
+      log "Recovery records are never deleted automatically. Restore or remove the leftover helper artifacts as the administrator, then enable again."
+      return 1
+    fi
+    # Query the authoritative root journal. The read-only 'pending' operation
+    # is authorized by the installed rule; fall back to this transaction's
+    # authenticated sudo session when the rule is missing or mismatched.
+    local pending_json pending_state="unknown"
+    pending_json="$(sudo -n -- "$helper_command" pending 2>/dev/null)" || pending_json=""
+    if [[ -z $pending_json ]]; then
+      pending_json="$(sudo -- "$helper_command" pending 2>/dev/null)" || pending_json=""
+    fi
+    pending_state="$(printf '%s' "$pending_json" | python3 -c '
+import json
+import sys
+try:
+    value = json.load(sys.stdin)
+except ValueError:
+    print("unknown")
+else:
+    pending = value.get("pending") if isinstance(value, dict) else None
+    print("settled" if pending is False else "pending" if pending is True else "unknown")
+' 2>/dev/null)" || pending_state="unknown"
+    if [[ $pending_state != settled ]]; then
+      rm -f -- "$temporary"
+      log "Previous fan intervention recovery is pending, or its state could not be verified, so the existing fan authorization was kept."
+      log "Run 'Disable protection' again to retry recovery, or check 'Detailed status / diagnostics' for the unresolved fan record. No recovery record was deleted."
+      return 1
+    fi
+    # Settled: reuse only when the installed rule and helper exactly match
+    # this transaction's expectations; otherwise rebuild cleanly.
+    local expected_rule reuse=true current_rule helper_hash
+    expected_rule="${user} ALL=(root) NOPASSWD: ${helper_command} write-max *, ${helper_command} restore *, ${helper_command} pending"
+    if $have_policy; then
+      current_rule="$(sudo /usr/bin/cat -- "$policy_file" 2>/dev/null)" || current_rule=""
+      [[ $current_rule == "$expected_rule" ]] || reuse=false
+    else
+      reuse=false
+    fi
+    helper_hash="$(sudo /usr/bin/sha256sum -- "$helper_command" 2>/dev/null | awk '{print $1}')" || helper_hash=""
+    [[ $helper_hash == "$source_hash" ]] || reuse=false
+    if $reuse; then
+      rm -f -- "$temporary"
+      log "Reusing the existing verified thermal fan helper and authorization."
+      return 0
+    fi
+    log "The installed thermal fan helper or rule does not match this Awtarchy version; rebuilding it."
+    # Revoke authorization atomically under the journal lock (the journal is
+    # settled, so this succeeds), then remove the rule and helper. The journal
+    # directory and its entries are preserved.
+    if ! sudo -- "$helper_command" revoke-authorization; then
+      rm -f -- "$temporary"
+      log "The existing fan authorization could not be revoked; nothing was changed."
+      return 1
+    fi
+    if $have_policy; then
+      sudo /usr/bin/rm -f -- "$policy_file" || {
+        rm -f -- "$temporary"
+        log "The outdated thermal fan sudoers rule could not be removed; nothing else was changed."
+        return 1
+      }
+    fi
+    sudo /usr/bin/rm -f -- "$helper_command" || {
+      rm -f -- "$temporary"
+      log "The outdated thermal fan helper could not be removed; nothing else was changed."
+      return 1
+    }
+  fi
+  # Root-owned recovery journal directory, created before any privileged
+  # artifact so a failure here stages nothing and needs no rollback.
+  sudo /usr/bin/install -d -m 0755 -o root -g root "$journal_parent" || {
+    rm -f -- "$temporary"
+    log "Could not create the thermal fan recovery journal parent directory."
+    return 1
+  }
+  sudo /usr/bin/install -d -m 0700 -o root -g root "$journal_dir" || {
+    rm -f -- "$temporary"
+    log "Could not create the thermal fan recovery journal directory."
     return 1
   }
   sudo /usr/bin/install -d -m 0755 -o root -g root "$helper_dir" || {
@@ -8613,13 +8822,26 @@ STATE_SCHEMA = 2
 # critical limit leaves no margin for sustained inference workloads. Saved
 # policies are never changed silently; existing configurations keep their values
 # and status offers a passive review hint instead.
+# release_margin/cooldown_seconds govern general (any-workload) protection: the
+# latch releases only after the hottest sensor has stayed below its
+# intervention threshold minus release_margin for cooldown_seconds, which
+# prevents rapid automatic/maximum fan switching around the threshold.
 POLICY_DEFAULTS = {"warn_offset": 25, "intervene_offset": 15, "critical_margin": 10,
+                   "release_margin": 8, "cooldown_seconds": 60,
                    "debounce_samples": 3, "interval_seconds": 5}
 POLICY_BOUNDS = {"warn_offset": (5, 30), "intervene_offset": (2, 15),
-                 "critical_margin": (2, 15), "debounce_samples": (2, 10),
-                 "interval_seconds": (2, 60)}
+                 "critical_margin": (2, 15), "release_margin": (2, 15),
+                 "cooldown_seconds": (0, 600),
+                 "debounce_samples": (2, 10), "interval_seconds": (2, 60)}
 POLICY_KEYS = ("warn_offset", "intervene_offset", "critical_margin",
+               "release_margin", "cooldown_seconds",
                "debounce_samples", "interval_seconds")
+# Workload modes: "ai-only" preserves the original inference-workload gating;
+# "any" protects on actual temperatures regardless of workload. Configurations
+# saved before workload modes existed have no stored mode and keep the
+# conservative "ai-only" behavior until the user explicitly chooses otherwise.
+WORKLOAD_MODES = ("ai-only", "any")
+DEFAULT_WORKLOAD_MODE = "ai-only"
 
 # Privileged fan writes go through the root-owned helper staged at enable time
 # (see ai_thermal_stage_helper). It is authorized only for its fixed operations
@@ -8644,6 +8866,15 @@ ARGS = sys.argv[4:]
 CONFIG_PATH = os.path.join(STATE_DIR, "thermal-protection.json")
 STATE_PATH = os.path.join(STATE_DIR, "state.json")
 PID_PATH = os.path.join(STATE_DIR, "monitor.pid")
+# Session-scoped requests consumed by the monitor: the manual maximum fan
+# toggle and the explicitly confirmed fan self-test. Both record the boot
+# identity that created them so neither is ever re-applied automatically
+# after a reboot.
+MANUAL_PATH = os.path.join(STATE_DIR, "manual-max.json")
+SELFTEST_PATH = os.path.join(STATE_DIR, "fan-selftest.json")
+# The fan self-test hold is a fixed, bounded interval: it verifies the
+# authorized fan path end to end and never requires artificial overheating.
+SELFTEST_HOLD_SECONDS = 10
 
 # Set by hwmon_root() when the isolated-fixture override is active; the
 # fixture-only helper override is honored exclusively in that mode.
@@ -8661,6 +8892,19 @@ def read_int(path):
             return int(stream.read().strip())
     except (OSError, ValueError):
         return None
+
+
+def boot_id():
+    # Boot identity for session-scoped fan requests: the manual maximum fan
+    # toggle and the fan self-test are only honored within the boot that
+    # created them, so a reboot never re-applies maximum fan speed. Returns
+    # None when the identity cannot be verified; callers then fail closed.
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as stream:
+            value = stream.read().strip()
+    except OSError:
+        return None
+    return value or None
 
 
 def read_text(path, limit=128):
@@ -8746,6 +8990,12 @@ def validate_policy(policy):
     return validated
 
 
+def validate_workload_mode(mode):
+    if not isinstance(mode, str) or mode not in WORKLOAD_MODES:
+        raise ValueError("workload mode must be one of: %s" % ", ".join(WORKLOAD_MODES))
+    return mode
+
+
 def load_config():
     data = read_json(CONFIG_PATH)
     if data is None:
@@ -8763,7 +9013,16 @@ def load_config():
         policy = validate_policy(data.get("policy", POLICY_DEFAULTS))
     except ValueError as error:
         return None, str(error)
-    return {"enabled": enabled, "gpus": gpus, "policy": policy}, None
+    # A stored mode is optional: configurations saved before workload modes
+    # existed keep the conservative AI-only behavior and are never migrated
+    # silently.
+    mode = data.get("workload_mode", DEFAULT_WORKLOAD_MODE)
+    try:
+        mode = validate_workload_mode(mode)
+    except ValueError as error:
+        return None, str(error)
+    return {"enabled": enabled, "gpus": gpus, "policy": policy,
+            "workload_mode": mode}, None
 
 
 AMD_ROLES = {1: "edge", 2: "junction", 3: "memory"}
@@ -9348,7 +9607,7 @@ def action_status():
     state = read_state() or {}
     pid = monitor_pid()
     running = pid is not None and pid_alive(pid)
-    print("GPU thermal protection (AI Management)")
+    print("GPU thermal management")
     if error:
         print("Configuration: %s" % error)
     elif config is None:
@@ -9356,10 +9615,21 @@ def action_status():
     else:
         print("Protection: %s" % ("Enabled" if config["enabled"] else "Disabled"))
         print("Selected GPUs: %s" % (", ".join(config["gpus"]) or "(none)"))
-        policy = config["policy"]
-        print("Policy: warn %d°C below limit, intervene %d°C below limit, critical margin %d°C, debounce %d samples, poll every %ds"
-              % (policy["warn_offset"], policy["intervene_offset"], policy["critical_margin"],
-                 policy["debounce_samples"], policy["interval_seconds"]))
+        print("Workload protection: %s"
+              % ("any workload (gaming, rendering, AI inference)"
+                 if config.get("workload_mode") == "any"
+                 else "AI inference backends only"))
+        # Actual Celsius thresholds are reported per sensor below; the raw
+        # hardware offsets live under Advanced settings (policy show).
+    manual_requested, manual_active, manual_gpus = manual_max_snapshot()
+    if config is not None and config["enabled"]:
+        if manual_active:
+            print("Manual maximum fan: On (held at the documented maximum for %s)"
+                  % (", ".join(manual_gpus) or "the selected GPU(s)"))
+        elif manual_requested:
+            print("Manual maximum fan: On (request submitted; the monitor applies it within one poll interval)")
+        else:
+            print("Manual maximum fan: Off")
     print("Monitor: %s" % ("running (pid %d)" % pid if running
                            else ("stale pid file" if pid is not None else "not running")))
     snapshot = supervision_snapshot()
@@ -9396,15 +9666,28 @@ def action_status():
               % (gpu["id"], gpu["driver"], gpu["card"], identity,
                  "fan control supported" if gpu["support"] == "fan-control" else "monitoring only",
                  " - selected" if selected else ""))
+        # Actual Celsius warn / max-fan thresholds per sensor, derived from
+        # each sensor's own hardware-reported limit. Sensors without a
+        # hardware limit honestly report no threshold.
+        threshold_rows = {}
+        if config is not None and config["enabled"]:
+            threshold_rows = {row["index"]: row for row in gpu_rows(gpu, config["policy"])}
         for sensor in gpu["sensors"]:
             if sensor["temp"] is None:
                 print("  %s: unavailable" % sensor["role"])
                 continue
             limit = sensor_limit(sensor)
             label = " (%s)" % sensor["label"] if sensor["label"] else ""
-            print("  %s%s: %.1f°C, hardware limit %s"
-                  % (sensor["role"], label, sensor["temp"] / 1000.0,
-                     ("%.1f°C" % (limit / 1000.0)) if limit is not None else "not reported"))
+            row = threshold_rows.get(sensor["index"])
+            if row is not None:
+                print("  %s%s: %.1f°C (hardware limit %.1f°C; warn %.1f°C, max fan %.1f°C)"
+                      % (sensor["role"], label, sensor["temp"] / 1000.0,
+                         row["limit"] / 1000.0, row["warn_at"] / 1000.0,
+                         row["intervene_at"] / 1000.0))
+            else:
+                print("  %s%s: %.1f°C, hardware limit %s (no threshold)"
+                      % (sensor["role"], label, sensor["temp"] / 1000.0,
+                         ("%.1f°C" % (limit / 1000.0)) if limit is not None else "not reported"))
         for fan in gpu["fans"]:
             print("  fan %d: mode %s, pwm %s/%s, %s RPM%s"
                   % (fan["channel"], fan_mode(fan["enable"]),
@@ -9416,7 +9699,9 @@ def action_status():
         for warning in previous.get("warnings", []):
             print("  warning: %s" % warning)
         if previous.get("latched") is True:
-            print("  fan intervention latched for this GPU")
+            sources = "+".join(previous.get("sources") or [])
+            print("  fan intervention latched for this GPU%s"
+                  % (" (%s)" % sources if sources else ""))
     intervention = state.get("intervention") or {}
     records = [record for record in intervention.get("channels", []) if isinstance(record, dict)]
     actionable = [record for record in records
@@ -9435,10 +9720,12 @@ def action_status():
                 verification = "cooling unverified (tachometer reports 0 RPM)"
             else:
                 verification = "cooling unverified (no tachometer reported)"
-            print("  %s fan %d (%s): held at pwm %s (original %s in %s mode); %s"
+            source = record.get("source")
+            print("  %s fan %d (%s): held at pwm %s (original %s in %s mode)%s; %s"
                   % (record_identity(record), record.get("channel"), record.get("pci", "-"),
                      record.get("target_pwm"), record.get("original_pwm"),
-                     fan_mode(record.get("original_enable")), verification))
+                     fan_mode(record.get("original_enable")),
+                     " [%s]" % source if source else "", verification))
     if unresolved:
         print("")
         print("Recovery pending: %d fan channel(s) could not be confirmed restored; the recovery "
@@ -9456,6 +9743,15 @@ def action_status():
             if isinstance(entry, dict):
                 print("  %s fan channel(s): %s"
                       % (identity, ", ".join(str(item) for item in entry.get("channels", []))))
+    selftest = state.get("selftest") if isinstance(state.get("selftest"), dict) else None
+    if selftest:
+        print("")
+        print("Fan self-test: %s (%s)"
+              % (selftest.get("status", "unknown"),
+                 time.strftime("%Y-%m-%d %H:%M:%S",
+                               time.localtime(selftest.get("finished") or selftest.get("started") or 0))))
+        for detail in selftest.get("details") or []:
+            print("  %s" % detail)
     for note in state.get("notes", []):
         print("note: %s" % note)
     backends = state.get("backends") or {}
@@ -9463,7 +9759,10 @@ def action_status():
         print("Last verified backends: %s"
               % (", ".join(item for item in backends.get("running", []) if isinstance(item, str)) or "none running"))
     print("")
-    print("Automatic fan intervention is opt-in: while a verified local inference backend or a local inference workload process is running, a selected GPU above its hardware-derived threshold has its fans raised to the documented maximum in manual PWM mode and stays latched until the workload stops or protection is disabled. Actual fan RPM is verified where a tachometer is reported; otherwise cooling is honestly reported as unverified.")
+    if config is not None and config["enabled"] and config.get("workload_mode") == "any":
+        print("Automatic fan intervention is opt-in: a selected GPU above its hardware-derived threshold has its fans raised to the documented maximum in manual PWM mode regardless of workload, and releases after every sensor has stayed at least the release margin below its threshold for the cooldown period. Actual fan RPM is verified where a tachometer is reported; otherwise cooling is honestly reported as unverified.")
+    else:
+        print("Automatic fan intervention is opt-in: while a verified local inference backend or a local inference workload process is running, a selected GPU above its hardware-derived threshold has its fans raised to the documented maximum in manual PWM mode and stays latched until the workload stops or protection is disabled. Actual fan RPM is verified where a tachometer is reported; otherwise cooling is honestly reported as unverified.")
     print("Maximum fan speed cannot guarantee safe temperatures. If warnings persist, stop the workload and investigate cooling.")
 
 
@@ -9495,19 +9794,48 @@ def action_summary():
 
 
 def action_live():
+    # Compact primary view: actual Celsius readings with the real per-sensor
+    # warn / max-fan thresholds, fan RPM and mode, and the current protection
+    # and manual maximum fan state. Raw hardware offsets stay in Advanced
+    # settings. Refreshes every few seconds from the menu header.
     action_summary()
-    for gpu in detect()["gpus"]:
+    config, error = load_config()
+    state = read_state() or {}
+    detection = detect()
+    policy = config["policy"] if config and not error else POLICY_DEFAULTS
+    if config is not None and not error and config["enabled"]:
+        requested, active, _gpus = manual_max_snapshot()
+        print("Workload protection: %s · manual max fan: %s"
+              % ("any workload" if config.get("workload_mode") == "any" else "AI backends only",
+                 "On" if requested or active else "Off"))
+    rows_by_gpu = {}
+    if config is not None and not error and config["enabled"]:
+        for gpu in detection["gpus"]:
+            rows_by_gpu[gpu["id"]] = {row["index"]: row for row in gpu_rows(gpu, policy)}
+    state_gpus = {item.get("id"): item for item in (state.get("gpus") or [])
+                  if isinstance(item, dict)}
+    for gpu in detection["gpus"]:
         label = gpu.get("pci") or gpu.get("id") or "GPU"
         print(f"{gpu['driver']} ({label})")
         readings = []
         for sensor in gpu["sensors"]:
             temp = sensor.get("temp")
             name = sensor.get("label") or sensor.get("role") or "sensor"
-            readings.append(f"{name}: {temp / 1000.0:.1f} °C" if temp is not None else f"{name}: unavailable")
-        print("  " + " | ".join(readings) if readings else "  Temperature unavailable")
+            if temp is None:
+                readings.append(f"{name}: unavailable")
+                continue
+            row = rows_by_gpu.get(gpu["id"], {}).get(sensor["index"])
+            if row is not None:
+                readings.append(f"{name} {temp / 1000.0:.1f} °C (warn {row['warn_at'] / 1000.0:.0f} / max fan {row['intervene_at'] / 1000.0:.0f})")
+            else:
+                readings.append(f"{name} {temp / 1000.0:.1f} °C")
+        print("  " + " · ".join(readings) if readings else "  Temperature unavailable")
+        previous = state_gpus.get(gpu["id"]) or {}
+        latched = previous.get("latched") is True
         for fan in gpu["fans"]:
             rpm = fan.get("rpm")
-            print(f"  Fan: {rpm if rpm is not None else 'unknown'} RPM · {fan_mode(fan.get('enable'))}")
+            print(f"  Fan: {rpm if rpm is not None else 'unknown'} RPM · {fan_mode(fan.get('enable'))}"
+                  + (" · held at maximum" if latched else ""))
     print("Maximum fan speed cannot guarantee safe temperatures.")
 
 
@@ -9532,11 +9860,14 @@ def action_bar():
         gpus.append({"id": gpu["id"], "driver": gpu["driver"], "support": gpu["support"],
                      "hottest_temp": max(temps) if temps else None,
                      "fan_mode": fan_mode(fan.get("enable")), "fan_pwm": fan.get("pwm"),
-                     "fan_rpm": fan.get("rpm"), "latched": previous.get("latched") is True})
+                     "fan_rpm": fan.get("rpm"), "latched": previous.get("latched") is True,
+                     "sources": [item for item in (previous.get("sources") or [])
+                                 if isinstance(item, str)]})
         for warning in previous.get("warnings", []):
             warnings.append(str(warning))
     for note in state.get("notes", []):
         warnings.append(str(note))
+    manual_requested, manual_active, manual_gpus = manual_max_snapshot()
     print(json.dumps({
         "enabled": bool(config is not None and config["enabled"] and not error),
         "monitor_running": running,
@@ -9544,6 +9875,10 @@ def action_bar():
         "monitor_persistence": supervision_mode(snapshot),
         "stale": monitor_stale(state, policy, running),
         "intervention_active": intervention.get("active") is True,
+        "workload_mode": (config.get("workload_mode", DEFAULT_WORKLOAD_MODE)
+                          if config is not None and not error else DEFAULT_WORKLOAD_MODE),
+        "manual_max": {"requested": manual_requested, "active": manual_active,
+                       "gpus": manual_gpus},
         "warnings": warnings[:8],
         "gpus": gpus,
         "updated": state.get("updated"),
@@ -9589,11 +9924,164 @@ def action_policy(args):
         config = {"schema": CONFIG_SCHEMA,
                   "enabled": data.get("enabled") if isinstance(data.get("enabled"), bool) else False,
                   "gpus": data.get("gpus") if isinstance(data.get("gpus"), list) else [],
-                  "policy": validated}
+                  "policy": validated,
+                  # Policy edits never change the workload mode silently.
+                  "workload_mode": data.get("workload_mode", DEFAULT_WORKLOAD_MODE)}
         write_json(CONFIG_PATH, config)
         print("Policy updated.")
         return
     fail("usage: policy [show|set KEY VALUE|bounds KEY|value KEY]")
+
+
+def action_workload_mode(args):
+    operation = args[0] if args else "show"
+    data = read_json(CONFIG_PATH)
+    data = data if isinstance(data, dict) else {}
+    if operation == "show":
+        print(data.get("workload_mode", DEFAULT_WORKLOAD_MODE))
+        return
+    if operation == "set" and len(args) == 2:
+        try:
+            mode = validate_workload_mode(args[1])
+        except ValueError as error:
+            fail(str(error))
+        try:
+            policy = validate_policy(data.get("policy", POLICY_DEFAULTS))
+        except ValueError as error:
+            fail("existing policy is invalid: %s" % error)
+        config = {"schema": CONFIG_SCHEMA,
+                  "enabled": data.get("enabled") if isinstance(data.get("enabled"), bool) else False,
+                  "gpus": data.get("gpus") if isinstance(data.get("gpus"), list) else [],
+                  "policy": policy,
+                  "workload_mode": mode}
+        write_json(CONFIG_PATH, config)
+        print("Workload protection: %s" % ("any workload" if mode == "any" else "AI inference backends only"))
+        return
+    fail("usage: workload-mode [show|set ai-only|any]")
+
+
+def manual_max_snapshot():
+    # Combined view of the session request and the monitor's applied state.
+    # A request from an earlier boot is never reported as active.
+    request = read_json(MANUAL_PATH)
+    requested = isinstance(request, dict) and request.get("requested") is True
+    current_boot = boot_id()
+    if (requested and isinstance(request, dict) and current_boot is not None
+            and request.get("boot") not in (None, current_boot)):
+        requested = False
+    state = read_state() or {}
+    manual = state.get("manual") if isinstance(state.get("manual"), dict) else {}
+    active = manual.get("active") is True
+    gpus = [item for item in (manual.get("gpus") or []) if isinstance(item, str)]
+    return requested, active, gpus
+
+
+def action_manual_max(args):
+    operation = args[0] if args else "status"
+    config, error = load_config()
+    if error:
+        fail("thermal protection configuration is invalid: " + error)
+    if config is None or not config["enabled"]:
+        fail("protection is not enabled; enable it before using the manual maximum fan toggle")
+    if operation == "status":
+        requested, active, gpus = manual_max_snapshot()
+        if active:
+            print("Manual maximum fan: On (held at the documented maximum for %s)"
+                  % (", ".join(gpus) or "the selected GPU(s)"))
+        elif requested:
+            print("Manual maximum fan: On (request submitted; the monitor applies it within one poll interval)")
+        else:
+            print("Manual maximum fan: Off")
+        return
+    if operation in ("on", "off"):
+        pid = monitor_pid()
+        if pid is None or not pid_alive(pid):
+            fail("the protection monitor is not running; enable protection and start its monitor before using the manual maximum fan toggle")
+        current_boot = boot_id()
+        if current_boot is None:
+            fail("the boot identity could not be verified; the manual maximum fan toggle is unavailable")
+        try:
+            write_json(MANUAL_PATH, {"requested": operation == "on", "boot": current_boot,
+                                     "updated": int(time.time())})
+        except OSError:
+            fail("the manual maximum fan request could not be saved")
+        # Bounded wait for the monitor to apply the request, verified against
+        # the persisted state snapshot rather than assumed from the request.
+        deadline = time.time() + 30
+        manual = {}
+        applied = False
+        while time.time() < deadline:
+            state = read_state() or {}
+            manual = state.get("manual") if isinstance(state.get("manual"), dict) else {}
+            if (bool(manual.get("requested")) == (operation == "on")
+                    and bool(manual.get("active")) == (operation == "on")):
+                applied = True
+                break
+            time.sleep(0.5)
+        if not applied:
+            fail("the monitor did not confirm the manual maximum fan change within 30 seconds; inspect the thermal status and the user journal", 2)
+        if operation == "on":
+            print("Manual maximum fan: On (held at the documented maximum for %s)"
+                  % (", ".join(manual.get("gpus") or []) or "the selected GPU(s)"))
+            print("Maximum fan speed cannot guarantee safe temperatures. Turn it off to restore the previous fan settings.")
+        else:
+            print("Manual maximum fan: Off")
+            print("Fan channels held only for the manual request were restored to their previous settings; automatic protection may still hold fans at maximum while its thresholds are exceeded.")
+        return
+    fail("usage: manual-max [status|on|off]")
+
+
+def action_fan_selftest(args):
+    operation = args[0] if args else "status"
+    config, error = load_config()
+    if error:
+        fail("thermal protection configuration is invalid: " + error)
+    if config is None or not config["enabled"]:
+        fail("protection is not enabled; enable it before running a fan self-test")
+    state = read_state() or {}
+    if operation == "status":
+        result = state.get("selftest") if isinstance(state.get("selftest"), dict) else None
+        if not result:
+            print("Fan self-test: never run")
+            return
+        print("Fan self-test: %s (%s)"
+              % (result.get("status", "unknown"),
+                 time.strftime("%Y-%m-%d %H:%M:%S",
+                               time.localtime(result.get("finished") or result.get("started") or 0))))
+        for detail in result.get("details") or []:
+            print("  %s" % detail)
+        return
+    if operation == "start":
+        pid = monitor_pid()
+        if pid is None or not pid_alive(pid):
+            fail("the protection monitor is not running; enable protection and start its monitor before running a fan self-test")
+        manual_requested, manual_active, _manual_gpus = manual_max_snapshot()
+        if manual_requested or manual_active:
+            fail("a fan intervention or manual maximum fan is already active; finish or disable it before running a self-test")
+        intervention = state.get("intervention") if isinstance(state.get("intervention"), dict) else {}
+        actionable = [item for item in intervention.get("channels", []) if isinstance(item, dict)
+                      and item.get("status") in (None, "latched", "unresolved")]
+        if actionable:
+            fail("a fan intervention or manual maximum fan is already active; finish or disable it before running a self-test")
+        current_boot = boot_id()
+        try:
+            write_json(SELFTEST_PATH, {"requested": True, "boot": current_boot,
+                                       "updated": int(time.time())})
+        except OSError:
+            fail("the fan self-test request could not be saved")
+        requested_at = int(time.time())
+        deadline = time.time() + SELFTEST_HOLD_SECONDS + 45
+        while time.time() < deadline:
+            state = read_state() or {}
+            result = state.get("selftest") if isinstance(state.get("selftest"), dict) else None
+            if isinstance(result, dict) and (result.get("started") or 0) >= requested_at - 2:
+                print("Fan self-test: %s" % result.get("status", "unknown"))
+                for detail in result.get("details") or []:
+                    print("  %s" % detail)
+                return
+            time.sleep(0.5)
+        fail("the fan self-test did not report a result in time; inspect the thermal status and the user journal", 2)
+    fail("usage: fan-self-test [status|start]")
 
 
 def action_enable(args):
@@ -9627,11 +10115,22 @@ def action_enable(args):
     if existing is not None and existing["enabled"]:
         fail("protection is already enabled; disable it first")
     policy = existing["policy"] if existing else dict(POLICY_DEFAULTS)
+    # Re-enabling preserves the saved workload mode: it is an explicit user
+    # choice, not something an enable transaction resets.
+    workload_mode = existing["workload_mode"] if existing else DEFAULT_WORKLOAD_MODE
     write_json(CONFIG_PATH, {"schema": CONFIG_SCHEMA, "enabled": True,
-                             "gpus": identities, "policy": policy})
+                             "gpus": identities, "policy": policy,
+                             "workload_mode": workload_mode})
     write_json(STATE_PATH, {"schema": STATE_SCHEMA, "updated": int(time.time()),
                             "notes": ["protection enabled; monitor not started yet"],
                             "gpus": [], "backends": {}, "external_ownership": {}})
+    # A fresh enable is a fresh session: the manual maximum fan toggle and any
+    # pending self-test request start from Off and are never auto-restored.
+    for request_path in (MANUAL_PATH, SELFTEST_PATH):
+        try:
+            write_json(request_path, {"requested": False, "boot": boot_id()})
+        except OSError:
+            pass
     print("Protection enabled for: %s" % ", ".join(identities))
 
 
@@ -9645,6 +10144,14 @@ def action_disable_config():
         print("Protection disabled in configuration.")
     else:
         print("No thermal protection configuration found.")
+    # Manual maximum fan and self-test requests are session-scoped: disabling
+    # protection turns the manual toggle Off and consumes any pending request,
+    # so a later enable never silently re-applies maximum fan speed.
+    for request_path in (MANUAL_PATH, SELFTEST_PATH):
+        try:
+            write_json(request_path, {"requested": False, "boot": boot_id()})
+        except OSError:
+            pass
     # External-ownership releases last until protection is re-enabled: a fresh
     # enable starts clean, so clear the markers here as well.
     state = read_state()
@@ -9698,12 +10205,14 @@ def backends_state():
             "error": "verified backend status unavailable"}
 
 
-def intervene(gpu, state, notes, external_map):
+def intervene(gpu, state, notes, external_map, source="auto"):
     # Raise the non-external fan channels of one GPU to the documented maximum.
     # Records are persisted per verified GPU identity and fan channel before any
     # write; the outcome is verified against sysfs itself, and failed or partial
-    # writes keep an accurate recovery record instead of being dropped. Returns
-    # the list of successfully latched records, or None.
+    # writes keep an accurate recovery record instead of being dropped. The
+    # source tag ("auto", "manual", "selftest", or a combination) records why
+    # the channels are held so release decisions and status stay honest.
+    # Returns the list of successfully latched records, or None.
     identity = gpu_identity(gpu)
     external_channels = set((external_map.get(identity) or {}).get("channels", []))
     if gpu["fans"] and all(fan["channel"] in external_channels for fan in gpu["fans"]):
@@ -9743,7 +10252,7 @@ def intervene(gpu, state, notes, external_map):
         new_records.append({"pci": gpu.get("pci", "-"), "gpu_id": gpu["id"],
                             "directory": gpu["directory"], "channel": fan["channel"],
                             "original_enable": original_enable, "original_pwm": original_pwm,
-                            "target_pwm": maximum, "status": "latched",
+                            "target_pwm": maximum, "status": "latched", "source": source,
                             "since": int(time.time()), "rpm": fan.get("rpm")})
     if not new_records:
         notes.append("%s has no usable fan channels; intervention skipped" % identity)
@@ -9878,6 +10387,100 @@ def intervene(gpu, state, notes, external_map):
     return latched
 
 
+def run_selftest(chosen, detection, state, notes, external, privilege_unavailable, stop,
+                 manual_pending=False):
+    # One explicit, time-limited fan self-test (issue #117). Raises the first
+    # usable selected GPU's non-external fan channels to the documented maximum
+    # through the same authorized path automatic protection uses, verifies the
+    # sysfs readback and tachometer spin-up, then restores the previous
+    # settings. The hold is a fixed bounded interval; the test never requires
+    # artificial overheating. It refuses to run while any other fan intervention
+    # or manual maximum request is active or pending, so fan ownership never
+    # overlaps. A crash mid-test leaves the normal actionable recovery records
+    # and root journal entries, which the next monitor start recovers
+    # best-effort.
+    started = int(time.time())
+    # Consume the request first: a crash during the test must never cause a
+    # second test, and the actionable records are the crash-safety mechanism.
+    try:
+        write_json(SELFTEST_PATH, {"requested": False, "started": started})
+    except OSError:
+        pass
+    result = {"status": "failed", "gpu": None, "started": started,
+              "hold_seconds": SELFTEST_HOLD_SECONDS, "details": [],
+              "rpm_verified": None}
+    intervention = (state.get("intervention")
+                    if isinstance(state.get("intervention"), dict) else {})
+    actionable = [item for item in intervention.get("channels", []) if isinstance(item, dict)
+                  and item.get("status") in (None, "latched", "unresolved")]
+    if actionable or manual_pending:
+        result["details"].append("skipped: a fan intervention or manual maximum fan is already active; finish or disable it before running a self-test")
+    else:
+        target = None
+        for gpu in chosen:
+            if gpu["support"] != "fan-control" or not gpu["fans"]:
+                continue
+            identity = gpu_identity(gpu)
+            external_channels = set((external.get(identity) or {}).get("channels", []))
+            if any(fan["channel"] not in external_channels
+                   and fan.get("pwm") is not None and fan.get("enable") is not None
+                   for fan in gpu["fans"]):
+                target = gpu
+                break
+        if target is None:
+            result["details"].append("no selected GPU has a usable, non-external fan channel with readable settings for a self-test")
+        elif privilege_unavailable and any(not fan["writable"] for fan in target["fans"]):
+            result["details"].append("fan write privilege is unavailable; the authorized helper could not be reached")
+        else:
+            result["gpu"] = gpu_identity(target)
+            records = intervene(target, state, notes, external, source="selftest")
+            if not records:
+                result["details"].append("the fan channels could not be raised to the documented maximum; see the notes for details")
+            else:
+                deadline = time.time() + SELFTEST_HOLD_SECONDS
+                interrupted = False
+                while time.time() < deadline and not stop["flag"]:
+                    time.sleep(0.5)
+                if stop["flag"]:
+                    interrupted = True
+                verified = True
+                rpm_seen = False
+                for record in records:
+                    directory = record["directory"]
+                    channel = record["channel"]
+                    current_enable = read_int(os.path.join(directory, "pwm%d_enable" % channel))
+                    current_pwm = read_int(os.path.join(directory, "pwm%d" % channel))
+                    if not (current_enable == 1 and current_pwm == record["target_pwm"]):
+                        verified = False
+                    rpm = read_int(os.path.join(directory, "fan%d_input" % channel))
+                    if rpm is not None and rpm > 0:
+                        rpm_seen = True
+                # Restore regardless of the hold outcome; external ownership is
+                # never fought and unconfirmable restorations stay unresolved.
+                state["external_ownership"] = external
+                notes.extend(restore_owned(state, detection))
+                if interrupted:
+                    result["status"] = "interrupted"
+                    result["details"].append("the self-test was interrupted; the fans were restored to their previous settings")
+                elif not verified:
+                    result["status"] = "failed"
+                    result["details"].append("fan readback did not confirm the documented maximum; previous settings were restored where possible")
+                else:
+                    result["status"] = "passed"
+                    result["rpm_verified"] = rpm_seen
+                    if rpm_seen:
+                        result["details"].append("fans reached the documented maximum, spin-up was verified by tachometer, and the previous settings were restored")
+                    else:
+                        result["details"].append("fans reached the documented maximum and the previous settings were restored; no tachometer RPM could be verified")
+    result["finished"] = int(time.time())
+    state["selftest"] = result
+    state["notes"] = list(notes)[-20:]
+    finish_intervention(state, notes)
+    text = "fan self-test %s for %s" % (result["status"], result["gpu"] or "the selected GPU")
+    notes.append(text)
+    journal_note(text)
+
+
 def action_monitor(args):
     max_cycles = None
     index = 0
@@ -9977,6 +10580,13 @@ def action_monitor(args):
     previous_hottest = {}
     critical_logged = set()
     session_notes = set()
+    # General (any-workload) protection release hysteresis: per-GPU timestamp
+    # at which every hardware-limited sensor first dropped below its
+    # intervention threshold minus release_margin. The automatic latch is
+    # released only after that condition has held continuously for
+    # cooldown_seconds, which prevents rapid automatic/maximum fan switching
+    # around the intervention threshold.
+    release_timer = {}
     persistent_notes = list(notes)
     cycles = 0
     try:
@@ -9996,12 +10606,15 @@ def action_monitor(args):
                     pass
                 break
             policy = current_config["policy"]
+            workload_mode = current_config.get("workload_mode", DEFAULT_WORKLOAD_MODE)
             detection = detect()
             chosen, missing = selected_gpus(current_config, detection)
             backends = backends_state()
             running = bool(backends.get("running"))
             # Unknown backend status is handled conservatively: it never
             # triggers a new fan write and never releases an existing latch.
+            # This only matters in AI-only mode; general (any-workload)
+            # protection is decided by actual temperatures alone.
             status_unknown = ("error" in backends
                               or any(backends.get(key) == "Unknown"
                                      for key in ("ollama", "llama_cpp", "strata")))
@@ -10014,8 +10627,63 @@ def action_monitor(args):
             # its own while service states are unknown.
             processes = [item for item in (backends.get("processes") or [])
                          if isinstance(item, str) and item]
-            workload = running or bool(processes)
+            # Workload gating is mode-dependent (issue #117). "ai-only"
+            # preserves the original conservative behavior: intervention
+            # requires a verified backend or workload process. "any" protects
+            # on actual temperatures regardless of workload (gaming,
+            # rendering, AI inference), so gating is always active and
+            # backend state is irrelevant to latch decisions.
+            if workload_mode == "any":
+                workload = True
+            else:
+                workload = running or bool(processes)
+            # Manual maximum fan request (session-scoped): honored only
+            # within the boot that created it, so a reboot never re-applies
+            # maximum fan speed automatically.
+            manual_wanted = False
+            manual_request = read_json(MANUAL_PATH)
+            if isinstance(manual_request, dict) and manual_request.get("requested") is True:
+                current_boot = boot_id()
+                if (current_boot is not None
+                        and manual_request.get("boot") not in (None, current_boot)):
+                    try:
+                        write_json(MANUAL_PATH, {"requested": False, "boot": current_boot,
+                                                 "updated": int(time.time())})
+                    except OSError:
+                        pass
+                    persistent_notes.append("the manual maximum fan request was discarded because the system restarted since it was made")
+                    journal_note("manual maximum fan request discarded after reboot")
+                else:
+                    manual_wanted = True
             known = {gpu["directory"]: gpu for gpu in detection["gpus"]}
+            # Fan self-test (issue #117): an explicitly confirmed, bounded
+            # end-to-end verification of the authorized fan path. Consumed at
+            # most once per request; never overlaps an active fan intervention
+            # or manual maximum request.
+            selftest_request = read_json(SELFTEST_PATH)
+            selftest_due = False
+            if isinstance(selftest_request, dict) and selftest_request.get("requested") is True:
+                current_boot = boot_id()
+                if (current_boot is not None
+                        and selftest_request.get("boot") not in (None, current_boot)):
+                    try:
+                        write_json(SELFTEST_PATH, {"requested": False, "boot": current_boot})
+                    except OSError:
+                        pass
+                    persistent_notes.append("a stale fan self-test request from a previous boot was discarded")
+                    journal_note("stale fan self-test request discarded after reboot")
+                else:
+                    selftest_due = True
+            if selftest_due:
+                run_selftest(chosen, detection, state, persistent_notes, external,
+                             privilege_unavailable, stop, manual_wanted)
+                cycles += 1
+                if max_cycles is not None and cycles >= max_cycles:
+                    break
+                deadline = time.time() + policy["interval_seconds"]
+                while not stop["flag"] and time.time() < deadline:
+                    time.sleep(0.5)
+                continue
             cycle_notes = []
             cycle_gpus = []
             for gpu in chosen:
@@ -10119,20 +10787,85 @@ def action_monitor(args):
                         latched.pop(identity, None)
                         gpu_latched = None
                     if gpu_latched is not None:
-                        if status_unknown:
-                            gpu_warnings.append("verified backend status is unavailable or unknown; intervention remains latched")
-                        elif not workload:
-                            # All verified backends and workload processes are
-                            # gone: release this GPU's channels independently
-                            # of other GPUs.
+                        sources = gpu_latched.get("sources") or {"auto": True}
+                        # Decide which sources still want this GPU's fans at
+                        # the documented maximum. The manual maximum fan
+                        # request is an explicit session toggle; automatic
+                        # protection is mode-dependent.
+                        wants_manual = manual_wanted
+                        wants_auto = False
+                        if workload_mode == "any":
+                            # General protection releases on verified
+                            # temperature hysteresis: every hardware-limited
+                            # sensor must stay below its intervention threshold
+                            # minus release_margin for cooldown_seconds.
+                            # Backend/workload state is irrelevant here.
+                            if (rows and all(row["temp"] is not None
+                                             and row["temp"] < row["intervene_at"]
+                                             - policy["release_margin"] * 1000
+                                             for row in rows)):
+                                if identity not in release_timer:
+                                    release_timer[identity] = time.time()
+                                wants_auto = (time.time() - release_timer[identity]
+                                              < policy["cooldown_seconds"])
+                            else:
+                                release_timer.pop(identity, None)
+                                wants_auto = True
+                                if not rows:
+                                    gpu_warnings.append("no sensor reports a hardware limit; automatic release cannot be verified, intervention remains latched")
+                                elif any(row["temp"] is None for row in rows):
+                                    gpu_warnings.append("a sensor temperature is unavailable; automatic release cannot be verified, intervention remains latched")
+                        else:
+                            # AI-only mode preserves the original behavior:
+                            # release when all verified backends and workload
+                            # processes are gone; unknown status holds.
+                            if status_unknown:
+                                gpu_warnings.append("verified backend status is unavailable or unknown; intervention remains latched")
+                                wants_auto = True
+                            else:
+                                wants_auto = workload
+                        if not wants_auto and not wants_manual:
+                            # No source wants the fans anymore: release this
+                            # GPU's channels independently of other GPUs.
                             for channel in sorted(gpu_latched["records"]):
                                 record = gpu_latched["records"][channel]
                                 persistent_notes.append(restore_record(record, known, external))
-                            persistent_notes.append("all detected local inference workloads stopped; fan intervention released for %s" % identity)
-                            journal_note("all detected local inference workloads stopped; fan intervention released for %s" % identity)
+                            if workload_mode == "any":
+                                text = ("all sensors stayed at least %d°C below their intervention thresholds for %d seconds; fan intervention released for %s"
+                                        % (policy["release_margin"], policy["cooldown_seconds"], identity))
+                            else:
+                                text = "all detected local inference workloads stopped; fan intervention released for %s" % identity
+                            persistent_notes.append(text)
+                            journal_note(text)
                             latched.pop(identity, None)
-                        elif (hottest is not None and identity in previous_hottest
-                              and hottest > previous_hottest[identity]):
+                            release_timer.pop(identity, None)
+                        else:
+                            new_sources = {}
+                            if wants_auto:
+                                new_sources["auto"] = True
+                            if wants_manual:
+                                new_sources["manual"] = True
+                            if set(new_sources) != set(sources):
+                                transition = None
+                                if "manual" in new_sources and "manual" not in sources:
+                                    transition = ("the manual maximum fan request is active for %s; its fan channels are held at the documented maximum"
+                                                  % identity)
+                                elif "manual" in sources and "manual" not in new_sources and wants_auto:
+                                    transition = ("the manual maximum fan request was turned off; automatic protection still holds %s fans at maximum"
+                                                  % identity)
+                                elif "auto" in sources and "auto" not in new_sources:
+                                    transition = ("automatic protection released %s; the manual maximum fan request keeps its fans at maximum"
+                                                  % identity)
+                                gpu_latched["sources"] = new_sources
+                                label = "+".join(sorted(new_sources))
+                                for record in gpu_latched["records"].values():
+                                    record["source"] = label
+                                if transition:
+                                    persistent_notes.append(transition)
+                                    journal_note(transition)
+                        if (identity in latched and hottest is not None
+                                and identity in previous_hottest
+                                and hottest > previous_hottest[identity]):
                             gpu_warnings.append("%s temperature is still rising after fan intervention (%.1f°C)"
                                                 % (gpu["id"], hottest / 1000.0))
                 elif gpu["support"] != "fan-control":
@@ -10148,43 +10881,68 @@ def action_monitor(args):
                     if workload and any(row["temp"] >= row["intervene_at"] for row in rows):
                         gpu_warnings.append("%s reached its intervention threshold but fan write privilege is unavailable; no fan will be changed"
                                             % gpu["id"])
-                elif workload and rows:
-                    exceed = any(row["temp"] >= row["intervene_at"] for row in rows)
+                elif manual_wanted or (workload and rows):
+                    # Evaluate the automatic trigger and any pending manual
+                    # maximum fan request. In "any" mode the temperature
+                    # threshold is evaluated regardless of workload; in
+                    # "ai-only" mode the original workload gating applies.
+                    # A manual request works even without readable sensor
+                    # limits, because it is independent of temperature.
+                    exceed = bool(rows) and any(row["temp"] is not None
+                                                and row["temp"] >= row["intervene_at"]
+                                                for row in rows)
                     if exceed:
                         consecutive[identity] = consecutive.get(identity, 0) + 1
                     else:
                         consecutive[identity] = 0
-                    if exceed and consecutive[identity] >= policy["debounce_samples"]:
+                    auto_trigger = False
+                    if workload and exceed and consecutive[identity] >= policy["debounce_samples"]:
                         consecutive[identity] = 0
-                        if gpu["fans"] and all(fan["channel"] in gpu_external for fan in gpu["fans"]):
-                            if identity not in session_notes:
-                                session_notes.add(identity)
-                                persistent_notes.append("%s released all fan channels to external fan control; intervention is skipped until protection is re-enabled"
-                                                        % identity)
-                                journal_note("%s intervention skipped: all fan channels are externally owned"
-                                             % identity)
-                        else:
-                            intervention_records = intervene(gpu, state, persistent_notes, external)
-                            if intervention_records:
-                                latched[identity] = {"gpu_id": gpu["id"],
-                                                     "since": int(time.time()),
-                                                     "records": {record["channel"]: record
-                                                                 for record in intervention_records}}
-                                if running:
-                                    persistent_notes.append("raised %s fans to the documented maximum in manual PWM mode while a verified local backend is running"
-                                                            % identity)
-                                    journal_note("raised %s fans to the documented maximum (verified backend running)"
-                                                 % identity)
+                        auto_trigger = True
+                    if gpu["fans"] and all(fan["channel"] in gpu_external for fan in gpu["fans"]):
+                        # All fan channels are externally owned: neither
+                        # automatic nor manual requests can write them. Report
+                        # honestly once per session instead of fighting it.
+                        if (auto_trigger or manual_wanted) and identity not in session_notes:
+                            session_notes.add(identity)
+                            persistent_notes.append("%s released all fan channels to external fan control; intervention and manual maximum fan requests are skipped until protection is re-enabled"
+                                                    % identity)
+                            journal_note("%s fan writes skipped: all fan channels are externally owned"
+                                         % identity)
+                    elif auto_trigger or manual_wanted:
+                        sources = {}
+                        if auto_trigger:
+                            sources["auto"] = True
+                        if manual_wanted:
+                            sources["manual"] = True
+                        intervention_records = intervene(gpu, state, persistent_notes,
+                                                         external,
+                                                         source="+".join(sorted(sources)))
+                        if intervention_records:
+                            latched[identity] = {"gpu_id": gpu["id"],
+                                                 "since": int(time.time()),
+                                                 "sources": sources,
+                                                 "records": {record["channel"]: record
+                                                             for record in intervention_records}}
+                            release_timer.pop(identity, None)
+                            if manual_wanted and not auto_trigger:
+                                text = "the manual maximum fan request raised %s fans to the documented maximum" % identity
+                            elif auto_trigger and not manual_wanted:
+                                if workload_mode == "any":
+                                    text = "%s exceeded its intervention threshold; fans raised to the documented maximum (general workload protection)" % identity
+                                elif running:
+                                    text = "raised %s fans to the documented maximum in manual PWM mode while a verified local backend is running" % identity
                                 else:
-                                    persistent_notes.append("raised %s fans to the documented maximum in manual PWM mode while a local inference workload process is running"
-                                                            % identity)
-                                    journal_note("raised %s fans to the documented maximum (workload process running)"
-                                                 % identity)
-                                if not running and processes and "process-workload" not in session_notes:
-                                    session_notes.add("process-workload")
-                                    persistent_notes.append("workload detected as running process(es): %s (direct or SSH launch; not a verified systemd service)"
-                                                            % ", ".join(processes))
-                                    journal_note("process-level workload detected: " + ", ".join(processes))
+                                    text = "raised %s fans to the documented maximum in manual PWM mode while a local inference workload process is running" % identity
+                            else:
+                                text = "%s exceeded its intervention threshold and the manual maximum fan request is active; fans raised to the documented maximum" % identity
+                            persistent_notes.append(text)
+                            journal_note(text)
+                            if auto_trigger and not running and processes and "process-workload" not in session_notes:
+                                session_notes.add("process-workload")
+                                persistent_notes.append("workload detected as running process(es): %s (direct or SSH launch; not a verified systemd service)"
+                                                        % ", ".join(processes))
+                                journal_note("process-level workload detected: " + ", ".join(processes))
                 else:
                     consecutive[identity] = 0
                 if hottest is not None:
@@ -10193,6 +10951,7 @@ def action_monitor(args):
                     "id": gpu["id"], "pci": gpu["pci"], "card": gpu["card"],
                     "driver": gpu["driver"], "support": gpu["support"],
                     "selected": True, "latched": identity in latched,
+                    "sources": sorted((latched.get(identity) or {}).get("sources", {}).keys()),
                     "hottest_temp": hottest,
                     "sensors": [{"role": row["role"], "index": row["index"], "temp": row["temp"],
                                  "limit": row["limit"], "warn_at": row["warn_at"],
@@ -10210,18 +10969,34 @@ def action_monitor(args):
                             if isinstance(state.get("intervention"), dict) else {})
             channels = [item for item in intervention.get("channels", []) if isinstance(item, dict)]
             active = any(item.get("status") in (None, "latched", "unresolved") for item in channels)
+            # Manual maximum fan snapshot: requested reflects the session
+            # request, active/gpus reflect the channels this monitor actually
+            # holds for the manual request.
+            manual_entries = [(identity, entry) for identity, entry in latched.items()
+                              if "manual" in (entry.get("sources") or {})]
+            manual_identities = sorted(identity for identity, _ in manual_entries)
+            manual_since = min((entry.get("since") for _, entry in manual_entries
+                                if isinstance(entry.get("since"), int)), default=None)
             all_notes = (persistent_notes + cycle_notes)[-20:]
+            snapshot = {
+                "schema": STATE_SCHEMA, "updated": int(time.time()),
+                "monitor_pid": os.getpid(), "backends": backends,
+                "gpus": cycle_gpus, "notes": all_notes,
+                "external_ownership": external,
+                "manual": {"requested": manual_wanted,
+                           "active": bool(manual_identities),
+                           "gpus": manual_identities,
+                           "since": manual_since},
+                "intervention": {"active": active,
+                                 "since": intervention.get("since"),
+                                 "channels": channels},
+            }
+            # Preserve the last fan self-test result across cycles.
+            if isinstance(state.get("selftest"), dict):
+                snapshot["selftest"] = state["selftest"]
             try:
                 state["external_ownership"] = external
-                write_json(STATE_PATH, {
-                    "schema": STATE_SCHEMA, "updated": int(time.time()),
-                    "monitor_pid": os.getpid(), "backends": backends,
-                    "gpus": cycle_gpus, "notes": all_notes,
-                    "external_ownership": external,
-                    "intervention": {"active": active,
-                                     "since": intervention.get("since"),
-                                     "channels": channels},
-                })
+                write_json(STATE_PATH, snapshot)
             except OSError:
                 pass
             cycles += 1
@@ -10263,6 +11038,12 @@ def main():
         action_live()
     elif ACTION == "policy":
         action_policy(ARGS)
+    elif ACTION == "workload-mode":
+        action_workload_mode(ARGS)
+    elif ACTION == "manual-max":
+        action_manual_max(ARGS)
+    elif ACTION == "fan-self-test":
+        action_fan_selftest(ARGS)
     elif ACTION == "enable":
         action_enable(ARGS)
     elif ACTION == "disable-config":
@@ -14685,7 +15466,7 @@ ai_menu() {
       "Guided setup" "AI provider" "Recommended setup" "Manage models" "Model performance settings" \
       "Ollama service ($service_state)" "llama.cpp service ($llama_state)" \
       "Strata backend ($strata_state)" "Basalt backend ($basalt_state)" \
-      "GPU thermal protection ($thermal_state)" "AI sleep guard ($guard_label)" \
+      "GPU thermal management ($thermal_state)" "AI sleep guard ($guard_label)" \
       "Remote access & sharing" \
       "Manage installations" "MCP connections" "Plugins & extensions" "Awtarchy Agent / Secure MCP Tunnel" \
       "Status & diagnostics" "Help & guidance" "Back" || return 0
@@ -15172,6 +15953,7 @@ maintenance_menu() {
       "Version information" \
       "Manage compositors" \
       "AI Management" \
+      "GPU thermal management" \
       "Kernel Management" \
       "Libinput / Maccel Manager" \
       "$(source_menu_label)" \
@@ -15267,12 +16049,15 @@ maintenance_menu() {
         [[ -z ${rc:-} ]] || return "$rc"
         ;;
       12)
-        kernel_management_menu || pause_menu
+        ai_thermal_menu || pause_menu
         ;;
       13)
-        mouse_management_menu || pause_menu
+        kernel_management_menu || pause_menu
         ;;
       14)
+        mouse_management_menu || pause_menu
+        ;;
+      15)
         source_rc=0
         toggle_update_provider || source_rc=$?
         case "$source_rc" in
@@ -15281,7 +16066,7 @@ maintenance_menu() {
           *) pause_menu ;;
         esac
         ;;
-      15)
+      16)
         case "$(management_autostart_state)" in
           Enabled) management_autostart disable || pause_menu ;;
           Disabled) management_autostart enable || pause_menu ;;

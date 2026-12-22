@@ -60,7 +60,8 @@ Singleton {
         return ({
             enabled: false, monitor_running: false, intervention_active: false,
             monitor_unit_state: "unknown", monitor_persistence: "unknown",
-            stale: false, warnings: [], gpus: [], updated: null
+            stale: false, warnings: [], gpus: [], updated: null,
+            workload_mode: "ai-only", manual_max: null
         });
     }
 
@@ -84,6 +85,17 @@ Singleton {
             && (value.monitor_persistence === undefined
                 || typeof value.monitor_persistence === "string")
             && (value.stale === undefined || typeof value.stale === "boolean")
+            && (value.workload_mode === undefined
+                || value.workload_mode === "ai-only" || value.workload_mode === "any")
+            && (value.manual_max === undefined || value.manual_max === null
+                || (typeof value.manual_max === "object" && !Array.isArray(value.manual_max)
+                    && (value.manual_max.requested === undefined
+                        || typeof value.manual_max.requested === "boolean")
+                    && (value.manual_max.active === undefined
+                        || typeof value.manual_max.active === "boolean")
+                    && (value.manual_max.gpus === undefined
+                        || (Array.isArray(value.manual_max.gpus)
+                            && value.manual_max.gpus.every(item => typeof item === "string")))))
             && Array.isArray(value.warnings)
             && value.warnings.every(item => typeof item === "string")
             && Array.isArray(value.gpus)
@@ -288,7 +300,10 @@ Singleton {
                 : t.stale === true ? "Monitor stale"
                 : t.intervention_active ? "Fan intervention active" : "Protection on")
             : "Protection off";
-        return (temps.length > 0 ? temps.join(" / ") + " · " : "") + protection;
+        const manual = t.manual_max;
+        const manualActive = manual && (manual.active === true || manual.requested === true);
+        return (temps.length > 0 ? temps.join(" / ") + " · " : "") + protection
+            + (manualActive && t.enabled ? " · manual max fan on" : "");
     }
 
     function providerLines() {
@@ -318,15 +333,24 @@ Singleton {
             ? "command available · unmanaged" : "not installed"));
         const thermal = statusData.thermal;
         if (thermal && thermal.enabled === true) {
-            lines.push("GPU thermal protection: enabled"
+            lines.push("GPU thermal management: enabled"
                 + (thermal.monitor_unit_state === "failed" ? " · monitor failed"
                     : !thermal.monitor_running ? " · monitor not running"
-                    : thermal.stale === true ? " · monitor stale" : " · monitor running"));
+                    : thermal.stale === true ? " · monitor stale" : " · monitor running")
+                + " · " + (thermal.workload_mode === "any"
+                    ? "any workload" : "AI backends only"));
+            const thermalManual = thermal.manual_max;
+            if (thermalManual && (thermalManual.active === true || thermalManual.requested === true)) {
+                const manualGpus = Array.isArray(thermalManual.gpus) && thermalManual.gpus.length > 0
+                    ? thermalManual.gpus.join(", ") : "the selected GPU(s)";
+                lines.push("  manual maximum fan: on (held for " + manualGpus
+                    + "); maximum fan speed cannot guarantee safe temperatures");
+            }
             if (thermal.intervention_active === true) {
                 const healthy = thermal.monitor_running && thermal.stale !== true
                     && thermal.monitor_unit_state !== "failed";
                 lines.push(healthy
-                    ? "  fan intervention active: selected GPU fans held at maximum until the workload stops or protection is disabled"
+                    ? "  fan intervention active: selected GPU fans held at maximum until protection releases, is disabled, or the monitor stops"
                     : "  previous fan intervention recorded; active cooling is unverified");
             }
             const thermalWarnings = thermal.warnings.filter(item => item.length > 0);
@@ -335,9 +359,9 @@ Singleton {
             if (thermalWarnings.length > 4)
                 lines.push("  and " + String(thermalWarnings.length - 4) + " more warnings");
         } else if (thermal && thermal.enabled === false) {
-            lines.push("GPU thermal protection: disabled");
+            lines.push("GPU thermal management: disabled");
         } else {
-            lines.push("GPU thermal protection: status unavailable");
+            lines.push("GPU thermal management: status unavailable");
         }
         const configuredProviders = statusData.providers.filter(item => item.id !== "ollama");
         if (configuredProviders.length > 0) {
@@ -380,6 +404,10 @@ Singleton {
                     : thermal.stale === true ? "on, monitor stale"
                     : thermal.intervention_active ? "fan intervention" : "on")
                 : "off"));
+            const tooltipManual = thermal.manual_max;
+            if (thermal.enabled && tooltipManual
+                    && (tooltipManual.active === true || tooltipManual.requested === true))
+                lines.push("  Manual maximum fan: on");
             for (const gpu of thermal.gpus.slice(0, 2)) {
                 if (typeof gpu.hottest_temp === "number")
                     lines.push("  GPU hottest: " + (gpu.hottest_temp / 1000).toFixed(0) + " °C");

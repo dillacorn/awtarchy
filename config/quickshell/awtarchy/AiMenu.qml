@@ -839,7 +839,7 @@ Singleton {
                                 }
                                 SettingsButton {
                                     label: "GPU"
-                                    tooltip: "GPU thermal protection settings and live readings"
+                                    tooltip: "GPU thermal management settings and live readings"
                                     onClicked: root.openManagedAiAction(["thermal"])
                                 }
                             }

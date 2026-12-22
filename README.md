@@ -33,6 +33,7 @@ Awtarchy is intended for users comfortable with TTY login, shell commands, and A
 - [UPDATING.md](UPDATING.md) — stable updates, review/reset, Git-testing and optional private update sources.
 - [YAZI_CUSTOMIZATION.md](YAZI_CUSTOMIZATION.md) — personal Yazi configuration.
 - [AI_MANAGEMENT.md](docs/AI_MANAGEMENT.md) — optional local inference, coding clients and scoped MCP.
+- [AI_AGENT_ASSISTANCE.md](docs/AI_AGENT_ASSISTANCE.md) — safely customize, troubleshoot and maintain your desktop with local AI assistance (any model or tool).
 - [cachyos-compatibility.md](docs/cachyos-compatibility.md) — compatibility and limitations.
 - [optional_packages.md](extra_notes/optional_packages.md) — optional applications and packages.
 - [Steam_Launch_Options_Wayland_Hyprland.md](extra_notes/Steam_Launch_Options_Wayland_Hyprland.md) — Steam, Heroic and other Proton launcher options for native libinput mouse curves, plus Hyprland gaming examples.

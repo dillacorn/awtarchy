@@ -62,14 +62,18 @@ assert gate.VERSION_DEFERRED_ISSUES == {
 }
 
 # Governance contract (#94): every version-specific deferral key must have a
-# matching AGENTS.md release-governance record, so an approval can never
-# exist only in code.
-agents_headings = [line for line in
-                   (ROOT / "AGENTS.md").read_text(encoding="utf-8").splitlines()
-                   if line.startswith("### ")]
+# matching release-governance record, so an approval can never exist only in
+# code. The historical audit trail was relocated from AGENTS.md to
+# docs/RELEASE_DEFERRALS.md in the v4.8.3 cycle; the durable authorization
+# model stays in AGENTS.md and this coupling now reads the deferral document.
+# A missing document raises (fail closed), exactly as a missing AGENTS.md did.
+deferral_headings = [line for line in
+                     (ROOT / "docs/RELEASE_DEFERRALS.md")
+                     .read_text(encoding="utf-8").splitlines()
+                     if line.startswith("### ")]
 for version in gate.VERSION_DEFERRED_ISSUES:
-    assert any(version in heading for heading in agents_headings), (
-        f"VERSION_DEFERRED_ISSUES[{version!r}] has no AGENTS.md record")
+    assert any(version in heading for heading in deferral_headings), (
+        f"VERSION_DEFERRED_ISSUES[{version!r}] has no docs/RELEASE_DEFERRALS.md record")
 assert gate.classify([issue(n) for n in sorted(deferred)],
                      version="v4.4.0") == ([], [])
 assert gate.classify([issue(n) for n in sorted(deferred)],

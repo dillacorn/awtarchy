@@ -260,7 +260,7 @@ assert "  -- OpenCode --" in view and "  -- Support --" in view, view
 assert "[10] llama.cpp service (None)" in view, view
 assert "[11] Strata backend (CLI not installed)" in view, view
 assert "[12] Basalt backend (not installed)" in view, view
-assert "[13] GPU thermal protection (Not configured)" in view, view
+assert "[13] GPU thermal management (Not configured)" in view, view
 assert "[14] AI sleep guard (not installed)" in view, view
 assert "Default model: native (unset)" in view, view
 assert view.count("> [21] Help & guidance") >= 2, view
@@ -1291,10 +1291,64 @@ with tempfile.TemporaryDirectory() as temporary:
     env = os.environ.copy()
     for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "COPILOT_HOME"):
         env.pop(key, None)
+    # Build a hermetic system PATH that reproduces the Debian integration CI
+    # container (validate-private-source.yml) the suite is written against, so
+    # it neither depends on nor is perturbed by whatever a developer host has
+    # installed. Two groups of host executables leak into the CLI's command -v /
+    # have detection and must be hidden:
+    #   1. AI clients/backends (OpenCode, Codex, Claude, Gemini, Copilot,
+    #      Ollama, Strata, Basalt, llama.cpp). Their presence changes the
+    #      install/cancel/upgrade/launcher paths under test; the suite creates
+    #      its own stubs in `bins` when it needs one (e.g. opencode, foot).
+    #   2. Network agents and compositor/terminal/notification/PCI/GPU tools
+    #      that the CLI probes (tailscale, netbird, foot, hyprctl, notify-send,
+    #      lspci, maccel, nvidia-smi) but that CI does not install. Leaving them
+    #      visible makes host-specific branches diverge from CI - e.g. an
+    #      installed tailscale turns the tailnet share probe into a live identity
+    #      read, and lspci flips NVIDIA hardware detection from "unknown" to
+    #      "absent". Every tool CI installs (jq, curl, flock, python3,
+    #      desktop-file-validate, git, nodejs, sudo, ...) is deliberately NOT
+    #      hidden, because the CLI and these checks require them; hiding jq, for
+    #      instance, would break model management.
+    # Symlink every other host executable into clean_bins so those required
+    # tools plus the rest of the host toolchain stay available. This weakens no
+    # assertion: a suite that is green in a container lacking these binaries
+    # cannot require them. Backend *service* state is decided by the MOCK
+    # systemctl/have stubs above, never by a live process scan, so host services
+    # that happen to be running cannot leak either.
+    hidden_binaries = {
+        # AI clients and inference backends.
+        "opencode", "codex", "claude", "gemini", "copilot", "ollama",
+        "strata", "basalt", "basalt-inference", "llama-server", "llama-cli",
+        # Network agents and CLI-probed desktop/GPU tools absent from CI.
+        "tailscale", "netbird", "foot", "hyprctl", "notify-send", "lspci",
+        "maccel", "nvidia-smi",
+    }
+    clean_bins = base / "clean-bin"
+    clean_bins.mkdir()
+    for directory_text in env["PATH"].split(":"):
+        directory = Path(directory_text)
+        if not directory.is_dir():
+            continue
+        try:
+            entries = list(directory.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name in hidden_binaries:
+                continue
+            try:
+                if not entry.is_file() or not os.access(entry, os.X_OK):
+                    continue
+                target = clean_bins / entry.name
+                if not target.exists():
+                    target.symlink_to(entry)
+            except OSError:
+                continue
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"),
                XDG_DATA_HOME=str(home / "data"), XDG_STATE_HOME=str(home / "state"),
                XDG_DATA_DIRS=str(base / "system-data"),
-               PATH=str(bins) + ":" + env["PATH"], AI_FIXTURE=str(base))
+               PATH=str(bins) + ":" + str(clean_bins), AI_FIXTURE=str(base))
     # Issue #72: deterministic offline GPU sensors for the read-only thermal
     # snapshot section. The fixture root override is guarded by the CLI to
     # user-owned absolute directories outside the real /sys tree.
@@ -2855,10 +2909,14 @@ ai_api() {
     thermal = snapshot["thermal"]
     assert thermal["enabled"] is False and thermal["monitor_running"] is False
     assert thermal["intervention_active"] is False and thermal["warnings"] == []
+    # Issue #117: the snapshot carries the workload protection mode, the
+    # session manual fan request and per-GPU intervention sources.
+    assert thermal["workload_mode"] == "ai-only", thermal
+    assert thermal["manual_max"] == {"requested": False, "active": False, "gpus": []}, thermal
     assert thermal["gpus"] == [{"driver": "amdgpu", "fan_mode": "automatic",
                                 "fan_pwm": 30, "fan_rpm": 900,
                                 "hottest_temp": 51000, "id": "hwmon0",
-                                "latched": False, "support": "fan-control"}], thermal
+                                "latched": False, "sources": [], "support": "fan-control"}], thermal
     assert thermal["updated"] is None
     by_provider = {row["id"]: row for row in snapshot["providers"]}
     assert by_provider["llama.cpp"]["endpoint"] == "local"

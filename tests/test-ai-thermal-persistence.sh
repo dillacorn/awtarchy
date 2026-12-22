@@ -638,4 +638,219 @@ assert isinstance(value["processes"], list), value
 assert all(isinstance(item, str) for item in value["processes"]), value
 PY
 
+# ---------------------------------------------------------------------------
+# 10. Repeated-enable helper staging (issue #117): a verified existing helper
+#    and rule are reused when the recovery journal is settled; stale artifacts
+#    are rebuilt inside the same authenticated transaction; a pending recovery
+#    record or partial artifacts fail closed without deleting anything. The
+#    PATH-intercepting fake sudo maps absolute system paths into a fixture
+#    sysroot and records every invocation; no real sudo or root is involved.
+# ---------------------------------------------------------------------------
+setup_case
+stage_helper_path="/usr/local/libexec/awtarchy/thermal-fan-helper"
+stage_journal_dir="/var/lib/awtarchy/thermal-fan"
+stage_expected_rule="thermaltester ALL=(root) NOPASSWD: ${stage_helper_path} write-max *, ${stage_helper_path} restore *, ${stage_helper_path} pending"
+
+# The canonical helper source, extracted from the CLI under test.
+run_cli "$WORK/run.sh" -c 'ai_thermal_helper_source' >"$WORK/helper-source.py" \
+    || fail "helper source extraction failed"
+[[ -s "$WORK/helper-source.py" ]] || fail "empty helper source extraction"
+stage_source_hash="$(sha256sum -- "$WORK/helper-source.py" | awk '{print $1}')"
+
+cat >"$WORK/bin/sudo" <<'FAKE'
+#!/usr/bin/env bash
+set -uo pipefail
+SYSROOT="${STAGE_SYSROOT:?}"
+printf '%s\n' "sudo $*" >>"${STAGE_SUDO_LOG:-/dev/null}"
+# Strip sudo's own options (-v, -n, --) before dispatching.
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "--" || "$1" == -* ]]; then shift; else break; fi
+done
+[[ $# -gt 0 ]] || exit 0
+cmd="$1"; shift
+case "$cmd" in
+  *thermal-fan-helper*)
+    op="${1:-}"
+    case "$op" in
+      pending)
+        if [[ -e ${STAGE_PENDING:-/nonexistent} ]]; then
+          printf '{"pending": true}\n'
+        else
+          printf '{"pending": false}\n'
+        fi
+        ;;
+      revoke-authorization)
+        rm -f -- "$SYSROOT${STAGE_JOURNAL_DIR}/authorization.json"
+        ;;
+      *)
+        printf '{"ok": false, "error": "invalid fan helper arguments"}\n'
+        exit 1
+        ;;
+    esac
+    ;;
+  /usr/bin/test)
+    flag="${1:-}"; target="${2:-}"
+    [[ -n $target ]] || exit 2
+    target="$SYSROOT$target"
+    case "$flag" in
+      -d) [[ -d $target ]] ;;
+      -e) [[ -e $target ]] ;;
+      -L) [[ -L $target ]] ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  /usr/bin/cat)
+    [[ "${1:-}" == "--" ]] && shift
+    cat -- "$SYSROOT${1:?}"
+    ;;
+  /usr/bin/sha256sum)
+    [[ "${1:-}" == "--" ]] && shift
+    sha256sum -- "$SYSROOT${1:?}"
+    ;;
+  /usr/bin/install)
+    dirs=false; mode=""; args=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        -d) dirs=true ;;
+        -m) mode="${2:-}"; shift ;;
+        -o|-g) shift ;;
+        *) args+=("$1") ;;
+      esac
+      shift
+    done
+    if [[ $dirs == true ]]; then
+      for target in "${args[@]}"; do mkdir -p -- "$SYSROOT$target"; done
+    else
+      mkdir -p -- "$(dirname -- "$SYSROOT${args[1]}")"
+      cp -- "${args[0]}" "$SYSROOT${args[1]}"
+      [[ -z $mode ]] || chmod "$mode" "$SYSROOT${args[1]}"
+    fi
+    ;;
+  /usr/bin/mktemp)
+    pattern="${1:?}"
+    mkdir -p -- "$(dirname -- "$SYSROOT$pattern")"
+    : >"$SYSROOT$pattern"
+    printf '%s\n' "$pattern"
+    ;;
+  /usr/bin/ln)
+    [[ "${1:-}" == "--" ]] && shift
+    ln -- "$SYSROOT${1:?}" "$SYSROOT${2:?}"
+    ;;
+  /usr/bin/rm)
+    [[ "${1:-}" == "-f" ]] && shift
+    [[ "${1:-}" == "--" ]] && shift
+    rm -f -- "$SYSROOT${1:?}"
+    ;;
+  /usr/bin/head)
+    while [[ "${1:-}" == -n* ]]; do shift; done
+    [[ "${1:-}" == "--" ]] && shift
+    head -n1 -- "$SYSROOT${1:?}"
+    ;;
+  /usr/sbin/visudo)
+    [[ "${1:-}" == "-cf" ]] || exit 2
+    grep -q . -- "${2:?}"
+    ;;
+  *)
+    printf 'unexpected fake sudo command: %s\n' "$cmd" >&2
+    exit 2
+    ;;
+esac
+FAKE
+chmod 700 "$WORK/bin/sudo"
+
+stage_reset() {
+    rm -rf -- "$WORK/stage"
+    mkdir -p "$WORK/stage/sysroot/usr/local/libexec/awtarchy" \
+        "$WORK/stage/sysroot/etc/sudoers.d" \
+        "$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan"
+    : >"$WORK/stage/sudo.log"
+    rm -f -- "$WORK/stage/pending"
+}
+
+stage_run() {
+    export STAGE_SYSROOT="$WORK/stage/sysroot"
+    export STAGE_SUDO_LOG="$WORK/stage/sudo.log"
+    export STAGE_PENDING="$WORK/stage/pending"
+    export STAGE_JOURNAL_DIR="$stage_journal_dir"
+    run_cli "$WORK/run.sh" -c '
+export USER=thermaltester
+unset SUDO_USER 2>/dev/null || true
+ai_thermal_stage_helper
+' >"$WORK/out" 2>&1
+}
+
+# 10a. Settled journal with a verified matching helper and rule: reuse, with
+# no revocation, removal or restaging of anything.
+stage_reset
+cp -- "$WORK/helper-source.py" "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
+chmod 0755 "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
+printf '%s\n' "$stage_expected_rule" \
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+printf '{"schema": 1, "authorized": []}\n' \
+    >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
+stage_run || fail "reuse failed: $(cat "$WORK/out")"
+grep -q "Reusing the existing verified thermal fan helper and authorization." "$WORK/out" \
+    || fail "reuse message missing: $(cat "$WORK/out")"
+! grep -q "revoke-authorization" "$WORK/stage/sudo.log" || fail "reuse revoked authorization"
+! grep -q " install" "$WORK/stage/sudo.log" || fail "reuse restaged artifacts"
+! grep -q " rm -f" "$WORK/stage/sudo.log" || fail "reuse removed artifacts"
+[[ -f "$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json" ]] \
+    || fail "reuse deleted the authorization record"
+
+# 10b. Settled journal with stale helper content and a mismatched rule:
+# rebuild inside the same transaction and end with verified artifacts.
+stage_reset
+printf '%s\n# stale fixture content\n' \
+    "$(cat "$WORK/helper-source.py")" \
+    >"$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
+chmod 0755 "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
+printf 'someone ALL=(root) NOPASSWD: /bin/sh\n' \
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+printf '{"schema": 1, "authorized": []}\n' \
+    >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
+stage_run || fail "rebuild failed: $(cat "$WORK/out")"
+grep -q "does not match this Awtarchy version; rebuilding it." "$WORK/out" \
+    || fail "rebuild message missing: $(cat "$WORK/out")"
+grep -q "revoke-authorization" "$WORK/stage/sudo.log" || fail "rebuild did not revoke first"
+stage_new_hash="$(sha256sum -- "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper" | awk '{print $1}')"
+[[ $stage_new_hash == "$stage_source_hash" ]] || fail "rebuilt helper content does not match the validated source"
+[[ "$(cat "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester")" == "$stage_expected_rule" ]] \
+    || fail "rebuilt rule does not match: $(cat "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester")"
+grep -q "Trusted thermal fan helper installed and authorized for fan writes only." "$WORK/out" \
+    || fail "rebuild success message missing: $(cat "$WORK/out")"
+
+# 10c. Pending recovery journal: fail closed, keep the authorization record,
+# and give an actionable message instead of the opaque historical error.
+stage_reset
+cp -- "$WORK/helper-source.py" "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
+chmod 0755 "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
+printf '%s\n' "$stage_expected_rule" \
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+printf '{"schema": 1, "authorized": [{"pci": "0000:03:00.0", "channels": [1]}]}\n' \
+    >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
+touch "$WORK/stage/pending"
+stage_run && fail "pending journal did not block the repeated enable"
+grep -q "Previous fan intervention recovery is pending" "$WORK/out" \
+    || fail "pending message missing: $(cat "$WORK/out")"
+grep -q "No recovery record was deleted." "$WORK/out" || fail "pending guidance missing"
+! grep -q "A previous thermal fan helper or authorization is present" "$WORK/out" \
+    || fail "opaque historical error resurfaced"
+[[ -f "$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json" ]] \
+    || fail "pending path deleted the authorization record"
+! grep -q "revoke-authorization" "$WORK/stage/sudo.log" || fail "pending path revoked authorization"
+
+# 10d. Partial artifacts (authorization or rule without the trusted helper):
+# fail closed and change nothing.
+stage_reset
+printf '{"schema": 1, "authorized": []}\n' \
+    >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
+printf '%s\n' "$stage_expected_rule" \
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+stage_run && fail "partial artifacts did not block the enable"
+grep -q "installation is incomplete" "$WORK/out" || fail "partial message missing: $(cat "$WORK/out")"
+[[ -f "$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json" ]] \
+    || fail "partial path deleted the authorization record"
+[[ ! -e "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper" ]] \
+    || fail "partial path staged a helper"
+
 printf 'PASS: ai-thermal-persistence\n'

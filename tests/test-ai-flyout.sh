@@ -66,7 +66,11 @@ require_source "$AI_STATE" 'generating: "unavailable"'
 require_source "$AI_STATE" 'Active generation: unavailable'
 require_source "$AI_STATE" 'Number(value.schema) === 2 || Number(value.schema) === 3'
 require_source "$AI_STATE" 'function validThermal('
-require_source "$AI_STATE" 'GPU thermal protection: '
+require_source "$AI_STATE" 'GPU thermal management: '
+require_source "$AI_STATE" 'value.manual_max === undefined || value.manual_max === null'
+require_source "$AI_STATE" 'value.workload_mode === "ai-only" || value.workload_mode === "any"'
+require_source "$AI_STATE" 'manual maximum fan: on (held for '
+require_source "$AI_STATE" '· manual max fan on'
 require_source "$AI_STATE" 'parseStatus(statusOutput.text)'
 require_source "$AI_STATE" 'stdout: StdioCollector {'
 require_source "$AI_STATE" 'waitForEnd: true'
@@ -313,6 +317,19 @@ assert.equal(rows[1].state, "2 services");
 assert.equal(rows[2].state, "Serving");
 assert.equal(rows[2].detail, "qwen4");
 assert.equal(context.thermalOverview(), "72°C · 1200 RPM · Protection on");
+// The manual maximum fan request surfaces in the compact overview only while
+// protection is enabled.
+statusData.thermal.manual_max = {requested: true, active: true, gpus: []};
+assert.equal(context.thermalOverview(),
+    "72°C · 1200 RPM · Protection on · manual max fan on");
+statusData.thermal.manual_max = {requested: false, active: false, gpus: []};
+assert.equal(context.thermalOverview(), "72°C · 1200 RPM · Protection on");
+statusData.thermal.enabled = false;
+statusData.thermal.manual_max = {requested: true, active: true, gpus: []};
+// Readings still show while protection is off; the manual suffix never does.
+assert.equal(context.thermalOverview(), "72°C · 1200 RPM · Protection off");
+statusData.thermal.enabled = true;
+statusData.thermal.manual_max = undefined;
 statusData.strata.service = "Unknown";
 statusData.strata.status.launches = [];
 assert.equal(context.overviewRows()[2].state, "Status unavailable");

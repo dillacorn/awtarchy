@@ -262,15 +262,17 @@ restart, reconfigure or unload Basalt. After a verified native installation,
 configure its actual local API endpoint through native OpenCode provider
 configuration; otherwise use Ollama or llama.cpp.
 
-## GPU thermal protection
+## GPU thermal management
 
-AI Management includes an optional **GPU thermal protection** feature for
-sustained local inference workloads. It is configuration entry point only:
-enabling it is an explicit, separate decision from the #67–#69 backend
-features. Nothing activates without that explicit consent; when you enable
-protection, its monitor is installed as a managed user service (see
-**Persistent supervision** below) so protection cannot silently disappear
-after a reboot or a crash.
+AI Management and the main Management menu include an optional **GPU thermal
+management** feature for sustained hot workloads: local AI inference, gaming,
+rendering or any mix. It is configuration entry point only: enabling it is an
+explicit, separate decision from the #67–#69 backend features. Nothing
+activates without that explicit consent; when you enable protection, its
+monitor is installed as a managed user service (see **Persistent supervision**
+below) so protection cannot silently disappear after a reboot or a crash. The
+same implementation, settings and monitoring service back both menu entry
+points; it works fully even with no AI backend installed.
 
 What it does, and what it never does:
 
@@ -278,24 +280,53 @@ What it does, and what it never does:
   monitoring interface (`/sys/class/hwmon/.../pwm*`, `pwm*_enable` and
   `fan*_input`). Other GPU sensors, including NVIDIA, are **monitoring-only**
   until a verified control interface exists for them.
-- **Opt-in automatic intervention.** When enabled and a local inference
-  workload is running — a verified backend (Ollama service, a verified
-  llama.cpp user service, or a serving Strata launch) **or** a local inference
-  workload process detected directly (for example a `llama-server`, `ollama`
-  or `strata` process launched from SSH, tmux or a plain shell) — a selected
-  GPU that stays above its hardware-derived intervention threshold has its
-  fans raised to the documented maximum in manual PWM mode and stays latched
-  there until the workload stops or protection is disabled. Process-level
-  detection is conservative evidence for fan intervention only; it never
-  claims model residency or active generation, and a latch releases only when
-  both verified backends and workload processes are gone. This uses the
-  documented amdgpu `pwm*_enable` semantics (0 = fan control disabled,
+- **Two workload modes, conservative by default.** Protection runs in *AI
+  inference backends only* mode by default: a selected GPU above its
+  hardware-derived intervention threshold has its fans raised to the
+  documented maximum in manual PWM mode and stays latched there while a local
+  inference workload is running — a verified backend (Ollama service, a
+  verified llama.cpp user service, or a serving Strata launch) **or** a local
+  inference workload process detected directly (for example a `llama-server`,
+  `ollama` or `strata` process launched from SSH, tmux or a plain shell). The
+  latch releases when the workload stops or protection is disabled.
+  Process-level detection is conservative evidence for fan intervention only;
+  it never claims model residency or active generation, and a latch releases
+  only when both verified backends and workload processes are gone. This uses
+  the documented amdgpu `pwm*_enable` semantics (0 = fan control disabled,
   1 = manual PWM, 2 = automatic): intervention writes manual mode (1) and the
   channel maximum, and never writes 0. A healthy but idle server is not
   treated as an active workload, and configured models or installed commands
   never prove GPU residency. Unknown or unavailable backend status is handled
   conservatively: it never starts a new fan intervention on service evidence
   alone and never falsely releases an existing one.
+  A separate explicit choice switches to *any workload* mode (gaming,
+  rendering, AI inference): the temperature thresholds then decide regardless
+  of workload or backend state, and expanding an existing AI-only
+  authorization to all workloads asks for its own confirmation. General-mode
+  release uses verified hysteresis: every hardware-limited sensor must stay at
+  least `release_margin` °C below its intervention threshold for
+  `cooldown_seconds` before the fans are released, which prevents rapid
+  automatic/maximum flapping around the threshold. Configurations saved before
+  workload modes existed keep the conservative AI-only behavior; the mode is
+  never migrated silently.
+- **Manual maximum fan toggle.** An explicit *Maximum fan speed* [On/Off]
+  toggle raises the selected GPU's fans to their documented maximum
+  immediately, independent of temperature and workload, and verifies the
+  request through the monitor's readback and RPM state. It uses the same
+  restricted authorized fan path as automatic protection, restores the
+  previous fan settings when turned off, and is never re-applied automatically
+  after a reboot or a fresh enable. It coordinates with automatic protection:
+  when both want the fans, the channels stay held until the last source
+  releases them, and turning the manual request off never drops an automatic
+  latch that is still warranted. Maximum fan speed cannot guarantee safe
+  temperatures.
+- **Fan self-test.** An explicitly confirmed, time-limited self-test verifies
+  the authorized fan path end to end: it raises the selected GPU's fans to the
+  documented maximum for a fixed bounded hold (about 10 seconds), verifies the
+  fan readback and tachometer spin-up, then restores the previous settings. It
+  never requires artificial overheating, refuses to run while another fan
+  intervention or the manual maximum fan is active, and an interrupted test
+  still restores what it owns and reports the interruption honestly.
 - **Hardware-derived thresholds, no universal constant.** Warning,
   intervention and critical-margin thresholds are offsets in degrees Celsius
   below each sensor's hardware-reported limit (`temp*_crit`, falling back to
@@ -412,18 +443,29 @@ What it does, and what it never does:
   Clocks, voltages, power limits, kernel security settings and firmware are
   never changed.
 
-The thermal menu displays current sensor temperatures, fan RPM and mode,
+The thermal menu displays current sensor temperatures with each sensor's
+actual Celsius warn and max-fan thresholds, fan RPM and mode, the workload
+protection mode, the manual maximum fan state and protection status,
 refreshing every five seconds without starting the monitor or changing fan
-settings. Detailed status and policy remain separate actions. Read-only live
-monitoring is useful even with automatic intervention disabled.
+settings. Detailed status, advanced settings (the raw hardware offsets and
+timing controls), the manual maximum fan toggle, the fan self-test and the
+workload protection mode remain separate actions. Read-only live monitoring is
+useful even with automatic intervention disabled. The same GPU thermal
+management entry is available from the main Management menu.
 
 Disable consults the root-owned journal again **under the same lock** that
 revokes authorization. Unknown, malformed or pending records prevent removal;
 the helper and recovery files remain available for retries. An installed older
 helper that lacks the atomic revocation operation is retained rather than
 removed unsafely; inspect the recovery status and have an administrator review
-the existing installation. New enablement will not replace existing privileged
-artifacts or unresolved journals.
+the existing installation. A repeated enable is idempotent where it is safe to
+be: when the recovery journal is settled and the installed helper and sudoers
+rule exactly match the current version, the existing verified artifacts are
+reused; when they are stale or mismatched, they are revoked and rebuilt inside
+the same authenticated transaction. An unresolved recovery record is never
+deleted, a pending journal keeps the existing authorization in place with an
+actionable message, and partial artifacts (a rule or authorization without the
+trusted helper) fail closed instead of being silently completed.
 
 Enable, disable, policy and status:
 
@@ -432,7 +474,10 @@ awtarchy ai thermal live            # current read-only readings
 awtarchy ai thermal status
 awtarchy ai thermal enable          # interactive GPU selection and confirmation
 awtarchy ai thermal disable
-awtarchy ai thermal policy show
+awtarchy ai thermal policy show     # advanced offsets and timing controls
+awtarchy ai thermal workload-mode show|set ai-only|any
+awtarchy ai thermal manual-max status|on|off   # session manual fan toggle
+awtarchy ai thermal self-test status|start     # bounded fan path self-test
 awtarchy ai thermal persist status  # persistent monitoring mode
 awtarchy ai thermal persist enable  # install the persistent user service (consent)
 awtarchy ai thermal persist disable # remove it; protection settings stay

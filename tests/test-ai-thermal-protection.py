@@ -405,16 +405,19 @@ with tempfile.TemporaryDirectory() as temporary:
     assert bar == {"enabled": False, "monitor_running": False,
                    "monitor_unit_state": "inactive", "monitor_persistence": "none",
                    "stale": False,
-                   "intervention_active": False, "warnings": [], "gpus": [
+                   "intervention_active": False,
+                   "workload_mode": "ai-only",
+                   "manual_max": {"requested": False, "active": False, "gpus": []},
+                   "warnings": [], "gpus": [
                        {"id": "hwmon0", "driver": "amdgpu", "support": "fan-control",
                         "hottest_temp": 74000, "fan_mode": "automatic", "fan_pwm": 87,
-                        "fan_rpm": 1250, "latched": False},
+                        "fan_rpm": 1250, "latched": False, "sources": []},
                        {"id": "hwmon1", "driver": "nvidia", "support": "monitoring-only",
                         "hottest_temp": 55000, "fan_mode": "unknown", "fan_pwm": None,
-                        "fan_rpm": None, "latched": False},
+                        "fan_rpm": None, "latched": False, "sources": []},
                        {"id": "hwmon3", "driver": "amdgpu", "support": "monitoring-only",
                         "hottest_temp": 50000, "fan_mode": "unknown", "fan_pwm": None,
-                        "fan_rpm": None, "latched": False}],
+                        "fan_rpm": None, "latched": False, "sources": []}],
                    "updated": None}, bar
 
     # PWM mode semantics in the status report: 0 is never labeled a working
@@ -2326,5 +2329,457 @@ with tempfile.TemporaryDirectory() as temporary:
                             env=cli_env, text=True, capture_output=True, timeout=30)
     assert result.returncode != 0, (result.stdout, result.stderr)
     assert not (cli_state / "awtarchy/ai-thermal/thermal-protection.json").exists()
+
+    # ------------------------------------------------------------------
+    # v4.8.3 (issue #117): general-purpose GPU thermal management.
+    # Workload modes with passive migration, general-protection release
+    # hysteresis, the manual maximum fan toggle, the bounded fan self-test,
+    # session-request lifecycle, and honest status/live/bar output.
+    # ------------------------------------------------------------------
+    def write_v483_config(state_dir, enabled, gpus, policy, mode):
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "thermal-protection.json").write_text(json.dumps(
+            {"schema": 1, "enabled": enabled, "gpus": list(gpus),
+             "policy": policy, "workload_mode": mode}))
+
+    def current_boot():
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+
+    def v483_gpu(parent, temps=None):
+        hwmon = parent / "hwmon"
+        gpu = make_gpu(hwmon, "hwmon0", "amdgpu",
+                       temps=temps or {1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+        return hwmon, gpu
+
+    # Configurations saved before workload modes and release hysteresis
+    # existed migrate passively to the conservative AI-only defaults without
+    # touching the stored policy.
+    mig_dir = base / "v483-migration"
+    mig_hwmon, mig_gpu = v483_gpu(mig_dir)
+    mig_state = mig_dir / "state"
+    write_config(mig_state, True, ["hwmon0"],
+                 {"warn_offset": 20, "intervene_offset": 10, "critical_margin": 5,
+                  "debounce_samples": 3, "interval_seconds": 2})
+    mig_env = {"AWTARCHY_THERMAL_HWMON_ROOT": mig_hwmon}
+    result = thermal(mig_state, launcher_stub, "workload-mode", "show", env=mig_env)
+    assert result.returncode == 0 and result.stdout.strip() == "ai-only", \
+        (result.stdout, result.stderr)
+    result = thermal(mig_state, launcher_stub, "policy", "show", env=mig_env)
+    assert "release_margin: 8 (allowed 2-15)" in result.stdout, result.stdout
+    assert "cooldown_seconds: 60 (allowed 0-600)" in result.stdout, result.stdout
+    # An invalid stored mode fails closed instead of silently migrating.
+    data = json.loads((mig_state / "thermal-protection.json").read_text())
+    data["workload_mode"] = "everything"
+    (mig_state / "thermal-protection.json").write_text(json.dumps(data))
+    result = thermal(mig_state, launcher_stub, "status", env=mig_env)
+    assert "Configuration: workload mode must be one of" in result.stdout, result.stdout
+    data["workload_mode"] = "ai-only"
+    (mig_state / "thermal-protection.json").write_text(json.dumps(data))
+    # The new keys enforce validated bounds.
+    for key, value in (("cooldown_seconds", "601"), ("cooldown_seconds", "-1"),
+                       ("release_margin", "1"), ("release_margin", "16")):
+        result = thermal(mig_state, launcher_stub, "policy", "set", key, value, env=mig_env)
+        assert result.returncode != 0, (key, value, result.stdout, result.stderr)
+    result = thermal(mig_state, launcher_stub, "policy", "set", "cooldown_seconds", "0",
+                     env=mig_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    # A policy edit never changes the workload mode silently.
+    result = thermal(mig_state, launcher_stub, "workload-mode", "set", "any", env=mig_env)
+    assert result.returncode == 0 and "any workload" in result.stdout, result.stdout
+    result = thermal(mig_state, launcher_stub, "policy", "set", "warn_offset", "25",
+                     env=mig_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    result = thermal(mig_state, launcher_stub, "workload-mode", "show", env=mig_env)
+    assert result.stdout.strip() == "any", result.stdout
+    result = thermal(mig_state, launcher_stub, "workload-mode", "set", "bogus", env=mig_env)
+    assert result.returncode != 0, (result.stdout, result.stderr)
+
+    # General (any-workload) protection versus the preserved AI-only mode on
+    # the same fixture: with every backend state unknown and no workload
+    # evidence, actual temperatures alone decide in general mode, while
+    # AI-only mode never latches without a verified backend or workload
+    # process.
+    any_dir = base / "v483-any"
+    any_hwmon, any_gpu = v483_gpu(any_dir)
+    any_state = any_dir / "state"
+    any_policy = {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                  "release_margin": 8, "cooldown_seconds": 4,
+                  "debounce_samples": 2, "interval_seconds": 2}
+    write_v483_config(any_state, True, ["hwmon0"], any_policy, "any")
+    (any_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    any_env = {"AWTARCHY_THERMAL_HWMON_ROOT": any_hwmon,
+               "THERMAL_BACKEND_FIXTURE": any_dir / "backends.json"}
+    ai_dir = base / "v483-ai-only"
+    ai_hwmon, ai_gpu = v483_gpu(ai_dir)
+    ai_state = ai_dir / "state"
+    write_v483_config(ai_state, True, ["hwmon0"], dict(any_policy, cooldown_seconds=0),
+                      "ai-only")
+    (ai_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    ai_env = {"AWTARCHY_THERMAL_HWMON_ROOT": ai_hwmon,
+              "THERMAL_BACKEND_FIXTURE": ai_dir / "backends.json"}
+    set_temp(ai_gpu, 1, 96000)
+    process = start_monitor(ai_state, launcher_stub, env=ai_env,
+                            extra=("--max-cycles", "4"))
+    try:
+        # Let the bounded monitor run its cycles naturally; the snapshot must
+        # show that AI-only mode never latched without a backend.
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    snapshot = read_state(ai_state)
+    assert snapshot["intervention"].get("active") is not True, snapshot["intervention"]
+    assert read_fan(ai_gpu, 1) == (87, 2), "AI-only mode latched without a backend"
+
+    set_temp(any_gpu, 1, 96000)
+    process = start_monitor(any_state, launcher_stub, env=any_env)
+    try:
+        latched = wait_until(lambda: read_fan(any_gpu, 1) == (255, 1), timeout=20)
+        assert latched, "general protection did not latch on temperature alone"
+        snapshot = read_state(any_state)
+        records = [item for item in snapshot["intervention"]["channels"]
+                   if item.get("status") == "latched"]
+        assert records and records[0].get("source") == "auto", records
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["auto"], entry
+        # Hysteresis: dropping below the release threshold must not release
+        # immediately; the latch holds through the cooldown.
+        set_temp(any_gpu, 1, 80000)
+        time.sleep(2.5)
+        assert read_fan(any_gpu, 1) == (255, 1), "released before the cooldown elapsed"
+        # Oscillation around the release threshold resets the timer, so the
+        # fans never flap between automatic and maximum.
+        for _ in range(3):
+            set_temp(any_gpu, 1, 90000)
+            time.sleep(2.2)
+            set_temp(any_gpu, 1, 80000)
+            time.sleep(2.2)
+        assert read_fan(any_gpu, 1) == (255, 1), "fans flapped around the release threshold"
+        released = wait_until(
+            lambda: any("fan intervention released" in note
+                        for note in (read_state(any_state) or {}).get("notes", [])),
+            timeout=25)
+        assert released, "the cooldown release never happened"
+        # Restoring automatic control (2) hands PWM back to firmware without
+        # writing a PWM value, so the channel keeps its last commanded value.
+        assert read_fan(any_gpu, 1) == (255, 2), "release did not return the channel to firmware control"
+        snapshot = read_state(any_state)
+        assert any("all sensors stayed at least 8°C below" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+    finally:
+        stop_monitor(process)
+
+    # Manual maximum fan toggle: immediate documented-max request independent
+    # of temperature and workload, verified through the monitor's persisted
+    # state, with a safe restore on disable.
+    man_dir = base / "v483-manual"
+    man_hwmon, man_gpu = v483_gpu(man_dir)
+    man_state = man_dir / "state"
+    write_v483_config(man_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    man_backends = man_dir / "backends.json"
+    man_backends.write_text(json.dumps(running_backends()))
+    man_env = {"AWTARCHY_THERMAL_HWMON_ROOT": man_hwmon,
+               "THERMAL_BACKEND_FIXTURE": man_backends}
+    result = thermal(man_state, launcher_stub, "manual-max", "status", env=man_env)
+    assert result.returncode == 0 and "Manual maximum fan: Off" in result.stdout, \
+        (result.stdout, result.stderr)
+    process = start_monitor(man_state, launcher_stub, env=man_env)
+    try:
+        assert wait_until(lambda: (man_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(man_state, launcher_stub, "manual-max", "on", env=man_env)
+        assert result.returncode == 0 and "Manual maximum fan: On" in result.stdout, \
+            (result.stdout, result.stderr)
+        assert read_fan(man_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        snapshot = read_state(man_state)
+        assert snapshot["manual"]["requested"] is True and snapshot["manual"]["active"] is True
+        records = [item for item in snapshot["intervention"]["channels"]
+                   if item.get("status") == "latched"]
+        assert records and records[0].get("source") == "manual", records
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["manual"], entry
+        # Off: safe restore of the previous settings.
+        result = thermal(man_state, launcher_stub, "manual-max", "off", env=man_env)
+        assert result.returncode == 0 and "Manual maximum fan: Off" in result.stdout
+        assert read_fan(man_gpu, 1) == (255, 2), "manual off did not restore the fan"
+        snapshot = read_state(man_state)
+        assert snapshot["manual"]["active"] is False
+        # Coexistence: an automatic latch plus a manual request tracks both
+        # sources; turning the manual request off keeps the automatic hold,
+        # and the AI-only release still restores when the backend stops.
+        man_backends.write_text(json.dumps(running_backends("ollama")))
+        set_temp(man_gpu, 1, 96000)
+        assert wait_until(lambda: read_fan(man_gpu, 1) == (255, 1), timeout=20), \
+            "automatic latch failed with backend running"
+        result = thermal(man_state, launcher_stub, "manual-max", "on", env=man_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        snapshot = read_state(man_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["auto", "manual"], entry
+        result = thermal(man_state, launcher_stub, "manual-max", "off", env=man_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(man_gpu, 1) == (255, 1), "manual off released the automatic hold"
+        snapshot = read_state(man_state)
+        assert any("manual maximum fan request was turned off" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+        man_backends.write_text(json.dumps(running_backends()))
+        assert wait_until(lambda: read_fan(man_gpu, 1) == (255, 2), timeout=20), \
+            "AI-only release failed after the manual history"
+    finally:
+        stop_monitor(process)
+    # A manual request from an earlier boot is discarded, never re-applied.
+    (man_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": "00000000-0000-0000-0000-000000000000", "updated": 0}))
+    process = start_monitor(man_state, launcher_stub, env=man_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    snapshot = read_state(man_state)
+    assert any("discarded because the system restarted" in note
+               for note in snapshot["notes"]), snapshot["notes"]
+    assert read_fan(man_gpu, 1) == (255, 2), "a stale manual request was re-applied"
+    assert json.loads((man_state / "manual-max.json").read_text())["requested"] is False
+
+    # The manual request is independent of temperature: it works even when no
+    # sensor reports a hardware limit.
+    nlim_dir = base / "v483-manual-no-limit"
+    nlim_hwmon, nlim_gpu = v483_gpu(nlim_dir, temps={1: {"input": 50000}})
+    nlim_state = nlim_dir / "state"
+    write_v483_config(nlim_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (nlim_dir / "backends.json").write_text(json.dumps(running_backends()))
+    nlim_env = {"AWTARCHY_THERMAL_HWMON_ROOT": nlim_hwmon,
+                "THERMAL_BACKEND_FIXTURE": nlim_dir / "backends.json"}
+    process = start_monitor(nlim_state, launcher_stub, env=nlim_env)
+    try:
+        assert wait_until(lambda: (nlim_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(nlim_state, launcher_stub, "manual-max", "on", env=nlim_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(nlim_gpu, 1) == (255, 1), "manual max failed without sensor limits"
+        result = thermal(nlim_state, launcher_stub, "manual-max", "off", env=nlim_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(nlim_gpu, 1) == (255, 2), "manual off failed without sensor limits"
+    finally:
+        stop_monitor(process)
+
+    # Fan self-test: one explicit bounded end-to-end verification through the
+    # authorized path, with honest readback/RPM verification and restore.
+    st_dir = base / "v483-selftest"
+    st_hwmon, st_gpu = v483_gpu(st_dir)
+    st_state = st_dir / "state"
+    write_v483_config(st_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (st_dir / "backends.json").write_text(json.dumps(running_backends()))
+    st_env = {"AWTARCHY_THERMAL_HWMON_ROOT": st_hwmon,
+              "THERMAL_BACKEND_FIXTURE": st_dir / "backends.json"}
+    # Without a running monitor the start fails closed.
+    result = thermal(st_state, launcher_stub, "fan-self-test", "start", env=st_env)
+    assert result.returncode != 0 and "monitor is not running" in result.stderr, \
+        (result.stdout, result.stderr)
+    process = start_monitor(st_state, launcher_stub, env=st_env)
+    try:
+        assert wait_until(lambda: (st_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(st_state, launcher_stub, "fan-self-test", "start",
+                         env=st_env, timeout=80)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert "Fan self-test: passed" in result.stdout, result.stdout
+        assert read_fan(st_gpu, 1) == (255, 2), "the self-test did not restore the fan"
+        snapshot = read_state(st_state)
+        assert snapshot["selftest"]["status"] == "passed", snapshot["selftest"]
+        assert snapshot["selftest"]["rpm_verified"] is True, snapshot["selftest"]
+        # The result persists across later cycles and appears in status.
+        time.sleep(1.5)
+        snapshot = read_state(st_state)
+        assert snapshot.get("selftest", {}).get("status") == "passed"
+        result = thermal(st_state, launcher_stub, "fan-self-test", "status", env=st_env)
+        assert result.returncode == 0 and "Fan self-test: passed" in result.stdout
+        result = thermal(st_state, launcher_stub, "status", env=st_env)
+        assert "Fan self-test: passed" in result.stdout, result.stdout
+        # Guard: while the manual maximum fan is active, a self-test is
+        # refused, so fan ownership never overlaps.
+        result = thermal(st_state, launcher_stub, "manual-max", "on", env=st_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        result = thermal(st_state, launcher_stub, "fan-self-test", "start", env=st_env)
+        assert result.returncode != 0 and "already active" in result.stderr, \
+            (result.stdout, result.stderr)
+        result = thermal(st_state, launcher_stub, "manual-max", "off", env=st_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+    finally:
+        stop_monitor(process)
+
+    # Monitor-side backstop: a directly written self-test request while a
+    # manual request is pending is consumed with an honest skip instead of
+    # overlapping fan ownership; the manual request still owns the fan.
+    bs_dir = base / "v483-selftest-backstop"
+    bs_hwmon, bs_gpu = v483_gpu(bs_dir)
+    bs_state = bs_dir / "state"
+    write_v483_config(bs_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (bs_dir / "backends.json").write_text(json.dumps(running_backends()))
+    bs_env = {"AWTARCHY_THERMAL_HWMON_ROOT": bs_hwmon,
+              "THERMAL_BACKEND_FIXTURE": bs_dir / "backends.json"}
+    process = start_monitor(bs_state, launcher_stub, env=bs_env)
+    try:
+        assert wait_until(lambda: (bs_state / "monitor.pid").exists(), timeout=10)
+        (bs_state / "manual-max.json").write_text(json.dumps(
+            {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+        (bs_state / "fan-selftest.json").write_text(json.dumps(
+            {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+        skipped = wait_until(
+            lambda: (read_state(bs_state) or {}).get("selftest", {}).get("status") == "failed",
+            timeout=20)
+        assert skipped, "the pending-manual self-test backstop never ran"
+        snapshot = read_state(bs_state)
+        assert any("skipped" in detail for detail in snapshot["selftest"]["details"]), \
+            snapshot["selftest"]
+        assert json.loads((bs_state / "fan-selftest.json").read_text())["requested"] is False
+        assert wait_until(lambda: read_fan(bs_gpu, 1) == (255, 1), timeout=15), \
+            "the manual request lost ownership after the skipped self-test"
+    finally:
+        stop_monitor(process)
+
+    # Interruption: SIGTERM during the bounded hold restores the fans and
+    # reports an interrupted result instead of claiming a pass.
+    it_dir = base / "v483-selftest-interrupt"
+    it_hwmon, it_gpu = v483_gpu(it_dir)
+    it_state = it_dir / "state"
+    write_v483_config(it_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (it_dir / "backends.json").write_text(json.dumps(running_backends()))
+    it_env = {"AWTARCHY_THERMAL_HWMON_ROOT": it_hwmon,
+              "THERMAL_BACKEND_FIXTURE": it_dir / "backends.json"}
+    process = start_monitor(it_state, launcher_stub, env=it_env)
+    try:
+        assert wait_until(lambda: (it_state / "monitor.pid").exists(), timeout=10)
+        (it_state / "fan-selftest.json").write_text(json.dumps(
+            {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+        assert wait_until(lambda: read_fan(it_gpu, 1) == (255, 1), timeout=20), \
+            "the self-test never raised the fan"
+        process.terminate()
+        process.wait(timeout=15)
+        snapshot = read_state(it_state)
+        assert snapshot.get("selftest", {}).get("status") == "interrupted", \
+            snapshot.get("selftest")
+        assert read_fan(it_gpu, 1) == (255, 2), "the interrupted self-test did not restore"
+    finally:
+        stop_monitor(process)
+
+    # A monitoring-only selection reports an honest no-usable-channel result.
+    mo_dir = base / "v483-selftest-monitoring-only"
+    make_gpu(mo_dir / "hwmon", "hwmon0", "nvidia", temps={1: {"input": 50000}})
+    mo_state = mo_dir / "state"
+    write_v483_config(mo_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (mo_dir / "backends.json").write_text(json.dumps(running_backends()))
+    mo_env = {"AWTARCHY_THERMAL_HWMON_ROOT": mo_dir / "hwmon",
+              "THERMAL_BACKEND_FIXTURE": mo_dir / "backends.json"}
+    (mo_state / "fan-selftest.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    process = start_monitor(mo_state, launcher_stub, env=mo_env,
+                            extra=("--max-cycles", "1"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    snapshot = read_state(mo_state)
+    assert snapshot["selftest"]["status"] == "failed", snapshot["selftest"]
+    assert any("no selected GPU has a usable" in detail
+               for detail in snapshot["selftest"]["details"]), snapshot["selftest"]
+
+    # Session-request lifecycle: a fresh enable and a disable both reset the
+    # manual and self-test requests to Off, and re-enable preserves the saved
+    # workload mode.
+    clr_dir = base / "v483-request-clearing"
+    clr_hwmon, clr_gpu = v483_gpu(clr_dir)
+    clr_state = clr_dir / "state"
+    clr_env = {"AWTARCHY_THERMAL_HWMON_ROOT": clr_hwmon}
+    clr_state.mkdir(parents=True, exist_ok=True)
+    boot = current_boot()
+    (clr_state / "manual-max.json").write_text(json.dumps({"requested": True, "boot": boot}))
+    (clr_state / "fan-selftest.json").write_text(json.dumps({"requested": True, "boot": boot}))
+    result = thermal(clr_state, launcher_stub, "enable", "--gpus", "hwmon0", env=clr_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert json.loads((clr_state / "manual-max.json").read_text())["requested"] is False
+    assert json.loads((clr_state / "fan-selftest.json").read_text())["requested"] is False
+    thermal(clr_state, launcher_stub, "workload-mode", "set", "any", env=clr_env)
+    thermal(clr_state, launcher_stub, "disable-config", env=clr_env)
+    result = thermal(clr_state, launcher_stub, "enable", "--gpus", "hwmon0", env=clr_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    result = thermal(clr_state, launcher_stub, "workload-mode", "show", env=clr_env)
+    assert result.stdout.strip() == "any", result.stdout
+    (clr_state / "manual-max.json").write_text(json.dumps({"requested": True, "boot": boot}))
+    result = thermal(clr_state, launcher_stub, "disable-config", env=clr_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert json.loads((clr_state / "manual-max.json").read_text())["requested"] is False
+
+    # Honest status/live/bar output: actual Celsius warn and max-fan
+    # thresholds per sensor, sensors without a hardware limit report no
+    # threshold, and the bar snapshot exposes the new fields.
+    out_dir = base / "v483-status-output"
+    out_hwmon = out_dir / "hwmon"
+    make_gpu(out_hwmon, "hwmon0", "amdgpu",
+             temps={1: {"input": 62000, "crit": 100000, "label": "edge"},
+                    2: {"input": 70000, "label": "junction"}},
+             fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    out_state = out_dir / "state"
+    write_v483_config(out_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    out_env = {"AWTARCHY_THERMAL_HWMON_ROOT": out_hwmon}
+    result = thermal(out_state, launcher_stub, "status", env=out_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert "warn 85.0°C, max fan 95.0°C" in result.stdout, result.stdout
+    assert "hardware limit not reported (no threshold)" in result.stdout, result.stdout
+    assert "Workload protection: AI inference backends only" in result.stdout
+    result = thermal(out_state, launcher_stub, "live", env=out_env)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert "Workload protection: AI backends only · manual max fan: Off" in result.stdout
+    assert "warn 85 / max fan 95" in result.stdout, result.stdout
+    bar = json.loads(thermal(out_state, launcher_stub, "bar", env=out_env).stdout)
+    assert bar["workload_mode"] == "ai-only"
+    assert bar["manual_max"] == {"requested": False, "active": False, "gpus": []}
+
+    # v4.8.3 command dispatch and menu wiring through the installed command.
+    disp_dir = base / "v483-cli"
+    disp_hwmon, _ = v483_gpu(disp_dir)
+    disp_home = disp_dir / "home"
+    disp_home.mkdir(parents=True)
+    disp_state = disp_dir / "state"
+    disp_env = os.environ.copy()
+    disp_env.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
+    disp_env.update({"HOME": str(disp_home), "XDG_STATE_HOME": str(disp_state),
+                     "AWTARCHY_THERMAL_HWMON_ROOT": str(disp_hwmon)})
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "workload-mode", "show"],
+                            env=disp_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode == 0 and result.stdout.strip() == "ai-only", \
+        (result.stdout, result.stderr)
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "manual-max", "status"],
+                            env=disp_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode != 0 and "not enabled" in result.stderr, \
+        (result.stdout, result.stderr)
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "self-test", "status"],
+                            env=disp_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode != 0 and "not enabled" in result.stderr, \
+        (result.stdout, result.stderr)
+    result = subprocess.run(["bash", str(CLI), "ai", "thermal", "nonsense"],
+                            env=disp_env, text=True, capture_output=True, timeout=30)
+    assert result.returncode != 0 and "Usage" in result.stdout + result.stderr
+    # Menu wiring: both entry points exist and the thermal menu exposes the
+    # new controls (source-level guards against accidental unwiring).
+    cli_text = CLI.read_text(encoding="utf-8")
+    assert '"GPU thermal management" \\' in cli_text, "maintenance menu entry missing"
+    assert "Maximum fan speed [" in cli_text, "manual fan toggle menu entry missing"
+    assert '"Fan self-test"' in cli_text, "self-test menu entry missing"
+    assert "Workload protection: $(ai_thermal_workload_label)" in cli_text, \
+        "workload mode menu entry missing"
+    assert '"Advanced settings"' in cli_text, "advanced settings menu entry missing"
 
 print("thermal protection fixtures verified")

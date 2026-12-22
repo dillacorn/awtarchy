@@ -4,10 +4,11 @@
 All open issues block releases except #229 and #295. Only named, exact-version
 deferral sets can be used for a maintainer-authorized release. The v4.4.0
 through v4.4.6 exceptions are historical; every remaining key has a matching
-AGENTS.md release-governance record, enforced by tests/test-release-readiness.py.
+docs/RELEASE_DEFERRALS.md release-governance record, enforced by
+tests/test-release-readiness.py.
 Stale keys were removed rather than kept reusable: v4.4.7/v4.4.8 carried stale
 "Proposed" entries after publication, and the v4.4.9 entry claimed an approval
-AGENTS.md never recorded. All three versions are published and inherit nothing.
+the deferral record never recorded. All three versions are published and inherit nothing.
 All open PRs, including drafts, block every release. Use again before each
 release write.
 """
@@ -22,8 +23,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ALLOWED_OPEN_ISSUES = frozenset({229, 295})
-# Historical version-specific exceptions with matching AGENTS.md records.
-# These never close an issue or exempt an unrelated issue/PR. Keys for
+# Historical version-specific exceptions with matching docs/RELEASE_DEFERRALS.md
+# records. These never close an issue or exempt an unrelated issue/PR. Keys for
 # published versions are removed instead of kept reusable: a stale or
 # unrecorded key would make an inherited exception trivially reachable.
 VERSION_DEFERRED_ISSUES = {

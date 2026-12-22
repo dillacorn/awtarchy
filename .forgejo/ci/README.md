@@ -8,9 +8,17 @@ Before enabling another workflow, inspect its event triggers, token exposure, ru
 ## Development and full-validation policy
 
 Routine trusted pushes run static contracts and choose a bounded profile from the
-complete push diff. Updater/CI changes run focused updater regression checks and
-authenticated read-only source verification. Sway-only and Umbriel-only changes
-run the corresponding compositor inventory plus shared contracts. Mixed or
+complete push diff; `.forgejo/ci/select-validation.py` is the source of truth.
+Updater and maintenance-command source changes run focused source regression
+checks and authenticated read-only source verification. Sway-only and
+Umbriel-only changes run the corresponding compositor inventory plus shared
+contracts. The docs-only exemption applies only when every changed path is a
+maintenance path (the top-level guides, `docs/*.md`, or the release-notes
+validator tooling) with unchanged file modes; test files outside the scoped
+lists are not maintenance paths. Changes under `.forgejo/workflows/` or
+`.forgejo/ci/` — including those directories' documentation — and the selector's
+own contract test always route to the **full** profile. That CI-routing safeguard
+is deliberate: do not edit the selector merely to avoid full validation. Mixed or
 unclassified changes and unavailable base revisions conservatively run full CI.
 Native Arch validation has its own relevant-path push trigger.
 
@@ -22,6 +30,35 @@ also runs full integration. Do not treat a scoped result as full acceptance.
 The full inventory is unchanged; tests remain serial within an isolated home
 because existing fixtures can share state. No additional runner concurrency is
 required by this change.
+
+## Hermetic test environment
+
+Tests must be hermetic against the host that runs them. A suite that passes in
+a clean CI container but fails on a developer machine is a host-isolation bug,
+not an acceptable environment difference: the same tests must behave the same
+way in both places.
+
+- Do not depend on binaries, services, or state that exist only on a particular
+  host. CLI-detection code paths (for example AI backend binaries, tailscale,
+  netbird, foot, hyprctl, notify-send, lspci, maccel, nvidia-smi) must be
+  isolated so a test does not change behavior based on what happens to be
+  installed on the runner or developer machine.
+- Build a controlled PATH for host-dependent tests: expose the tools the test
+  actually needs (for example jq, curl, flock, python3, desktop-file-validate,
+  git) and hide or shadow the optional, CLI-detected binaries the test is
+  verifying. Hiding a required tool breaks the test; hiding an optional detected
+  binary is the point.
+- Isolate HOME/XDG state and use deterministic fixtures, bounded process waits,
+  and explicit expected outcomes. Do not touch the user's real filesystem,
+  packages, display, session, or network services.
+- When a test legitimately requires a tool, declare it in the workflow's
+  container/package set rather than assuming the host provides it. The
+  canonical inventory of what a runner provides lives in the workflow
+  definitions under `.forgejo/workflows/`.
+
+Regression example: `tests/test-awtarchy-ai.py` builds a hermetic clean-bin PATH
+that symlinks every host executable except the CI-absent, CLI-detected set, so
+the suite behaves identically on a developer machine and in CI.
 
 ## Expanded validation candidate
 

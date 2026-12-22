@@ -2099,3 +2099,12 @@ c31ccd445cd1e11ab2fe633ca975275e1224159cb35e2736e356f6f23a76140d	.config/awtarch
 
 # 2026-12-22 #72/#77: GPU thermal monitor health and persistence.
 0762fd943b9701d7fbb762ebdc201a0589040306f7ff83e002046cab95e113a0	.config/quickshell/awtarchy/AiState.qml
+
+# 2026-12-22 #117: general-purpose GPU thermal management (workload
+# mode, manual maximum fan, fan self-test) consume the extended thermal
+# snapshot fields; older monitors remain valid via optional-field parsing.
+8cf40f41e53ae144a376121c9a19c2ec963bfe92140fd17ba84db8ac6b8e8e5f	.config/quickshell/awtarchy/AiState.qml
+
+# 2026-12-22 #117: GPU thermal management rename; the AI flyout GPU
+# button opens the same general-purpose thermal feature.
+1b836f812574c58010f9899e96cdb97ef894f4adddc28996637ced8b2b4166c8	.config/quickshell/awtarchy/AiMenu.qml
