@@ -5,8 +5,10 @@ No real GPU sensors, services, fan writes, packages, sudoers changes or user
 state are used. Every temperature, fan mode and RPM value comes from a
 user-owned fixture tree outside the real /sys, selected through the guarded
 AWTARCHY_THERMAL_HWMON_ROOT override. The embedded thermal program is
-exercised exactly as the CLI invokes it (python3 -I -B with the state
-directory and launcher arguments).
+exercised exactly as the CLI invokes it (python3 -I -B reading the program
+from stdin, with the state directory and launcher arguments): the program
+exceeds the kernel's single-argument size limit, so it must never be passed
+as an argv element.
 
 The privileged fan helper has no fixture mode and reads no environment
 variables, so its production entrypoint is exercised only as a non-root
@@ -26,6 +28,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import subprocess
 import tempfile
 import time
@@ -114,14 +117,18 @@ print(json.dumps(value))
 
 
 def thermal(state_dir, launcher, *args, env=None, timeout=30):
-    """Run one embedded thermal action exactly like the CLI does."""
+    """Run one embedded thermal action exactly like the CLI does.
+
+    The program is passed on stdin (like the installed command), because it
+    exceeds the kernel's single-argument size limit for argv."""
     environment = os.environ.copy()
     environment.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
     if env:
         environment.update({str(key): str(value) for key, value in env.items()})
     return subprocess.run(
-        [PYTHON, "-I", "-B", "-c", SOURCE, str(state_dir), str(launcher), *args],
-        env=environment, text=True, capture_output=True, timeout=timeout)
+        [PYTHON, "-I", "-B", "-", str(state_dir), str(launcher), *args],
+        input=SOURCE, env=environment, text=True, capture_output=True,
+        timeout=timeout)
 
 
 def start_monitor(state_dir, launcher, env=None, extra=()):
@@ -129,9 +136,15 @@ def start_monitor(state_dir, launcher, env=None, extra=()):
     environment.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
     if env:
         environment.update({str(key): str(value) for key, value in env.items()})
-    return subprocess.Popen(
-        [PYTHON, "-I", "-B", "-c", SOURCE, str(state_dir), str(launcher), "monitor", *extra],
-        env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    process = subprocess.Popen(
+        [PYTHON, "-I", "-B", "-", str(state_dir), str(launcher), "monitor", *extra],
+        env=environment, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    # The program is read from stdin before it executes; write it fully and
+    # close the pipe so the monitor starts with the fixture environment.
+    process.stdin.write(SOURCE)
+    process.stdin.close()
+    return process
 
 
 def stop_monitor(process, timeout=15):
@@ -2038,6 +2051,301 @@ with tempfile.TemporaryDirectory() as temporary:
     record = intervention_channels(pf_state)[0]
     assert record["status"] == "restored", record
 
+    # Ownership decisions require persistent evidence, never a single instant
+    # (the v4.8.4 manual-max stranding failure mode): a transient sysfs
+    # mismatch must not release a genuinely owned channel or corrupt the
+    # journal's ownership target, while a persistent mismatch is still
+    # released with its observed evidence reported for diagnostics.
+    oc_dir = base / "priv-ownership-confirm"
+    oc_pci = oc_dir / "pci" / "card0" / "0000:03:00.0"
+    oc_pci.mkdir(parents=True)
+    oc_gpu = make_gpu(oc_dir / "hwmon", "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 40, "enable": 2, "max": 255, "rpm": 1000}},
+                      device_target=oc_pci)
+    oc_helper, oc_mod = load_helper_module(oc_dir)
+    oc_journal = oc_dir / "recovery-journal"
+    oc_journal.mkdir()
+    oc_auth = oc_dir / "auth"
+    write_auth_record(oc_auth, {"0000:03:00.0": [1]})
+    oc_pwm_path = str(oc_gpu / "pwm1")
+    oc_enable_path = str(oc_gpu / "pwm1_enable")
+    oc_real_read_int = oc_mod.read_int
+    oc_real_time = oc_mod.time
+    import types as oc_types
+    oc_sleeps = []
+
+    def oc_install_time_shim(module, sleeps):
+        # The confirmation windows are bounded by real sleeps in production;
+        # the test records them instead so the suite stays fast and the
+        # evidence windows are asserted exactly.
+        module.time = oc_types.SimpleNamespace(
+            sleep=sleeps.append, time=oc_real_time.time,
+            monotonic=oc_real_time.monotonic)
+
+    def oc_counting_reader(overrides=None):
+        """Wrap the real reader; overrides maps an exact fixture path to
+        {read_index: value_or_None} for the first reads of that path."""
+        counts = {}
+        overrides = overrides or {}
+
+        def reader(path):
+            value = oc_real_read_int(path)
+            table = overrides.get(path)
+            if table is not None:
+                index = counts.get(path, 0)
+                counts[path] = index + 1
+                if index in table:
+                    return table[index]
+            return value
+
+        return reader
+
+    def oc_journal_entries():
+        return json.loads((oc_journal / "recovery.json").read_text())["entries"]
+
+    try:
+        oc_install_time_shim(oc_mod, oc_sleeps)
+        # (a) An owned first sample confirms immediately: no retry latency.
+        set_fan(oc_gpu, 1, 255, 1)
+        oc_mod.read_int = oc_counting_reader()
+        oc_sleeps.clear()
+        verdict, pwm, enable = oc_mod.confirm_ownership(
+            oc_pwm_path, oc_enable_path, 255, 40, 2)
+        assert (verdict, pwm, enable) == ("owned", 255, 1), (verdict, pwm, enable)
+        assert oc_sleeps == [], "a confirmed owner paid retry latency"
+
+        # (b) A persistent mismatch is re-confirmed over the bounded window
+        # and only then reported as a mismatch for the caller to release.
+        set_fan(oc_gpu, 1, 200, 2)
+        oc_mod.read_int = oc_counting_reader()
+        oc_sleeps.clear()
+        verdict, pwm, enable = oc_mod.confirm_ownership(
+            oc_pwm_path, oc_enable_path, 255, 40, 2)
+        assert verdict == "mismatch" and (pwm, enable) == (200, 2), (verdict, pwm, enable)
+        assert oc_sleeps == ([oc_mod.OWNERSHIP_RETRY_INTERVAL]
+                             * oc_mod.OWNERSHIP_CONFIRM_RETRIES), oc_sleeps
+
+        # (c) Unreadable state is never evidence of external ownership.
+        oc_mod.read_int = oc_counting_reader({oc_pwm_path: {0: None}})
+        verdict, pwm, enable = oc_mod.confirm_ownership(
+            oc_pwm_path, oc_enable_path, 255, 40, 2)
+        assert verdict == "unreadable", verdict
+
+        # (d) A transient mismatch recovers on the retry.
+        set_fan(oc_gpu, 1, 255, 1)
+        oc_mod.read_int = oc_counting_reader({oc_pwm_path: {0: 120}})
+        oc_sleeps.clear()
+        verdict, pwm, enable = oc_mod.confirm_ownership(
+            oc_pwm_path, oc_enable_path, 255, 40, 2)
+        assert (verdict, pwm, enable) == ("owned", 255, 1), (verdict, pwm, enable)
+        assert len(oc_sleeps) == 1, oc_sleeps
+
+        # (e) The reported failure mode: write-max's post-write readback
+        # transiently reports the stale pre-write duty. The unstable value
+        # must not corrupt the journal's ownership target, and the later
+        # restore must succeed instead of stranding the fan at maximum.
+        set_fan(oc_gpu, 1, 40, 2)
+        oc_mod.read_int = oc_counting_reader({oc_pwm_path: {1: 40}})
+        oc_sleeps.clear()
+        result = oc_mod.write_max(str(oc_gpu), 1, "0000:03:00.0",
+                                  str(oc_journal), str(oc_auth))
+        assert result["ok"] is True, result
+        assert result["target_pwm"] == 255, result
+        assert read_fan(oc_gpu, 1) == (255, 1), read_fan(oc_gpu, 1)
+        entries = oc_journal_entries()
+        owned = [item for item in entries if item.get("status") == "owned"]
+        assert len(owned) == 1 and owned[0]["target_pwm"] == 255, entries
+        oc_mod.read_int = oc_real_read_int
+        result = oc_mod.restore_channel(str(oc_gpu), 1, "0000:03:00.0",
+                                        str(oc_journal), str(oc_auth))
+        assert result["ok"] is True, result
+        assert read_fan(oc_gpu, 1) == (255, 2), read_fan(oc_gpu, 1)
+        assert not any(item.get("status") == "released"
+                       for item in oc_journal_entries()), oc_journal_entries()
+
+        # (f) A genuine hardware clamp is still journaled: a stable clamped
+        # readback becomes the ownership target and restores cleanly.
+        set_fan(oc_gpu, 1, 40, 2)
+        oc_mod.read_int = oc_counting_reader({oc_pwm_path: {1: 200, 2: 200}})
+        result = oc_mod.write_max(str(oc_gpu), 1, "0000:03:00.0",
+                                  str(oc_journal), str(oc_auth))
+        assert result["ok"] is True and result["target_pwm"] == 200, result
+        owned = [item for item in oc_journal_entries() if item.get("status") == "owned"]
+        assert len(owned) == 1 and owned[0]["target_pwm"] == 200, oc_journal_entries()
+        oc_mod.read_int = oc_real_read_int
+        set_fan(oc_gpu, 1, 200, 1)
+        result = oc_mod.restore_channel(str(oc_gpu), 1, "0000:03:00.0",
+                                        str(oc_journal), str(oc_auth))
+        assert result["ok"] is True, result
+        assert read_fan(oc_gpu, 1) == (200, 2), read_fan(oc_gpu, 1)
+
+        # (g) A restore-time transient mismatch no longer releases the
+        # channel: the retry sees the owned fingerprint and restores.
+        set_fan(oc_gpu, 1, 40, 2)
+        result = oc_mod.write_max(str(oc_gpu), 1, "0000:03:00.0",
+                                  str(oc_journal), str(oc_auth))
+        assert result["ok"] is True, result
+        assert read_fan(oc_gpu, 1) == (255, 1), read_fan(oc_gpu, 1)
+        oc_mod.read_int = oc_counting_reader({oc_pwm_path: {0: 120}})
+        oc_sleeps.clear()
+        result = oc_mod.restore_channel(str(oc_gpu), 1, "0000:03:00.0",
+                                        str(oc_journal), str(oc_auth))
+        assert result["ok"] is True, result
+        assert len(oc_sleeps) >= 1, "the transient mismatch was not re-confirmed"
+        assert read_fan(oc_gpu, 1) == (255, 2), read_fan(oc_gpu, 1)
+        assert not any(item.get("status") == "released"
+                       for item in oc_journal_entries()), oc_journal_entries()
+
+        # (h) A persistent mismatch is still released, and the result carries
+        # the observed evidence so a future ownership dispute stays
+        # diagnosable instead of a single lost sample.
+        oc_mod.read_int = oc_real_read_int
+        set_fan(oc_gpu, 1, 40, 2)
+        result = oc_mod.write_max(str(oc_gpu), 1, "0000:03:00.0",
+                                  str(oc_journal), str(oc_auth))
+        assert result["ok"] is True, result
+        set_fan(oc_gpu, 1, 200, 2)
+        oc_sleeps.clear()
+        result = oc_mod.restore_channel(str(oc_gpu), 1, "0000:03:00.0",
+                                        str(oc_journal), str(oc_auth))
+        assert result.get("released") is True, result
+        assert result.get("observed_pwm") == 200, result
+        assert result.get("observed_enable") == 2, result
+        assert result.get("journal_target") == 255, result
+        assert oc_sleeps == ([oc_mod.OWNERSHIP_RETRY_INTERVAL]
+                             * oc_mod.OWNERSHIP_CONFIRM_RETRIES), oc_sleeps
+        assert any(item.get("status") == "released"
+                   for item in oc_journal_entries()), oc_journal_entries()
+
+        # (i) The monitor-side reconciliation guard uses the same
+        # persistent-evidence rule. The monitor program is import-safe
+        # (main() is guarded), so reconfirm_live_ownership is unit-tested
+        # directly against the fixture.
+        oc_mon_path = oc_dir / "thermal-monitor.py"
+        oc_mon_path.write_text(SOURCE)
+        oc_mon_state = oc_dir / "mon-state"
+        oc_mon_state.mkdir()
+        saved_argv = sys.argv
+        sys.argv = ["thermal", str(oc_mon_state), str(launcher_stub), "status"]
+        try:
+            import importlib.util as oc_importlib
+            spec = oc_importlib.spec_from_file_location("awtarchy_thermal_monitor_oc",
+                                                        oc_mon_path)
+            oc_mon = oc_importlib.module_from_spec(spec)
+            spec.loader.exec_module(oc_mon)
+        finally:
+            sys.argv = saved_argv
+        oc_mon_real_time = oc_mon.time
+        oc_mon_sleeps = []
+        oc_mon.time = oc_types.SimpleNamespace(
+            sleep=oc_mon_sleeps.append, time=oc_mon_real_time.time,
+            monotonic=oc_mon_real_time.monotonic)
+        set_fan(oc_gpu, 1, 255, 1)
+        oc_mon.read_int = oc_counting_reader({oc_pwm_path: {0: 120}})
+        assert oc_mon.reconfirm_live_ownership(str(oc_gpu), 1, 255) == (255, 1)
+        # The caller already observed the mismatch, so the transient first
+        # re-read consumes both bounded retry iterations.
+        assert len(oc_mon_sleeps) == 2, oc_mon_sleeps
+        set_fan(oc_gpu, 1, 200, 2)
+        oc_mon.read_int = oc_counting_reader()
+        oc_mon_sleeps.clear()
+        assert oc_mon.reconfirm_live_ownership(str(oc_gpu), 1, 255) is None
+        assert len(oc_mon_sleeps) == 2, oc_mon_sleeps
+        oc_mon.read_int = oc_counting_reader({oc_pwm_path: {0: None}})
+        assert oc_mon.reconfirm_live_ownership(str(oc_gpu), 1, 255) == "unreadable", \
+            "unreadable state was conflated with a confirmed ownership mismatch"
+        # The exact defect sequence: a readable mismatching sample followed by
+        # an unreadable re-confirmation sample is unverifiable, not confirmed
+        # external ownership.
+        oc_mon.read_int = oc_counting_reader({oc_pwm_path: {0: 120, 1: None}})
+        assert oc_mon.reconfirm_live_ownership(str(oc_gpu), 1, 255) == "unreadable", \
+            "mismatch-then-unreadable was treated as confirmed external ownership"
+    finally:
+        oc_mod.read_int = oc_real_read_int
+        oc_mod.time = oc_real_time
+
+    # ------------------------------------------------------------------
+    # restore_record must never settle a record as externally owned on
+    # unreadable re-confirmation samples. The defect sequence (an initial
+    # readable mismatch followed by unreadable re-reads) used to abandon
+    # recovery: the record was marked external and the channel was added to
+    # the external-ownership map, blocking retries and future interventions.
+    # A confirmed mismatch (every re-read readable and mismatching) must
+    # still settle, and a re-confirmed owned channel must still restore.
+    # ------------------------------------------------------------------
+    rr_dir = base / "ownership-reconfirm"
+    rr_hwmon = rr_dir / "hwmon"
+    rr_gpu = make_gpu(rr_hwmon, "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    rr_state = rr_dir / "state"
+    rr_state.mkdir(parents=True)
+    rr_path = rr_dir / "thermal-monitor.py"
+    rr_path.write_text(SOURCE)
+    saved_argv = sys.argv
+    sys.argv = ["thermal", str(rr_state), str(launcher_stub), "status"]
+    try:
+        import importlib.util as rr_importlib
+        rr_spec = rr_importlib.spec_from_file_location("awtarchy_thermal_monitor_rr",
+                                                       rr_path)
+        rr_mon = rr_importlib.module_from_spec(rr_spec)
+        rr_spec.loader.exec_module(rr_mon)
+    finally:
+        sys.argv = saved_argv
+    rr_real_read_int = rr_mon.read_int
+    rr_pwm_path = str(rr_gpu / "pwm1")
+    rr_known = {str(rr_gpu): {"pci": "0000:03:00.0", "directory": str(rr_gpu)}}
+
+    def rr_record():
+        return {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+                "directory": str(rr_gpu), "channel": 1,
+                "original_enable": 2, "original_pwm": 87,
+                "target_pwm": 255, "status": "latched"}
+
+    try:
+        # (a) The defect sequence: a readable mismatching sample followed by
+        # unreadable re-confirmation samples is unverifiable. The record must
+        # be preserved as unresolved and the external map must stay empty;
+        # recovery must not be abandoned and the channel must not be claimed
+        # as externally owned.
+        set_fan(rr_gpu, 1, 120, 1)
+        rr_mon.read_int = oc_counting_reader({rr_pwm_path: {0: 120, 1: None, 2: None}})
+        record = rr_record()
+        external = {}
+        note = rr_mon.restore_record(record, rr_known, external)
+        assert record["status"] == "unresolved", record
+        assert external == {}, external
+        assert "unreadable" in note and "preserved" in note, note
+
+        # (b) A confirmed mismatch (every re-read readable and mismatching)
+        # still settles as external ownership without overwriting the channel.
+        set_fan(rr_gpu, 1, 120, 1)
+        rr_mon.read_int = oc_counting_reader(
+            {rr_pwm_path: {0: 120, 1: 120, 2: 120}})
+        record = rr_record()
+        external = {}
+        note = rr_mon.restore_record(record, rr_known, external)
+        assert record["status"] == "external", record
+        entry = external.get("0000:03:00.0")
+        assert entry and 1 in (entry.get("channels") or []), external
+        assert "external fan ownership" in note, note
+        assert read_fan(rr_gpu, 1) == (120, 1), "external settlement overwrote the fan"
+
+        # (c) A transient mismatch that re-confirms as owned restores the
+        # channel. The recorded original is automatic (87/2): firmware control
+        # resumes without writing PWM, so the last commanded value remains.
+        set_fan(rr_gpu, 1, 255, 1)
+        rr_mon.read_int = oc_counting_reader({rr_pwm_path: {0: 120}})
+        record = rr_record()
+        external = {}
+        note = rr_mon.restore_record(record, rr_known, external)
+        assert record["status"] == "restored", record
+        assert external == {}, external
+        assert read_fan(rr_gpu, 1) == (255, 2), "owned restore did not resume firmware control"
+    finally:
+        rr_mon.read_int = rr_real_read_int
+
     # Privileged external-ownership detection settles the authoritative journal
     # (released, without overwriting) and only then mirrors the settlement on
     # the user-side record.
@@ -2566,6 +2874,696 @@ with tempfile.TemporaryDirectory() as temporary:
     finally:
         stop_monitor(process)
 
+    # ------------------------------------------------------------------
+    # v4.8.4: the manual maximum fan toggle and automatic thermal
+    # protection are independent owners. A manual-only intervention must
+    # never inherit automatic ownership from a running AI workload, an
+    # unknown backend status or a temperature reading: turning the manual
+    # request off has to restore the original fan settings even at low
+    # temperatures. (Reported failure: the fan stayed at ~3000 RPM with
+    # pwm1_enable=1 after manual off while a local inference backend was
+    # running at 30-38°C.)
+    # ------------------------------------------------------------------
+    inde_policy = {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                   "debounce_samples": 2, "interval_seconds": 2}
+
+    # (1) AI-only mode with a verified running backend at 35°C: the manual
+    # request is the only owner, must stay labeled manual-only across
+    # cycles, and manual off must restore the original fan settings.
+    inde_dir = base / "v484-manual-backend"
+    inde_hwmon, inde_gpu = v483_gpu(inde_dir, temps={1: {"input": 35000, "crit": 100000}})
+    inde_state = inde_dir / "state"
+    write_v483_config(inde_state, True, ["hwmon0"], dict(inde_policy), "ai-only")
+    inde_backends = inde_dir / "backends.json"
+    inde_backends.write_text(json.dumps(running_backends("ollama")))
+    inde_env = {"AWTARCHY_THERMAL_HWMON_ROOT": inde_hwmon,
+                "THERMAL_BACKEND_FIXTURE": inde_backends}
+    process = start_monitor(inde_state, launcher_stub, env=inde_env)
+    try:
+        assert wait_until(lambda: (inde_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(inde_state, launcher_stub, "manual-max", "on", env=inde_env)
+        assert result.returncode == 0 and "Manual maximum fan: On" in result.stdout, \
+            (result.stdout, result.stderr)
+        assert read_fan(inde_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        # Let several monitor cycles pass: a running backend must not
+        # silently upgrade the manual-only latch to automatic ownership.
+        time.sleep(4.5)
+        snapshot = read_state(inde_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["manual"], \
+            "a running backend upgraded the manual-only latch: %s" % entry["sources"]
+        records = [item for item in snapshot["intervention"]["channels"]
+                   if item.get("status") == "latched"]
+        assert records and records[0].get("source") == "manual", records
+        # The reported failure: manual off with the backend still running at
+        # 35°C must restore the original fan settings. Restoring automatic
+        # control (2) hands PWM back to firmware without writing a PWM value,
+        # so the channel keeps its last commanded PWM (as everywhere else in
+        # this suite); the enable mode is the restored ownership state.
+        result = thermal(inde_state, launcher_stub, "manual-max", "off", env=inde_env)
+        assert result.returncode == 0 and "Manual maximum fan: Off" in result.stdout, \
+            (result.stdout, result.stderr)
+        restored = wait_until(lambda: read_fan(inde_gpu, 1) == (255, 2), timeout=15)
+        assert restored, ("manual off left the fan held at maximum while a backend "
+                          "was running at low temperature: %s" % (read_fan(inde_gpu, 1),))
+        snapshot = read_state(inde_state)
+        assert snapshot["manual"]["active"] is False
+        assert snapshot["intervention"].get("active") is not True, snapshot["intervention"]
+        assert any("fan intervention released for hwmon0" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+        # (2) Disabling protection reliably restores the owned settings even
+        # while the backend runs and a manual request is active.
+        result = thermal(inde_state, launcher_stub, "manual-max", "on", env=inde_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert wait_until(lambda: read_fan(inde_gpu, 1) == (255, 1), timeout=15), \
+            "the second manual request did not raise the fan"
+        result = thermal(inde_state, launcher_stub, "disable-config", env=inde_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        stopped = wait_until(lambda: process.poll() is not None, timeout=15)
+        assert stopped, "the monitor did not exit after protection was disabled"
+        assert read_fan(inde_gpu, 1) == (255, 2), \
+            "disabling protection did not restore the manual fan hold"
+    finally:
+        stop_monitor(process)
+
+    # (3) AI-only mode with unknown backend status at low temperature: the
+    # conservative unknown-status hold applies to a genuine automatic
+    # intervention only; it must never hold a manual-only request after
+    # manual off.
+    unk_dir = base / "v484-manual-unknown"
+    unk_hwmon, unk_gpu = v483_gpu(unk_dir, temps={1: {"input": 35000, "crit": 100000}})
+    unk_state = unk_dir / "state"
+    write_v483_config(unk_state, True, ["hwmon0"], dict(inde_policy), "ai-only")
+    (unk_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    unk_env = {"AWTARCHY_THERMAL_HWMON_ROOT": unk_hwmon,
+               "THERMAL_BACKEND_FIXTURE": unk_dir / "backends.json"}
+    process = start_monitor(unk_state, launcher_stub, env=unk_env)
+    try:
+        assert wait_until(lambda: (unk_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(unk_state, launcher_stub, "manual-max", "on", env=unk_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(unk_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        result = thermal(unk_state, launcher_stub, "manual-max", "off", env=unk_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        restored = wait_until(lambda: read_fan(unk_gpu, 1) == (255, 2), timeout=15)
+        assert restored, ("unknown backend status held a manual-only request "
+                          "after manual off: %s" % (read_fan(unk_gpu, 1),))
+    finally:
+        stop_monitor(process)
+
+    # (4) Any-workload mode at low temperature with a long cooldown: a
+    # manual-only request must release immediately on manual off. The
+    # temperature-hysteresis cooldown belongs to a genuine automatic
+    # intervention and must not fabricate one for a manual-only latch.
+    anym_dir = base / "v484-any-manual"
+    anym_hwmon, anym_gpu = v483_gpu(anym_dir, temps={1: {"input": 35000, "crit": 100000}})
+    anym_state = anym_dir / "state"
+    write_v483_config(anym_state, True, ["hwmon0"],
+                      dict(inde_policy, cooldown_seconds=30, release_margin=8), "any")
+    (anym_dir / "backends.json").write_text(json.dumps(running_backends()))
+    anym_env = {"AWTARCHY_THERMAL_HWMON_ROOT": anym_hwmon,
+                "THERMAL_BACKEND_FIXTURE": anym_dir / "backends.json"}
+    process = start_monitor(anym_state, launcher_stub, env=anym_env)
+    try:
+        assert wait_until(lambda: (anym_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(anym_state, launcher_stub, "manual-max", "on", env=anym_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(anym_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        result = thermal(anym_state, launcher_stub, "manual-max", "off", env=anym_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        restored = wait_until(lambda: read_fan(anym_gpu, 1) == (255, 2), timeout=15)
+        assert restored, ("any-mode manual off was held by a fabricated automatic "
+                          "cooldown: %s" % (read_fan(anym_gpu, 1),))
+    finally:
+        stop_monitor(process)
+
+    # (5) Overlapping interventions in any mode: a genuine automatic latch
+    # plus a manual request keeps the automatic hold after manual off and
+    # releases only through the temperature hysteresis.
+    ovl_dir = base / "v484-overlap"
+    ovl_hwmon, ovl_gpu = v483_gpu(ovl_dir, temps={1: {"input": 96000, "crit": 100000}})
+    ovl_state = ovl_dir / "state"
+    write_v483_config(ovl_state, True, ["hwmon0"],
+                      dict(inde_policy, cooldown_seconds=4, release_margin=8), "any")
+    (ovl_dir / "backends.json").write_text(json.dumps(running_backends()))
+    ovl_env = {"AWTARCHY_THERMAL_HWMON_ROOT": ovl_hwmon,
+               "THERMAL_BACKEND_FIXTURE": ovl_dir / "backends.json"}
+    process = start_monitor(ovl_state, launcher_stub, env=ovl_env)
+    try:
+        assert wait_until(lambda: read_fan(ovl_gpu, 1) == (255, 1), timeout=20), \
+            "general protection did not latch on temperature alone"
+        snapshot = read_state(ovl_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["auto"], entry
+        result = thermal(ovl_state, launcher_stub, "manual-max", "on", env=ovl_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        combined = wait_until(
+            lambda: ([item for item in (read_state(ovl_state) or {}).get("gpus", [])
+                      if item["id"] == "hwmon0"][0].get("sources") == ["auto", "manual"]),
+            timeout=10)
+        assert combined, "the manual request did not join the automatic latch"
+        result = thermal(ovl_state, launcher_stub, "manual-max", "off", env=ovl_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        # The genuine automatic intervention still holds the fans.
+        time.sleep(3)
+        assert read_fan(ovl_gpu, 1) == (255, 1), \
+            "manual off released the genuine automatic hold"
+        snapshot = read_state(ovl_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["auto"], entry
+        assert any("manual maximum fan request was turned off" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+        # Release only through the temperature hysteresis.
+        set_temp(ovl_gpu, 1, 80000)
+        released = wait_until(lambda: read_fan(ovl_gpu, 1) == (255, 2), timeout=25)
+        assert released, "the cooldown release never happened after manual off"
+        snapshot = read_state(ovl_state)
+        assert any("all sensors stayed at least 8°C below" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+    finally:
+        stop_monitor(process)
+
+    # (6) Restoration failure with a running backend: manual off releases
+    # the manual ownership, but a fan channel whose restore cannot be
+    # confirmed stays an honest unresolved recovery record (hardware
+    # unchanged, status reports the pending recovery) and is retried on the
+    # next monitor start instead of being dropped.
+    rfi_dir = base / "v484-restore-failure"
+    rfi_pci = rfi_dir / "pci" / "card0" / "0000:03:00.0"
+    rfi_pci.mkdir(parents=True)
+    rfi_hwmon = rfi_dir / "hwmon"
+    # A stable PCI identity exercises the privileged restore path exactly
+    # as on real hardware.
+    rfi_gpu = make_gpu(rfi_hwmon, "hwmon0", "amdgpu",
+                       temps={1: {"input": 35000, "crit": 100000}},
+                       fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                       device_target=rfi_pci)
+    rfi_state = rfi_dir / "state"
+    write_v483_config(rfi_state, True, ["hwmon0"], dict(inde_policy), "ai-only")
+    (rfi_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    # A fake sudo that always fails: the privileged restore cannot succeed
+    # while the fan files are read-only, mirroring a failed recovery.
+    rfi_bins = fake_sudo(rfi_dir / "bin", "exit 1\n")
+    rfi_env = {"AWTARCHY_THERMAL_HWMON_ROOT": rfi_hwmon,
+               "THERMAL_BACKEND_FIXTURE": rfi_dir / "backends.json",
+               "PATH": str(rfi_bins) + ":" + os.environ["PATH"]}
+    process = start_monitor(rfi_state, launcher_stub, env=rfi_env)
+    try:
+        assert wait_until(lambda: (rfi_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(rfi_state, launcher_stub, "manual-max", "on", env=rfi_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(rfi_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        # Take away write access so the restore cannot be confirmed.
+        (rfi_gpu / "pwm1").chmod(0o444)
+        (rfi_gpu / "pwm1_enable").chmod(0o444)
+        result = thermal(rfi_state, launcher_stub, "manual-max", "off", env=rfi_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        pending = wait_until(
+            lambda: any(record.get("status") == "unresolved"
+                        for record in intervention_channels(rfi_state)),
+            timeout=15)
+        assert pending, "the failed restore was not preserved as an unresolved record"
+        # The release summary reports the actual per-channel outcome instead
+        # of claiming a restoration that did not happen. The fixture carries a
+        # stable PCI identity, so the summary names the PCI address, not the
+        # hwmon directory.
+        honest = wait_until(
+            lambda: any("fan intervention released" in note
+                        and "preserved for retry" in note
+                        for note in (read_state(rfi_state) or {}).get("notes", [])),
+            timeout=15)
+        assert honest, "the release summary did not report the preserved record honestly"
+        # The hardware is unchanged and the CLI is honest about it.
+        assert read_fan(rfi_gpu, 1) == (255, 1), \
+            "the failed restore silently changed the fan"
+        assert "could not be confirmed restored" in result.stdout, result.stdout
+        status = thermal(rfi_state, launcher_stub, "status", env=rfi_env)
+        assert status.returncode == 0 and "Recovery pending" in status.stdout, \
+            status.stdout
+    finally:
+        stop_monitor(process)
+    # The record survives the monitor exit and is retried once the channel
+    # becomes writable again: the next monitor start restores it.
+    unresolved_records = [record for record in intervention_channels(rfi_state)
+                          if record.get("status") == "unresolved"]
+    assert unresolved_records, "the unresolved recovery record was dropped on monitor exit"
+    (rfi_gpu / "pwm1").chmod(0o644)
+    (rfi_gpu / "pwm1_enable").chmod(0o644)
+    process = start_monitor(rfi_state, launcher_stub, env=rfi_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    assert read_fan(rfi_gpu, 1) == (255, 2), \
+        "the preserved recovery record was never retried on the next monitor start"
+    snapshot = read_state(rfi_state)
+    assert snapshot["intervention"].get("active") is not True, snapshot["intervention"]
+    assert not [record for record in snapshot["intervention"]["channels"]
+                if record.get("status") == "unresolved"], snapshot["intervention"]
+    assert any("recovery was attempted" in note for note in snapshot["notes"]), \
+        snapshot["notes"]
+
+    # (7) AI-only mode: manual hold first at low temperature, then a
+    # sustained threshold exceedance. Automatic protection must acquire
+    # ownership once the debounce window matures — the manual latch must not
+    # blind the thermal trigger — and turning the manual request off must not
+    # drop the genuinely triggered automatic latch. (Reported defect:
+    # automatic protection never acquired while a manual hold was active, so
+    # manual off released the fans despite sustained high temperatures.)
+    acq_dir = base / "v484-auto-acquire"
+    acq_hwmon, acq_gpu = v483_gpu(acq_dir, temps={1: {"input": 35000, "crit": 100000}})
+    acq_state = acq_dir / "state"
+    write_v483_config(acq_state, True, ["hwmon0"], dict(inde_policy), "ai-only")
+    acq_backends = acq_dir / "backends.json"
+    acq_backends.write_text(json.dumps(running_backends("ollama")))
+    acq_env = {"AWTARCHY_THERMAL_HWMON_ROOT": acq_hwmon,
+               "THERMAL_BACKEND_FIXTURE": acq_backends}
+    process = start_monitor(acq_state, launcher_stub, env=acq_env)
+    try:
+        assert wait_until(lambda: (acq_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(acq_state, launcher_stub, "manual-max", "on", env=acq_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(acq_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        # Sustained exceedance of the intervention threshold: automatic
+        # protection acquires ownership alongside the manual request.
+        set_temp(acq_gpu, 1, 96000)
+        acquired = wait_until(
+            lambda: ([item for item in (read_state(acq_state) or {}).get("gpus", [])
+                      if item["id"] == "hwmon0"][0].get("sources")
+                     == ["auto", "manual"]),
+            timeout=20)
+        assert acquired, ("automatic protection never acquired ownership while "
+                          "the manual hold was active")
+        snapshot = read_state(acq_state)
+        records = [item for item in snapshot["intervention"]["channels"]
+                   if item.get("status") == "latched"]
+        assert records and records[0].get("source") == "auto+manual", records
+        assert any("automatic protection acquired ownership" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+        # Acquisition records the source; it never rewrites the fan state.
+        assert read_fan(acq_gpu, 1) == (255, 1), "acquisition changed the fan state"
+        # Turning the manual request off must not drop the genuine automatic
+        # latch while the sustained trigger still warrants it.
+        result = thermal(acq_state, launcher_stub, "manual-max", "off", env=acq_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        time.sleep(3)
+        assert read_fan(acq_gpu, 1) == (255, 1), \
+            "manual off released the fans despite the sustained automatic trigger"
+        snapshot = read_state(acq_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["auto"], entry
+        assert any("manual maximum fan request was turned off" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+        # The AI-only release still works once the workload is gone.
+        acq_backends.write_text(json.dumps(running_backends()))
+        released = wait_until(lambda: read_fan(acq_gpu, 1) == (255, 2), timeout=20)
+        assert released, \
+            "AI-only release failed after acquisition during a manual hold"
+    finally:
+        stop_monitor(process)
+
+    # (8) Any-workload mode: the same acquisition defect applied to the
+    # temperature-alone decision. Manual hold at low temperature, then
+    # sustained exceedance with no backend at all: automatic protection
+    # acquires on temperature alone, manual off keeps the automatic hold, and
+    # release happens only through the temperature hysteresis.
+    acq2_dir = base / "v484-auto-acquire-any"
+    acq2_hwmon, acq2_gpu = v483_gpu(acq2_dir, temps={1: {"input": 35000, "crit": 100000}})
+    acq2_state = acq2_dir / "state"
+    write_v483_config(acq2_state, True, ["hwmon0"],
+                      dict(inde_policy, cooldown_seconds=4, release_margin=8), "any")
+    (acq2_dir / "backends.json").write_text(json.dumps(running_backends()))
+    acq2_env = {"AWTARCHY_THERMAL_HWMON_ROOT": acq2_hwmon,
+                "THERMAL_BACKEND_FIXTURE": acq2_dir / "backends.json"}
+    process = start_monitor(acq2_state, launcher_stub, env=acq2_env)
+    try:
+        assert wait_until(lambda: (acq2_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(acq2_state, launcher_stub, "manual-max", "on", env=acq2_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(acq2_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        set_temp(acq2_gpu, 1, 96000)
+        acquired = wait_until(
+            lambda: ([item for item in (read_state(acq2_state) or {}).get("gpus", [])
+                      if item["id"] == "hwmon0"][0].get("sources")
+                     == ["auto", "manual"]),
+            timeout=20)
+        assert acquired, ("any-mode automatic protection never acquired ownership "
+                          "while the manual hold was active")
+        result = thermal(acq2_state, launcher_stub, "manual-max", "off", env=acq2_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        time.sleep(3)
+        assert read_fan(acq2_gpu, 1) == (255, 1), \
+            "any-mode manual off released the genuine automatic hold"
+        snapshot = read_state(acq2_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry["sources"] == ["auto"], entry
+        # Release only through the temperature hysteresis.
+        set_temp(acq2_gpu, 1, 80000)
+        released = wait_until(lambda: read_fan(acq2_gpu, 1) == (255, 2), timeout=25)
+        assert released, "the cooldown release never happened after acquisition"
+        snapshot = read_state(acq2_state)
+        assert any("all sensors stayed at least 8°C below" in note
+                   for note in snapshot["notes"]), snapshot["notes"]
+    finally:
+        stop_monitor(process)
+
+    # (9) A latched channel whose fan state is unreadable stays held and its
+    # record stays actionable (fail closed); once the state becomes readable
+    # again and a confirmed external mismatch is observed, the channel settles
+    # as external without being overwritten.
+    unl_dir = base / "v484-unreadable-held"
+    unl_hwmon, unl_gpu = v483_gpu(unl_dir, temps={1: {"input": 35000, "crit": 100000}})
+    unl_state = unl_dir / "state"
+    write_v483_config(unl_state, True, ["hwmon0"], dict(inde_policy), "ai-only")
+    (unl_dir / "backends.json").write_text(json.dumps(running_backends("ollama")))
+    unl_env = {"AWTARCHY_THERMAL_HWMON_ROOT": unl_hwmon,
+               "THERMAL_BACKEND_FIXTURE": unl_dir / "backends.json"}
+    process = start_monitor(unl_state, launcher_stub, env=unl_env)
+    try:
+        assert wait_until(lambda: (unl_state / "monitor.pid").exists(), timeout=10)
+        result = thermal(unl_state, launcher_stub, "manual-max", "on", env=unl_env)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert read_fan(unl_gpu, 1) == (255, 1), "manual max did not raise the fan"
+        # Unreadable fan state must never settle the record: the channel stays
+        # held and the record stays actionable across multiple cycles.
+        (unl_gpu / "pwm1").chmod(0o000)
+        (unl_gpu / "pwm1_enable").chmod(0o000)
+        time.sleep(5)
+        records = [item for item in intervention_channels(unl_state)
+                   if item.get("status") == "latched"]
+        assert records, ("an unreadable fan state settled the held record: %s"
+                         % intervention_channels(unl_state))
+        # Readable again, and a confirmed external mismatch: settle without
+        # overwriting the foreign setting.
+        (unl_gpu / "pwm1").chmod(0o644)
+        (unl_gpu / "pwm1_enable").chmod(0o644)
+        set_fan(unl_gpu, 1, 120, 1)
+        settled = wait_until(
+            lambda: any(item.get("status") == "external"
+                        for item in intervention_channels(unl_state)),
+            timeout=20)
+        assert settled, "the confirmed external mismatch never settled"
+        assert read_fan(unl_gpu, 1) == (120, 1), \
+            "external settlement overwrote the foreign fan setting"
+    finally:
+        stop_monitor(process)
+
+    # hold-state: the menu label data source distinguishes the requested fan
+    # mode from verified hardware control. The cached record alone is never
+    # trusted: every claimed hold must verify against the live sysfs state of
+    # the GPU resolved by verified PCI identity, and a PCI identity that does
+    # not resolve must never fall back to a possibly reassigned hwmon device.
+    hs_dir = base / "hold-state"
+    hs_hwmon = hs_dir / "hwmon"
+    hs_gpu = make_gpu(hs_hwmon, "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}},
+                      device_target=str(base / "fake-bus" / "0000:03:00.0"))
+    hs_state = hs_dir / "state"
+    write_v483_config(hs_state, True, ["hwmon0"], dict(inde_policy), "ai-only")
+    hs_env = {"AWTARCHY_THERMAL_HWMON_ROOT": hs_hwmon}
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and result.stdout.strip() == "Free", \
+        (result.stdout, result.stderr)
+
+    def hs_record(status="latched", source="manual", pci="0000:03:00.0",
+                  gpu_id="hwmon0", directory=None):
+        return {"schema": 2, "intervention": {"active": status != "restored",
+                                              "channels": [
+            {"pci": pci, "gpu_id": gpu_id,
+             "directory": str(directory or hs_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": status, "source": source}]}}
+
+    # A stale latched record whose fan has actually returned to firmware
+    # control is never a confirmed hold: the cache claim is refuted by the
+    # live hardware, so report unverified instead of falsely Holding.
+    (hs_state / "state.json").write_text(json.dumps(hs_record()))
+    assert read_fan(hs_gpu, 1) == (87, 2), "fixture fan must start free"
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and "Unverified (hold not confirmed)" \
+        in result.stdout and "Holding" not in result.stdout, \
+        (result.stdout, result.stderr)
+
+    # The same record verified against live hardware that really holds the
+    # channel is a confirmed hold. The label uses the stable PCI identity.
+    set_fan(hs_gpu, 1, 255, 1)
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and "Holding (0000:03:00.0)" in result.stdout, \
+        (result.stdout, result.stderr)
+    # A verified hold alongside an unresolved recovery record reports both
+    # honestly instead of dropping the pending recovery.
+    (hs_state / "state.json").write_text(json.dumps(
+        {"schema": 2, "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(hs_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual"},
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(hs_gpu), "channel": 2,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "unresolved", "source": "auto"}]}}))
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 \
+        and "Holding (0000:03:00.0); recovery pending" in result.stdout, \
+        (result.stdout, result.stderr)
+
+    # An unresolved-only record reports honest uncertainty, not a hold.
+    (hs_state / "state.json").write_text(json.dumps(hs_record(status="unresolved",
+                                                              source="auto")))
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and "Unverified (recovery pending)" \
+        in result.stdout, (result.stdout, result.stderr)
+
+    # Settled records (restored or externally owned) are not holds.
+    set_fan(hs_gpu, 1, 87, 2)
+    (hs_state / "state.json").write_text(json.dumps(hs_record(status="restored",
+                                                              source="auto")))
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and result.stdout.strip() == "Free", \
+        (result.stdout, result.stderr)
+    (hs_state / "state.json").write_text(json.dumps(hs_record(status="external",
+                                                              source="auto")))
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and result.stdout.strip() == "Free", \
+        (result.stdout, result.stderr)
+
+    # Unreadable fan state can never confirm a hold: fail closed to
+    # unverified, never a claimed or denied hold.
+    (hs_state / "state.json").write_text(json.dumps(hs_record()))
+    set_fan(hs_gpu, 1, 255, 1)
+    (hs_gpu / "pwm1").chmod(0o000)
+    (hs_gpu / "pwm1_enable").chmod(0o000)
+    try:
+        result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    finally:
+        (hs_gpu / "pwm1").chmod(0o644)
+        (hs_gpu / "pwm1_enable").chmod(0o644)
+    assert result.returncode == 0 and "Unverified (hold not confirmed)" \
+        in result.stdout and "Holding" not in result.stdout, \
+        (result.stdout, result.stderr)
+    set_fan(hs_gpu, 1, 87, 2)
+
+    # A PCI identity that does not resolve must never fall back to the
+    # recorded hwmon id: after renumbering, that id can belong to a different
+    # device, so verifying the channel against it would confirm or refute the
+    # wrong hardware. The resolvable gpu_id and the held fixture fan must not
+    # turn this into a confirmed hold.
+    set_fan(hs_gpu, 1, 255, 1)
+    (hs_state / "state.json").write_text(json.dumps(
+        hs_record(pci="0000:9999:99:99.0")))
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and "Unverified (hold not confirmed)" \
+        in result.stdout and "Holding" not in result.stdout, \
+        (result.stdout, result.stderr)
+
+    # Missing state with live manual fan control: a selected GPU fan in
+    # manual PWM at its documented maximum with no records or request at all
+    # could be a hold whose records were lost. That is ambiguous and must
+    # never report a false Free.
+    (hs_state / "state.json").unlink()
+    set_fan(hs_gpu, 1, 255, 1)
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 \
+        and "Unverified (manual fan control observed)" in result.stdout \
+        and "Free" not in result.stdout, (result.stdout, result.stderr)
+    # Manual control below the documented maximum is not this feature's
+    # fingerprint (it only holds at the maximum): honest Free.
+    set_fan(hs_gpu, 1, 87, 1)
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and result.stdout.strip() == "Free", \
+        (result.stdout, result.stderr)
+    # Settled records are authoritative evidence of non-hold: the hardware
+    # scan must not contradict a settled (restored/external) settlement.
+    set_fan(hs_gpu, 1, 255, 1)
+    (hs_state / "state.json").write_text(json.dumps(
+        hs_record(status="external", source="auto")))
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and result.stdout.strip() == "Free", \
+        (result.stdout, result.stderr)
+    set_fan(hs_gpu, 1, 87, 2)
+    (hs_state / "state.json").unlink()
+
+    # manual-max status verifies the cached "held" claim against live
+    # hardware before reporting it: the menu's Maximum (held) label must
+    # never rest on an unverified record.
+    set_fan(hs_gpu, 1, 255, 1)
+    (hs_state / "state.json").write_text(json.dumps(
+        {"schema": 2,
+         "manual": {"requested": True, "active": True, "gpus": ["hwmon0"]},
+         "intervention": {"active": True, "channels": [
+             {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+              "directory": str(hs_gpu), "channel": 1,
+              "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+              "status": "latched", "source": "manual"}]}}))
+    result = thermal(hs_state, launcher_stub, "manual-max", "status", env=hs_env)
+    assert result.returncode == 0 \
+        and "On (held at the documented maximum" in result.stdout, \
+        (result.stdout, result.stderr)
+    # The same cached claim refuted by live hardware: never "held".
+    set_fan(hs_gpu, 1, 87, 2)
+    result = thermal(hs_state, launcher_stub, "manual-max", "status", env=hs_env)
+    assert result.returncode == 0 and "On (not verified" in result.stdout \
+        and "held" not in result.stdout, (result.stdout, result.stderr)
+    set_fan(hs_gpu, 1, 87, 2)
+
+    # The menu label itself is exercised as the installed command runs it:
+    # the real bash label function driving the real embedded program against
+    # fixture state, not a source-text assertion.
+    def bash_function(name):
+        lines = CLI.read_text(encoding="utf-8").splitlines(keepends=True)
+        out = []
+        inside = False
+        for line in lines:
+            if not inside and line.startswith(name + "() {"):
+                inside = True
+            if inside:
+                out.append(line)
+                if line.rstrip("\n") == "}":
+                    break
+        assert out, "bash function not found: " + name
+        return "".join(out)
+
+    label_script = base / "label-harness.sh"
+    label_script.write_text(
+        "set -u\n"
+        "ai_thermal_dir() { printf '%s' \"$LABEL_STATE\"; }\n"
+        "ai_thermal_launcher() { printf '/bin/true'; }\n"
+        + bash_function("ai_thermal_source")
+        + bash_function("ai_thermal_python")
+        + bash_function("ai_thermal_fan_speed_label")
+        + "ai_thermal_fan_speed_label\n")
+
+    def menu_label(state_dir, hwmon_root):
+        environment = os.environ.copy()
+        environment.pop("AWTARCHY_THERMAL_HWMON_ROOT", None)
+        environment.update({"LABEL_STATE": str(state_dir),
+                            "AWTARCHY_THERMAL_HWMON_ROOT": str(hwmon_root)})
+        proc = subprocess.run(["bash", str(label_script)], env=environment,
+                              text=True, capture_output=True, timeout=30)
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        return proc.stdout.strip()
+
+    with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as stream:
+        live_boot = stream.read().strip()
+
+    # A manual request verified against held hardware: Maximum (held).
+    set_fan(hs_gpu, 1, 255, 1)
+    (hs_state / "state.json").write_text(json.dumps(
+        {"schema": 2,
+         "manual": {"requested": True, "active": True, "gpus": ["hwmon0"]},
+         "intervention": {"active": True, "channels": [
+             {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+              "directory": str(hs_gpu), "channel": 1,
+              "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+              "status": "latched", "source": "manual"}]}}))
+    (hs_state / "manual-max.json").write_text(json.dumps(
+        {"boot": live_boot, "requested": True, "updated": 1}))
+    assert menu_label(hs_state, hs_hwmon) == "Maximum (held)"
+    # A manual request whose hold cannot be verified: Maximum (unverified),
+    # never a claimed hold.
+    set_fan(hs_gpu, 1, 87, 2)
+    assert menu_label(hs_state, hs_hwmon) == "Maximum (unverified)"
+    # Requested but not yet applied: Maximum (applying).
+    (hs_state / "state.json").unlink()
+    assert menu_label(hs_state, hs_hwmon) == "Maximum (applying)"
+    # Automatic protection holding, no manual request: the label says
+    # protection holding, not firmware control.
+    (hs_state / "manual-max.json").unlink()
+    set_fan(hs_gpu, 1, 255, 1)
+    (hs_state / "state.json").write_text(json.dumps(
+        {"schema": 2, "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(hs_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "auto"}]}}))
+    assert menu_label(hs_state, hs_hwmon) == "Automatic (protection holding)"
+    # Lost hold: hardware in manual PWM at maximum with no records or
+    # request — ambiguous, never plain Automatic.
+    (hs_state / "state.json").unlink()
+    assert menu_label(hs_state, hs_hwmon) == "Automatic (protection unverified)"
+    # Clean firmware control with no evidence: plain Automatic.
+    set_fan(hs_gpu, 1, 87, 2)
+    assert menu_label(hs_state, hs_hwmon) == "Automatic"
+
+    # PCI identity resolves the live GPU even when the recorded directory is
+    # stale or wrong (hwmon renumbering): the record names a directory that
+    # does not exist, while the verified PCI identity resolves to the device
+    # that really holds the channel. The label uses the stable PCI identity.
+    hs2_dir = base / "hold-state-renumbered"
+    hs2_hwmon = hs2_dir / "hwmon"
+    hs2_gpu = make_gpu(hs2_hwmon, "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 255, "enable": 1,
+                                 "max": 255, "rpm": 2000}},
+                       device_target=str(base / "fake-bus"
+                                         / "0000:7777:03:00.0"))
+    hs2_state = hs2_dir / "state"
+    write_v483_config(hs2_state, True, ["hwmon0"], dict(inde_policy), "ai-only")
+    hs2_env = {"AWTARCHY_THERMAL_HWMON_ROOT": hs2_hwmon}
+    (hs2_state / "state.json").write_text(json.dumps(
+        {"schema": 2, "intervention": {"active": True, "channels": [
+            {"pci": "0000:7777:03:00.0", "gpu_id": "hwmon99",
+             "directory": str(hs2_hwmon / "hwmon99"), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual"}]}}))
+    result = thermal(hs2_state, launcher_stub, "hold-state", env=hs2_env)
+    assert result.returncode == 0 \
+        and "Holding (0000:7777:03:00.0)" in result.stdout, \
+        (result.stdout, result.stderr)
+
+    # A current-boot manual request with no records must never become a false
+    # Free: the monitor has not verified applying it, so report unverified.
+    (hs2_state / "state.json").unlink()
+    with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as stream:
+        live_boot = stream.read().strip()
+    (hs2_state / "manual-max.json").write_text(json.dumps(
+        {"boot": live_boot, "requested": True, "updated": 1}))
+    result = thermal(hs2_state, launcher_stub, "hold-state", env=hs2_env)
+    assert result.returncode == 0 and "Unverified (hold not confirmed)" \
+        in result.stdout and "Free" not in result.stdout, \
+        (result.stdout, result.stderr)
+    # A request from an earlier boot is never honored. Release the fixture
+    # fan first so this case isolates the boot-identity logic: with free
+    # firmware-controlled hardware and a stale request, report Free honestly.
+    # (Held hardware with no records or current request is the ambiguous
+    # lost-hold case, covered above.)
+    set_fan(hs2_gpu, 1, 87, 2)
+    (hs2_state / "manual-max.json").write_text(json.dumps(
+        {"boot": "00000000-0000-0000-0000-000000000000", "requested": True,
+         "updated": 1}))
+    result = thermal(hs2_state, launcher_stub, "hold-state", env=hs2_env)
+    assert result.returncode == 0 and result.stdout.strip() == "Free", \
+        (result.stdout, result.stderr)
+    (hs2_state / "manual-max.json").unlink()
+
+    # Disabled protection: unavailable, never a guessed state.
+    write_v483_config(hs_state, False, ["hwmon0"], dict(inde_policy), "ai-only")
+    result = thermal(hs_state, launcher_stub, "hold-state", env=hs_env)
+    assert result.returncode == 0 and result.stdout.strip() == "Unavailable", \
+        (result.stdout, result.stderr)
+
     # Fan self-test: one explicit bounded end-to-end verification through the
     # authorized path, with honest readback/RPM verification and restore.
     st_dir = base / "v483-selftest"
@@ -2773,11 +3771,21 @@ with tempfile.TemporaryDirectory() as temporary:
                             env=disp_env, text=True, capture_output=True, timeout=30)
     assert result.returncode != 0 and "Usage" in result.stdout + result.stderr
     # Menu wiring: both entry points exist and the thermal menu exposes the
-    # new controls (source-level guards against accidental unwiring).
+    # fan speed mode selector and the single protection toggle (source-level
+    # guards against accidental unwiring). The self-test is intentionally
+    # CLI-only and must not reappear as a menu entry.
     cli_text = CLI.read_text(encoding="utf-8")
     assert '"GPU thermal management" \\' in cli_text, "maintenance menu entry missing"
-    assert "Maximum fan speed [" in cli_text, "manual fan toggle menu entry missing"
-    assert '"Fan self-test"' in cli_text, "self-test menu entry missing"
+    assert "Fan speed: $(ai_thermal_fan_speed_label)" in cli_text, \
+        "fan speed mode menu entry missing"
+    assert "Protection [$(ai_thermal_protection_label)]" in cli_text, \
+        "protection toggle menu entry missing"
+    assert "ai_thermal_python hold-state" in cli_text, \
+        "fan speed label does not consult the actual hardware hold state"
+    assert '/usr/bin/python3 -I -B - "$(ai_thermal_dir)"' in cli_text, \
+        "embedded thermal program must be passed on stdin, never as one argv " \
+        "element (it exceeds the kernel's single-argument size limit)"
+    assert '"Fan self-test"' not in cli_text, "self-test must stay off the menu"
     assert "Workload protection: $(ai_thermal_workload_label)" in cli_text, \
         "workload mode menu entry missing"
     assert '"Advanced settings"' in cli_text, "advanced settings menu entry missing"

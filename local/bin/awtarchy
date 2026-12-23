@@ -6773,7 +6773,11 @@ ai_thermal_python() {
   # Read/compute and monitor actions run as the desktop user. The privileged
   # fan writer is only ever executed as a fixed argument to sudo -n by the
   # monitor; it never receives user-supplied config paths or executables.
-  /usr/bin/python3 -I -B -c "$(ai_thermal_source)" "$(ai_thermal_dir)" "$(ai_thermal_launcher)" "$@"
+  # The embedded program is passed on stdin rather than argv: it exceeds the
+  # kernel's single-argument size limit, and the source stays out of process
+  # listings.
+  /usr/bin/python3 -I -B - "$(ai_thermal_dir)" "$(ai_thermal_launcher)" "$@" \
+    <<<"$(ai_thermal_source)"
 }
 
 ai_thermal_launcher() {
@@ -7602,8 +7606,7 @@ ai_thermal_help() {
     "• Live temperatures are read-only and available even with protection off." \
     "• When enabled, supported AMD GPU fans can run at maximum when temperatures approach their hardware limits: during local AI use in AI-only mode, or for any workload (gaming, rendering, AI) in general mode." \
     "• The main view shows each sensor's actual Celsius warn and max-fan temperatures; the raw hardware offsets live under Advanced settings." \
-    "• Maximum fan speed is also available as an explicit manual toggle; it is independent of temperature, restores your previous fan settings when turned off, and is never re-applied after a reboot." \
-    "• A confirmed fan self-test verifies the authorized fan path, readback and spin-up RPM within a bounded hold, then restores; it never requires artificial overheating." \
+    "• Fan speed is a mode selector: Automatic leaves the fans to firmware control unless automatic protection is holding them (the menu label shows which state applies), and Maximum holds them at the documented maximum for the session. Maximum is independent of temperature, restores your previous fan settings when released, and is never re-applied after a reboot." \
     "• Monitoring runs as a user systemd service installed with your consent; it survives reboots, logouts and crashes, and failed or stale monitoring is reported instead of hidden." \
     "• Original settings are restored when protection releases, is disabled, or the monitor stops, provided Awtarchy still controls the fans; external fan control is never fought." \
     "• Other GPU hardware is monitoring-only. Maximum fan speed is not a guarantee of safe temperatures." "" \
@@ -7632,44 +7635,95 @@ ai_thermal_workload_label() {
   esac
 }
 
-ai_thermal_fan_max_label() {
-  # Short menu label for the manual maximum fan toggle. Unavailable states
-  # (protection disabled, monitor not running) report Off honestly.
-  local status
-  status="$(ai_thermal_python manual-max status 2>/dev/null)" || { printf 'Off\n'; return 0; }
-  if [[ $status == Manual\ maximum\ fan:\ On* ]]; then
-    printf 'On\n'
+ai_thermal_protection_label() {
+  # Short menu label for the protection toggle. Enabled* reflects the
+  # configured state; the live header shows monitor health separately.
+  # Unavailable states report honestly instead of guessing.
+  local summary
+  summary="$(ai_thermal_summary 2>/dev/null)" || { printf 'Unavailable\n'; return 0; }
+  case "$summary" in
+    Enabled*) printf 'Enabled\n' ;;
+    Disabled|"Not configured") printf 'Disabled\n' ;;
+    *) printf 'Unavailable\n' ;;
+  esac
+}
+
+ai_thermal_fan_speed_label() {
+  # Short menu label for the fan speed mode. The requested mode and the
+  # actual hardware control are distinguished: a maximum request that has
+  # not been applied yet reports "applying", one whose hold cannot be
+  # verified against live hardware reports "unverified", and plain
+  # "Automatic" (firmware control) is only claimed when no hold is active —
+  # while automatic protection is actually holding the fans at maximum, the
+  # label says so instead of implying firmware control.
+  local status hold
+  status="$(ai_thermal_python manual-max status 2>/dev/null)" || { printf 'Automatic\n'; return 0; }
+  if [[ $status == "Manual maximum fan: On (held"* ]]; then
+    printf 'Maximum (held)\n'
+  elif [[ $status == "Manual maximum fan: On (not verified"* ]]; then
+    printf 'Maximum (unverified)\n'
+  elif [[ $status == "Manual maximum fan: On"* ]]; then
+    printf 'Maximum (applying)\n'
   else
-    printf 'Off\n'
+    hold="$(ai_thermal_python hold-state 2>/dev/null)" || { printf 'Automatic\n'; return 0; }
+    case "$hold" in
+      Holding*) printf 'Automatic (protection holding)\n' ;;
+      Unverified*) printf 'Automatic (protection unverified)\n' ;;
+      *) printf 'Automatic\n' ;;
+    esac
   fi
 }
 
-ai_thermal_fan_max_toggle() {
-  # Manual maximum fan speed: an explicit session toggle, independent of
-  # temperature and workload. It uses the same restricted authorized fan path
-  # as automatic protection, verifies readback and RPM through the monitor,
-  # and restores the previous settings when turned off. It is never
-  # re-applied automatically after a reboot or a fresh enable.
-  local status
+ai_thermal_fan_speed_menu() {
+  # Fan speed mode selector. Automatic leaves the fans to firmware control by
+  # releasing any Awtarchy hold; Maximum holds them at the documented maximum
+  # for the session. Both apply immediately through the existing authorized
+  # path with no extra confirmation. A clean toggle relies on the menu redraw
+  # to show the new state; only errors pause so their message can be read.
+  # Automatic never fights external fan control or an active automatic thermal
+  # hold; it releases this feature's own hold. The title distinguishes the
+  # requested mode from the actual hardware control (for example, the mode
+  # stays Automatic while protection holds the fans at maximum).
+  local status label default choice requested
   if ! status="$(ai_thermal_python manual-max status 2>/dev/null)"; then
-    log "The manual maximum fan toggle requires enabled protection and a running monitor."
-    return 1
-  fi
-  if [[ $status == Manual\ maximum\ fan:\ On* ]]; then
-    ai_thermal_python manual-max off || log "The manual maximum fan toggle could not be turned off."
+    log "Fan speed control requires enabled protection and a running monitor."
+    pause_menu
     return 0
   fi
-  ai_confirm "Turn on maximum fan speed now? The selected GPU's fans will be raised to their documented maximum immediately, regardless of temperature or workload, until you turn it off, disable protection, or restart. Maximum fan speed cannot guarantee safe temperatures." || return 0
-  ai_thermal_python manual-max on || log "The manual maximum fan request could not be applied."
+  requested=false
+  [[ $status == "Manual maximum fan: On"* ]] && requested=true
+  label="$(ai_thermal_fan_speed_label)"
+  default=0
+  [[ $requested == true ]] && default=1
+  choice="$(single_select_menu "Fan speed (current: $label)" "$default" \
+    "Automatic (firmware control)" \
+    "Maximum (held at the documented maximum)" \
+    "Back")" || return 0
+  case "$choice" in
+    0)
+      if [[ $requested == true ]]; then
+        ai_thermal_python manual-max off || { log "The fans could not be returned to automatic control."; pause_menu; }
+      fi ;;
+    1)
+      if [[ $requested != true ]]; then
+        ai_thermal_python manual-max on || { log "The maximum fan speed request could not be applied."; pause_menu; }
+      fi ;;
+    *) return 0 ;;
+  esac
 }
 
-ai_thermal_selftest_menu() {
-  # Explicitly confirmed, time-limited fan self-test through the authorized
-  # path. Never requires artificial overheating; skipped honestly when another
-  # fan intervention or the manual maximum fan is already active.
-  ai_confirm "Run a fan self-test? This raises the selected GPU's fans to their documented maximum for about 10 seconds, verifies the authorized fan path, fan readback and spin-up RPM, then restores the previous settings. It never overheats the GPU on purpose, and it is skipped if another fan intervention or the manual maximum fan is already active." || return 0
-  clear_screen
-  ai_thermal_python fan-self-test start || log "The fan self-test did not complete."
+ai_thermal_protection_toggle() {
+  # Single protection toggle: flips between the existing enable setup and the
+  # disable flow based on the configured state. Enabling keeps its consent and
+  # sudo staging (it installs the monitoring service); disabling keeps its
+  # confirmation because it stops protection and revokes the fan privilege.
+  # A clean toggle relies on the menu redraw; only failures pause so their
+  # message can be read.
+  if [[ $(ai_thermal_protection_label) == Enabled ]]; then
+    (ai_thermal_disable) || { log "Protection not disabled."; pause_menu; }
+  else
+    (ai_thermal_enable) || { log "Protection not enabled."; pause_menu; }
+  fi
 }
 
 ai_thermal_workload_menu() {
@@ -7691,7 +7745,7 @@ ai_thermal_workload_menu() {
   if [[ $new_mode == any && $current_raw != any ]]; then
     ai_confirm "Expand GPU thermal protection to all workloads? Protection will then act on the temperature thresholds for ANY workload - gaming, rendering, AI inference - not just detected AI backends. Where a selected GPU has fan control, its fans will be raised to the documented maximum. Your GPU selection and thresholds are preserved." || return 0
   fi
-  ai_thermal_python workload-mode set "$new_mode" || log "The workload protection mode was not changed."
+  ai_thermal_python workload-mode set "$new_mode" || { log "The workload protection mode was not changed."; pause_menu; }
 }
 
 ai_thermal_menu() {
@@ -7701,26 +7755,28 @@ ai_thermal_menu() {
   while true; do
     MENU_LIVE_TITLE=ai_thermal_live_title menu_choose choice ai-thermal "GPU thermal management" 0 \
       "Detailed status / diagnostics" \
-      "Maximum fan speed [$(ai_thermal_fan_max_label)]" \
-      "Fan self-test" \
-      "Enable protection" "Disable protection" \
+      "Fan speed: $(ai_thermal_fan_speed_label)" \
+      "Protection [$(ai_thermal_protection_label)]" \
       "Workload protection: $(ai_thermal_workload_label)" \
       "Monitoring persistence [$(ai_thermal_persist status)]" \
       "Advanced settings" "How this works" "Back" || return 0
     clear_screen
     case "$choice" in
       0) (ai_thermal_python status) || log "Thermal status unavailable." ;;
-      1) ai_thermal_fan_max_toggle ;;
-      2) ai_thermal_selftest_menu ;;
-      3) (ai_thermal_enable) || log "Protection not enabled." ;;
-      4) (ai_thermal_disable) || log "Protection not disabled." ;;
-      5) ai_thermal_workload_menu ;;
-      6) ai_thermal_persist_toggle ;;
-      7) ai_thermal_policy_menu ;;
-      8) ai_thermal_help ;;
+      1) ai_thermal_fan_speed_menu ;;
+      2) ai_thermal_protection_toggle ;;
+      3) ai_thermal_workload_menu ;;
+      4) ai_thermal_persist_toggle ;;
+      5) ai_thermal_policy_menu ;;
+      6) ai_thermal_help ;;
       *) return 0 ;;
     esac
-    pause_menu
+    # Toggles redraw immediately with the updated state; views that print
+    # output pause so it can be read before the menu redraws.
+    case "$choice" in
+      1|2|3|4) ;;
+      *) pause_menu ;;
+    esac
   done
 }
 
@@ -7729,6 +7785,7 @@ ai_thermal_cli() {
     "") [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] || die "Use awtarchy ai thermal status|enable|disable|policy|backends."; ai_thermal_menu ;;
     status) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_python status ;;
     summary) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_summary ;;
+    hold-state) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_python hold-state ;;
     backends) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_backends ;;
     bar) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_python bar ;;
     live) (( $# == 1 )) || die "Unexpected arguments."; ai_thermal_python live ;;
@@ -7780,7 +7837,7 @@ ai_thermal_cli() {
       # is harmless and bounded by the saved configuration.
       shift
       ai_thermal_python monitor "$@" ;;
-    *) die "Usage: awtarchy ai thermal [status|enable|disable|policy|workload-mode|manual-max|self-test|persist|backends]" ;;
+    *) die "Usage: awtarchy ai thermal [status|summary|hold-state|enable|disable|policy|workload-mode|manual-max|self-test|persist|backends]" ;;
   esac
 }
 
@@ -7874,6 +7931,14 @@ LOCK_NAME = "journal.lock"
 # pending (owned) records survive journal maintenance.
 SETTLED_STATUSES = ("restored", "released")
 MAX_RESOLVED_ENTRIES = 64
+# Ownership is never decided by a single instant. amdgpu/SMU sysfs reads can
+# transiently report stale PWM or mode values under load, and a settled release
+# is permanent until protection is explicitly enabled again. A mismatching
+# ownership read is therefore re-confirmed over a short bounded window before
+# ownership is reported lost; genuine external fan control stays mismatched and
+# is still released. Unreadable state always fails closed.
+OWNERSHIP_CONFIRM_RETRIES = 3
+OWNERSHIP_RETRY_INTERVAL = 0.5
 
 
 def result(ok, **fields):
@@ -7897,6 +7962,46 @@ def write_int(path, value):
         return True
     except OSError:
         return False
+
+
+def owned_fingerprint(pwm, enable, target, original_pwm, original_enable):
+    # The ownership fingerprints this feature's own writes can produce: manual
+    # mode (1) at exactly the intervened target, or this feature's own
+    # partial-write fingerprint (manual mode at the recorded original PWM,
+    # which can only come from the enable write succeeding while the PWM write
+    # failed). Anything else is not owned by this feature.
+    if not (isinstance(target, int) and 0 <= target <= 255):
+        return False
+    fully_owned = enable == 1 and pwm == target
+    partial_own = (enable == 1 and pwm == original_pwm
+                   and original_enable in (0, 2))
+    return fully_owned or partial_own
+
+
+def confirm_ownership(pwm_path, enable_path, target, original_pwm, original_enable):
+    # Confirm channel ownership with persistent evidence. A mismatching sample
+    # is re-read over a short bounded window before ownership is reported lost,
+    # so one transient driver/SMU read can never strand a channel through a
+    # permanent release. Unreadable state is never evidence of external
+    # ownership: it fails closed. Returns (verdict, pwm, enable) with verdict
+    # in owned/mismatch/unreadable.
+    current_pwm = read_int(pwm_path)
+    current_enable = read_int(enable_path)
+    if current_pwm is None or current_enable is None:
+        return ("unreadable", current_pwm, current_enable)
+    if owned_fingerprint(current_pwm, current_enable, target,
+                         original_pwm, original_enable):
+        return ("owned", current_pwm, current_enable)
+    for _ in range(OWNERSHIP_CONFIRM_RETRIES):
+        time.sleep(OWNERSHIP_RETRY_INTERVAL)
+        current_pwm = read_int(pwm_path)
+        current_enable = read_int(enable_path)
+        if current_pwm is None or current_enable is None:
+            return ("unreadable", current_pwm, current_enable)
+        if owned_fingerprint(current_pwm, current_enable, target,
+                             original_pwm, original_enable):
+            return ("owned", current_pwm, current_enable)
+    return ("mismatch", current_pwm, current_enable)
 
 
 def normalize_pci(value):
@@ -8179,30 +8284,25 @@ def write_max(directory, channel, expected_pci, journal_dir=JOURNAL_DIR,
                         "error": ("an existing recovery record is invalid; it was "
                                   "preserved and the fan write was not attempted")}
             # A journal status alone is never ownership proof: re-verify the
-            # actual fan state under the lock before re-intervening. The
-            # channel counts as actually owned only at manual mode (1) at the
-            # previously verified target, or at this feature's own partial-write
-            # fingerprint (manual mode at the recorded original PWM with an
-            # original mode of 0 or 2) — exactly the ownership fingerprints
-            # restore_channel uses. Unreadable state fails closed and preserves
-            # the record; anything else means external fan control took the
-            # channel, so the pending record is released without overwriting,
-            # fighting or re-acquiring the external change.
+            # actual fan state under the lock before re-intervening, using the
+            # same persistent-evidence confirmation as restore_channel (see
+            # confirm_ownership), so one transient sysfs read can never release
+            # a genuinely owned channel. Unreadable state fails closed and
+            # preserves the record; a persistently mismatching channel means
+            # external fan control took it, so the pending record is released
+            # without overwriting, fighting or re-acquiring the external change.
             prior_target = prior.get("target_pwm")
-            live_enable = read_int(enable_path)
-            live_pwm = read_int(pwm_path)
-            if live_enable is None or live_pwm is None:
-                return {"ok": False,
-                        "error": ("fan state is unreadable; the pending recovery "
-                                  "record was preserved and the fan write was not attempted")}
             if not (isinstance(prior_target, int) and 0 <= prior_target <= 255):
                 return {"ok": False,
                         "error": ("the existing recovery record is invalid; it was "
                                   "preserved and the fan write was not attempted")}
-            fully_owned = live_enable == 1 and live_pwm == prior_target
-            partial_own = (live_enable == 1 and live_pwm == original_pwm
-                           and original_enable in (0, 2))
-            if not (fully_owned or partial_own):
+            verdict, live_pwm, live_enable = confirm_ownership(
+                pwm_path, enable_path, prior_target, original_pwm, original_enable)
+            if verdict == "unreadable":
+                return {"ok": False,
+                        "error": ("fan state is unreadable; the pending recovery "
+                                  "record was preserved and the fan write was not attempted")}
+            if verdict == "mismatch":
                 prior["status"] = "released"
                 prior["restored_at"] = int(time.time())
                 try:
@@ -8212,6 +8312,8 @@ def write_max(directory, channel, expected_pci, journal_dir=JOURNAL_DIR,
                             "error": ("external fan ownership detected but the release "
                                       "could not be journaled")}
                 return {"ok": False, "released": True,
+                        "observed_pwm": live_pwm, "observed_enable": live_enable,
+                        "journal_target": prior_target,
                         "error": ("external fan ownership detected on this channel; it "
                                   "was released without being overwritten")}
         else:
@@ -8243,20 +8345,31 @@ def write_max(directory, channel, expected_pci, journal_dir=JOURNAL_DIR,
                     "original_enable": original_enable, "original_pwm": original_pwm}
         # Record the verified readback as the ownership target when hardware
         # clamps the requested maximum, so the restore ownership check matches
-        # the channel's actual intervened state. A failed re-journal keeps the
-        # requested target; that only ever releases instead of restoring.
+        # the channel's actual intervened state. A single post-write read can
+        # transiently report the pre-write duty, and journaling that transient
+        # would strand restoration against a corrupted target, so the clamp
+        # value is only journaled when a spaced second read confirms it. A
+        # failed or unconfirmed re-journal keeps the requested target; that
+        # only ever releases instead of restoring.
         verified_pwm = read_int(pwm_path)
+        target_pwm = verified_pwm if isinstance(verified_pwm, int) else maximum
         if isinstance(verified_pwm, int) and verified_pwm != maximum:
-            entry = find_entry(entries, pci, channel)
-            if entry is not None:
-                entry["target_pwm"] = verified_pwm
-                try:
-                    save_journal(journal_dir, entries)
-                except OSError:
-                    pass
+            time.sleep(OWNERSHIP_RETRY_INTERVAL)
+            confirmed_pwm = read_int(pwm_path)
+            if confirmed_pwm == verified_pwm:
+                target_pwm = confirmed_pwm
+                entry = find_entry(entries, pci, channel)
+                if entry is not None:
+                    entry["target_pwm"] = confirmed_pwm
+                    try:
+                        save_journal(journal_dir, entries)
+                    except OSError:
+                        pass
+            else:
+                target_pwm = maximum
         return {"ok": True, "original_enable": original_enable,
                 "original_pwm": original_pwm,
-                "target_pwm": verified_pwm if isinstance(verified_pwm, int) else maximum,
+                "target_pwm": target_pwm,
                 "readback_enable": read_int(enable_path),
                 "readback_pwm": verified_pwm}
     finally:
@@ -8319,30 +8432,26 @@ def restore_channel(directory, channel, expected_pci, journal_dir=JOURNAL_DIR,
                 or not isinstance(original_enable, int) or original_enable not in (0, 1, 2)):
             return {"ok": False,
                     "error": "the recorded intervention is invalid; the record was preserved"}
-        # Unreadable fan state is not evidence of external ownership: it must
-        # never release the pending recovery record. Fail closed and preserve
-        # the record so the restoration is retried.
-        current_enable = read_int(enable_path)
-        current_pwm = read_int(pwm_path)
-        if current_enable is None or current_pwm is None:
-            return {"ok": False,
-                    "error": ("fan state is unreadable; recovery was not attempted and the "
-                              "record was preserved")}
         # Ownership check: restore only while this feature still owns the
-        # channel, meaning manual mode (1) at exactly the intervened target,
-        # or the exact fingerprint of this feature's own partial write (manual
-        # mode at the recorded original PWM, which can only come from the
-        # enable write succeeding while the PWM write failed). Anything else
-        # (external fan control, firmware, an unrelated state) is released
-        # without overwriting, never fought or re-acquired.
+        # channel. Ownership is confirmed with persistent evidence (see
+        # confirm_ownership): a single transient sysfs mismatch can never
+        # strand a channel through a permanent release. Unreadable fan state
+        # is not evidence of external ownership: it fails closed and preserves
+        # the record so the restoration is retried. A channel that persistently
+        # sits outside this feature's ownership fingerprints (external fan
+        # control, firmware, an unrelated state) is released without
+        # overwriting, never fought or re-acquired.
         target = entry.get("target_pwm")
         if not isinstance(target, int) or not 0 <= target <= 255:
             return {"ok": False,
                     "error": "the recorded intervention is invalid; the record was preserved"}
-        fully_owned = current_enable == 1 and current_pwm == target
-        partial_own = (current_enable == 1 and current_pwm == original_pwm
-                       and original_enable in (0, 2))
-        if not (fully_owned or partial_own):
+        verdict, current_pwm, current_enable = confirm_ownership(
+            pwm_path, enable_path, target, original_pwm, original_enable)
+        if verdict == "unreadable":
+            return {"ok": False,
+                    "error": ("fan state is unreadable; recovery was not attempted and the "
+                              "record was preserved")}
+        if verdict == "mismatch":
             entry["status"] = "released"
             entry["restored_at"] = int(time.time())
             try:
@@ -8351,6 +8460,8 @@ def restore_channel(directory, channel, expected_pci, journal_dir=JOURNAL_DIR,
                 return {"ok": False,
                         "error": "external fan ownership detected but the release could not be journaled"}
             return {"ok": False, "released": True,
+                    "observed_pwm": current_pwm, "observed_enable": current_enable,
+                    "journal_target": target,
                     "error": ("external fan ownership detected on this channel; "
                               "it was released without being overwritten")}
         if original_enable == 1:
@@ -9439,6 +9550,31 @@ def confirm_restored(original_pwm, original_enable, new_pwm, new_enable):
     return new_pwm == original_pwm and new_enable == 1
 
 
+def reconfirm_live_ownership(directory, channel, target, retries=2, interval=0.5):
+    # A single sysfs sample can transiently mismatch under driver/SMU load.
+    # Re-read over a short bounded window before treating a mismatched channel
+    # as externally owned; a genuine external controller stays mismatched, so
+    # real ownership changes are never missed or fought. Returns the confirmed
+    # (pwm, enable) when a re-read shows this feature's owned fingerprint,
+    # None when every re-read was readable and consistently mismatched
+    # (confirmed external ownership), or the string "unreadable" when any
+    # re-read was unreadable. Unreadable state is never evidence of external
+    # ownership: callers must fail closed on it (keep the record, retry later)
+    # instead of settling a channel as released or abandoned.
+    unreadable = False
+    for _ in range(retries):
+        time.sleep(interval)
+        pwm = read_int(os.path.join(directory, "pwm%d" % channel))
+        enable = read_int(os.path.join(directory, "pwm%d_enable" % channel))
+        if enable == 1 and pwm == target:
+            return pwm, enable
+        if pwm is None or enable is None:
+            unreadable = True
+    if unreadable:
+        return "unreadable"
+    return None
+
+
 def restore_record(record, known, external):
     # Restore one recorded channel while this feature still owns it. External
     # ownership is never fought. Failed, partial or unconfirmable restorations
@@ -9478,6 +9614,21 @@ def restore_record(record, known, external):
     pwm_path = os.path.join(directory, "pwm%d" % channel)
     enable_path = os.path.join(directory, "pwm%d_enable" % channel)
     privileged = not (os.access(pwm_path, os.W_OK) and os.access(enable_path, os.W_OK))
+    if not (current_enable == 1 and current_pwm == target) and not privileged:
+        # Unprivileged settlement is user-side and permanent, so a mismatch is
+        # re-confirmed over a short bounded window before the channel is
+        # treated as externally owned. The privileged path delegates the same
+        # persistent-evidence check to the authoritative root helper.
+        confirmed = reconfirm_live_ownership(directory, channel, target)
+        if isinstance(confirmed, tuple):
+            current_pwm, current_enable = confirmed
+        elif confirmed == "unreadable":
+            # Unreadable state is never evidence of external ownership: fail
+            # closed by preserving the record for retry instead of abandoning
+            # recovery or claiming external control from an unconfirmed read.
+            record["status"] = "unresolved"
+            return ("fan state is unreadable during ownership re-confirmation; "
+                    "recovery was not attempted and the record was preserved")
     if (current_enable == 1 and current_pwm == target) or privileged:
         # Either this feature still owns the channel (manual mode at the
         # commanded maximum) or this is a privileged channel whose settlement
@@ -9499,9 +9650,18 @@ def restore_record(record, known, external):
             channels.add(channel)
             external[identity] = {"channels": sorted(channels),
                                   "since": entry.get("since", int(time.time()))}
+            # The helper's persistent-evidence observation makes a future
+            # ownership dispute diagnosable instead of a single lost sample.
+            detail = ""
+            if (isinstance(result.get("observed_pwm"), int)
+                    and isinstance(result.get("observed_enable"), int)
+                    and isinstance(result.get("journal_target"), int)):
+                detail = (" (observed pwm %d, enable %d; journal target %d)"
+                          % (result["observed_pwm"], result["observed_enable"],
+                             result["journal_target"]))
             return ("external fan ownership detected on %s fan %d during recovery; "
-                    "it was released without being overwritten or re-acquired"
-                    % (identity, channel))
+                    "it was released without being overwritten or re-acquired%s"
+                    % (identity, channel, detail))
         if result.get("settled") is True:
             # The authoritative journal entry is already settled (restored or
             # released by an earlier attempt), so nothing is pending behind it.
@@ -9793,6 +9953,111 @@ def action_summary():
             print("Enabled, monitor running")
 
 
+def hold_verification(state):
+    # Verify every actionable intervention record against live hardware
+    # instead of trusting the cached monitor record: a hold is confirmed only
+    # when the GPU's current sysfs state shows manual mode at the commanded
+    # maximum. Each GPU is resolved by its verified PCI identity when the
+    # record carries one — a PCI identity must never fall back to the recorded
+    # hwmon id, because after renumbering that id can belong to a different
+    # device and verifying against it would confirm or refute the wrong
+    # hardware. Only records without any usable PCI identity may fall back to
+    # the recorded hwmon id. Returns (verified, unconfirmed, pending,
+    # detection); verified holds are (record, gpu) pairs.
+    detection = detect()
+    live = {}
+    for gpu in detection["gpus"]:
+        live[gpu.get("id")] = gpu
+        if isinstance(gpu.get("pci"), str) and gpu["pci"] not in ("", "-"):
+            live.setdefault(gpu["pci"], gpu)
+    intervention = (state.get("intervention")
+                    if isinstance(state.get("intervention"), dict) else {})
+    channels = [item for item in intervention.get("channels", [])
+                if isinstance(item, dict)]
+    actionable = [item for item in channels
+                  if item.get("status") in (None, "latched")]
+    pending = [item for item in channels if item.get("status") == "unresolved"]
+    verified = []
+    unconfirmed = []
+    for record in actionable:
+        gpu = None
+        pci = record.get("pci")
+        if isinstance(pci, str) and pci.strip() and pci.strip() != "-":
+            gpu = live.get(pci) or live.get(pci.strip().lower())
+        else:
+            gpu_id = record.get("gpu_id")
+            if isinstance(gpu_id, str) and gpu_id:
+                gpu = live.get(gpu_id)
+        channel = record.get("channel")
+        target = record.get("target_pwm")
+        fan = None
+        if gpu is not None:
+            fan = next((item for item in gpu["fans"]
+                        if item.get("channel") == channel), None)
+        if (fan is not None and fan.get("enable") == 1
+                and isinstance(target, int) and fan.get("pwm") == target):
+            verified.append((record, gpu))
+        else:
+            unconfirmed.append(record)
+    return verified, unconfirmed, pending, detection
+
+
+def action_hold_state():
+    # Read-only one-line hold summary for the menu label: the requested fan
+    # mode does not always match actual hardware control. The cached monitor
+    # record is a claim, not evidence, so a hold is reported only when the
+    # live hardware verifies it (see hold_verification). Settled
+    # (restored/external) records are not holds; actionable records that
+    # cannot be verified are reported honestly as unverified instead of
+    # claimed or denied. A current-boot manual request without a verified
+    # hold, and fan hardware visibly in manual PWM at its documented maximum
+    # with no records or request at all, are both ambiguous: a missing or
+    # stale cache must never turn them into a false "Free".
+    config, error = load_config()
+    if error or config is None or not config["enabled"]:
+        print("Unavailable")
+        return
+    state = read_state() or {}
+    verified, unconfirmed, pending, detection = hold_verification(state)
+    intervention = (state.get("intervention")
+                    if isinstance(state.get("intervention"), dict) else {})
+    channels = [item for item in intervention.get("channels", [])
+                if isinstance(item, dict)]
+    requested, _active, _gpus = manual_max_snapshot()
+    if verified:
+        labels = sorted({gpu_identity(gpu) for _record, gpu in verified})
+        suffix = "; recovery pending" if pending else ""
+        print("Holding (%s)%s" % (", ".join(labels), suffix))
+    elif unconfirmed:
+        print("Unverified (hold not confirmed)")
+    elif pending:
+        print("Unverified (recovery pending)")
+    elif requested:
+        # A current-boot manual request the monitor has not applied, or whose
+        # record the cache lost, is not a verified hold. Report the
+        # uncertainty instead of claiming the fans are free.
+        print("Unverified (hold not confirmed)")
+    elif not channels:
+        # No records and no request at all: a selected GPU fan sitting in
+        # manual PWM at its documented maximum could still be a hold whose
+        # records were lost. That state is ambiguous, never a clean Free.
+        chosen, _missing = selected_gpus(config, detection)
+        lost_hold = False
+        for gpu in chosen:
+            for fan in gpu["fans"]:
+                if fan.get("enable") != 1:
+                    continue
+                if (fan.get("pwm_max") is None
+                        or fan.get("pwm") == fan.get("pwm_max")):
+                    lost_hold = True
+        if lost_hold:
+            print("Unverified (manual fan control observed)")
+        else:
+            print("Free")
+    else:
+        print("Free")
+
+
 def action_live():
     # Compact primary view: actual Celsius readings with the real per-sensor
     # warn / max-fan thresholds, fan RPM and mode, and the current protection
@@ -9986,8 +10251,19 @@ def action_manual_max(args):
     if operation == "status":
         requested, active, gpus = manual_max_snapshot()
         if active:
-            print("Manual maximum fan: On (held at the documented maximum for %s)"
-                  % (", ".join(gpus) or "the selected GPU(s)"))
+            # The cached "held" claim is verified against live hardware
+            # before it is reported: a stale or unverifiable record never
+            # claims the fans are held at the documented maximum.
+            verified, _unconfirmed, _pending, _detection = hold_verification(
+                read_state() or {})
+            manual_holds = [item for item in verified
+                            if "manual" in (item[0].get("source") or "")]
+            if manual_holds:
+                print("Manual maximum fan: On (held at the documented maximum for %s)"
+                      % (", ".join(gpus) or "the selected GPU(s)"))
+            else:
+                print("Manual maximum fan: On (not verified; the fan state could "
+                      "not be confirmed at the documented maximum)")
         elif requested:
             print("Manual maximum fan: On (request submitted; the monitor applies it within one poll interval)")
         else:
@@ -10026,7 +10302,18 @@ def action_manual_max(args):
             print("Maximum fan speed cannot guarantee safe temperatures. Turn it off to restore the previous fan settings.")
         else:
             print("Manual maximum fan: Off")
-            print("Fan channels held only for the manual request were restored to their previous settings; automatic protection may still hold fans at maximum while its thresholds are exceeded.")
+            # Report the verified outcome honestly: a release whose restore
+            # could not be confirmed leaves an unresolved recovery record,
+            # and the thermal status lists it until it settles.
+            post_state = read_state() or {}
+            post_intervention = (post_state.get("intervention")
+                                 if isinstance(post_state.get("intervention"), dict) else {})
+            unresolved = [item for item in (post_intervention.get("channels") or [])
+                          if isinstance(item, dict) and item.get("status") == "unresolved"]
+            if unresolved:
+                print("Warning: %d fan channel(s) could not be confirmed restored; the recovery records are preserved and the thermal status lists the pending recovery." % len(unresolved))
+            else:
+                print("Fan channels held only for the manual request were restored to their previous settings; automatic protection may still hold fans at maximum while its thresholds are exceeded.")
         return
     fail("usage: manual-max [status|on|off]")
 
@@ -10721,6 +11008,24 @@ def action_monitor(args):
                             kept[channel] = record
                             continue
                         if current_enable != 1 or current_pwm != record["target_pwm"]:
+                            # A single sysfs sample can transiently mismatch
+                            # under driver/SMU load; re-confirm over a short
+                            # bounded window before treating the channel as
+                            # externally owned, so one bad read can never
+                            # release a genuinely held channel.
+                            confirmed = reconfirm_live_ownership(
+                                gpu["directory"], channel, record["target_pwm"])
+                            if isinstance(confirmed, tuple):
+                                current_pwm, current_enable = confirmed
+                            elif confirmed == "unreadable":
+                                # Unreadable state is never evidence of
+                                # external ownership: fail closed by keeping
+                                # the record and re-verifying next cycle
+                                # instead of settling the channel as released.
+                                gpu_warnings.append("fan %d ownership could not be re-confirmed because fan state is unreadable; the channel stays held and its record will be retried" % channel)
+                                kept[channel] = record
+                                continue
+                        if current_enable != 1 or current_pwm != record["target_pwm"]:
                             # External ownership: release this channel and do
                             # not reacquire it until protection is re-enabled.
                             pwm_path = os.path.join(gpu["directory"], "pwm%d" % channel)
@@ -10788,13 +11093,52 @@ def action_monitor(args):
                         gpu_latched = None
                     if gpu_latched is not None:
                         sources = gpu_latched.get("sources") or {"auto": True}
+                        # Automatic protection keeps evaluating its trigger
+                        # while any hold is active: a manual-only latch must
+                        # not blind the thermal trigger. Once the threshold is
+                        # exceeded for the debounce window, automatic
+                        # protection acquires ownership alongside the existing
+                        # sources, so turning the manual request off cannot
+                        # release channels that sustained heat still warrants
+                        # (channels are released only when no source wants
+                        # them). No fan write is needed — the channels are
+                        # already held at the documented maximum — only the
+                        # ownership record and an honest notification change.
+                        if ("auto" not in sources
+                                and gpu["support"] == "fan-control"
+                                and not privilege_unavailable):
+                            exceed = bool(rows) and any(row["temp"] is not None
+                                                        and row["temp"] >= row["intervene_at"]
+                                                        for row in rows)
+                            if exceed:
+                                consecutive[identity] = consecutive.get(identity, 0) + 1
+                            else:
+                                consecutive[identity] = 0
+                            if (workload and exceed
+                                    and consecutive[identity] >= policy["debounce_samples"]):
+                                consecutive[identity] = 0
+                                sources = dict(sources)
+                                sources["auto"] = True
+                                gpu_latched["sources"] = sources
+                                for record in gpu_latched["records"].values():
+                                    record["source"] = "+".join(sorted(sources))
+                                text = ("automatic protection acquired ownership of %s fan channels; they stay held at the documented maximum until every requesting source releases them" % identity)
+                                persistent_notes.append(text)
+                                journal_note(text)
                         # Decide which sources still want this GPU's fans at
                         # the documented maximum. The manual maximum fan
                         # request is an explicit session toggle; automatic
-                        # protection is mode-dependent.
+                        # protection is mode-dependent. Only a genuinely
+                        # triggered automatic intervention — recorded as an
+                        # "auto" source when it latched — can hold the fans on
+                        # its own. A manual-only request must never inherit
+                        # automatic ownership from a running AI workload, an
+                        # unknown backend status or a temperature reading:
+                        # turning the manual request off has to release it
+                        # even while those conditions exist.
                         wants_manual = manual_wanted
-                        wants_auto = False
-                        if workload_mode == "any":
+                        wants_auto = "auto" in sources
+                        if wants_auto and workload_mode == "any":
                             # General protection releases on verified
                             # temperature hysteresis: every hardware-limited
                             # sensor must stay below its intervention threshold
@@ -10815,26 +11159,48 @@ def action_monitor(args):
                                     gpu_warnings.append("no sensor reports a hardware limit; automatic release cannot be verified, intervention remains latched")
                                 elif any(row["temp"] is None for row in rows):
                                     gpu_warnings.append("a sensor temperature is unavailable; automatic release cannot be verified, intervention remains latched")
-                        else:
+                        elif wants_auto:
                             # AI-only mode preserves the original behavior:
                             # release when all verified backends and workload
                             # processes are gone; unknown status holds.
                             if status_unknown:
                                 gpu_warnings.append("verified backend status is unavailable or unknown; intervention remains latched")
-                                wants_auto = True
                             else:
                                 wants_auto = workload
                         if not wants_auto and not wants_manual:
                             # No source wants the fans anymore: release this
                             # GPU's channels independently of other GPUs.
+                            outcomes = []
                             for channel in sorted(gpu_latched["records"]):
                                 record = gpu_latched["records"][channel]
                                 persistent_notes.append(restore_record(record, known, external))
-                            if workload_mode == "any":
-                                text = ("all sensors stayed at least %d°C below their intervention thresholds for %d seconds; fan intervention released for %s"
-                                        % (policy["release_margin"], policy["cooldown_seconds"], identity))
+                                outcomes.append(record.get("status"))
+                            if "auto" in sources:
+                                if workload_mode == "any":
+                                    text = ("all sensors stayed at least %d°C below their intervention thresholds for %d seconds; fan intervention released for %s"
+                                            % (policy["release_margin"], policy["cooldown_seconds"], identity))
+                                else:
+                                    text = "all detected local inference workloads stopped; fan intervention released for %s" % identity
                             else:
-                                text = "all detected local inference workloads stopped; fan intervention released for %s" % identity
+                                # Summarize the actual per-channel outcomes;
+                                # the release summary must never claim a
+                                # restoration that did not happen.
+                                restored_count = outcomes.count("restored")
+                                external_count = outcomes.count("external")
+                                preserved_count = len(outcomes) - restored_count - external_count
+                                if external_count or preserved_count:
+                                    parts = []
+                                    if restored_count:
+                                        parts.append("%d restored" % restored_count)
+                                    if external_count:
+                                        parts.append("%d released to external fan control" % external_count)
+                                    if preserved_count:
+                                        parts.append("%d preserved for retry" % preserved_count)
+                                    text = ("the manual maximum fan request ended; fan intervention released for %s: %s"
+                                            % (identity, ", ".join(parts)))
+                                else:
+                                    text = ("the manual maximum fan request ended; fan intervention released for %s and its channels were restored to their original settings"
+                                            % identity)
                             persistent_notes.append(text)
                             journal_note(text)
                             latched.pop(identity, None)
@@ -11030,6 +11396,8 @@ def main():
         print(json.dumps(detect(), separators=(",", ":"), sort_keys=True))
     elif ACTION == "summary":
         action_summary()
+    elif ACTION == "hold-state":
+        action_hold_state()
     elif ACTION == "status":
         action_status()
     elif ACTION == "bar":

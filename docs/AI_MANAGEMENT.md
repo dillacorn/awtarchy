@@ -309,24 +309,41 @@ What it does, and what it never does:
   automatic/maximum flapping around the threshold. Configurations saved before
   workload modes existed keep the conservative AI-only behavior; the mode is
   never migrated silently.
-- **Manual maximum fan toggle.** An explicit *Maximum fan speed* [On/Off]
-  toggle raises the selected GPU's fans to their documented maximum
-  immediately, independent of temperature and workload, and verifies the
-  request through the monitor's readback and RPM state. It uses the same
-  restricted authorized fan path as automatic protection, restores the
-  previous fan settings when turned off, and is never re-applied automatically
-  after a reboot or a fresh enable. It coordinates with automatic protection:
+- **Fan speed mode selector.** The menu's *Fan speed* entry switches between
+  *Automatic* (firmware control) and *Maximum* (held at the documented maximum
+  for the session) with no extra confirmation. The menu distinguishes the
+  requested mode from the actual hardware control: a request that has not been
+  applied yet reports *applying*, one whose hold cannot be verified against
+  live hardware reports *unverified*, and plain *Automatic* is only shown when
+  no hold is active — while automatic protection holds the fans at maximum, the
+  label reports that state instead of implying firmware control. Maximum is
+  independent of temperature and workload, and verifies the request through the
+  monitor's readback and RPM state. It uses the same restricted authorized fan
+  path as automatic protection, restores the previous fan settings when
+  released, and is never re-applied automatically after a reboot or a fresh
+  enable. Automatic releases the feature's own hold; it never fights external
+  fan control or an active automatic thermal hold. The same states are
+  available on the CLI as `awtarchy ai thermal manual-max status|on|off`, and
+  the read-only hold state as `awtarchy ai thermal hold-state`. The hold state
+  never trusts the cached monitor record alone: it verifies each claimed hold
+  against the current GPU fan state, resolving the GPU by its verified PCI
+  identity so hwmon renumbering cannot verify the wrong device, and reports
+  unverified, recovery-pending, and unavailable states honestly instead of
+  claiming a hold or a free fan it cannot confirm. It coordinates with
+  automatic protection:
   when both want the fans, the channels stay held until the last source
   releases them, and turning the manual request off never drops an automatic
   latch that is still warranted. Maximum fan speed cannot guarantee safe
   temperatures.
-- **Fan self-test.** An explicitly confirmed, time-limited self-test verifies
-  the authorized fan path end to end: it raises the selected GPU's fans to the
-  documented maximum for a fixed bounded hold (about 10 seconds), verifies the
-  fan readback and tachometer spin-up, then restores the previous settings. It
-  never requires artificial overheating, refuses to run while another fan
-  intervention or the manual maximum fan is active, and an interrupted test
-  still restores what it owns and reports the interruption honestly.
+- **Fan self-test (CLI diagnostic).** An explicitly confirmed, time-limited
+  self-test verifies the authorized fan path end to end: it raises the selected
+  GPU's fans to the documented maximum for a fixed bounded hold (about 10
+  seconds), verifies the fan readback and tachometer spin-up, then restores the
+  previous settings. It never requires artificial overheating, refuses to run
+  while another fan intervention or the manual maximum fan is active, and an
+  interrupted test still restores what it owns and reports the interruption
+  honestly. It is a command-line diagnostic
+  (`awtarchy ai thermal self-test status|start`), not a menu entry.
 - **Hardware-derived thresholds, no universal constant.** Warning,
   intervention and critical-margin thresholds are offsets in degrees Celsius
   below each sensor's hardware-reported limit (`temp*_crit`, falling back to
@@ -445,13 +462,15 @@ What it does, and what it never does:
 
 The thermal menu displays current sensor temperatures with each sensor's
 actual Celsius warn and max-fan thresholds, fan RPM and mode, the workload
-protection mode, the manual maximum fan state and protection status,
-refreshing every five seconds without starting the monitor or changing fan
-settings. Detailed status, advanced settings (the raw hardware offsets and
-timing controls), the manual maximum fan toggle, the fan self-test and the
-workload protection mode remain separate actions. Read-only live monitoring is
-useful even with automatic intervention disabled. The same GPU thermal
-management entry is available from the main Management menu.
+protection mode, the fan speed mode and protection state, refreshing every
+five seconds without starting the monitor or changing fan settings. Its
+actions are detailed status, the fan speed mode selector (Automatic /
+Maximum), a single protection toggle showing the current state, the workload
+protection mode, monitoring persistence, advanced settings (the raw hardware
+offsets and timing controls) and how it works. The fan self-test is a
+command-line diagnostic only. Read-only live monitoring is useful even with
+automatic intervention disabled. The same GPU thermal management entry is
+available from the main Management menu.
 
 Disable consults the root-owned journal again **under the same lock** that
 revokes authorization. Unknown, malformed or pending records prevent removal;
@@ -477,6 +496,7 @@ awtarchy ai thermal disable
 awtarchy ai thermal policy show     # advanced offsets and timing controls
 awtarchy ai thermal workload-mode show|set ai-only|any
 awtarchy ai thermal manual-max status|on|off   # session manual fan toggle
+awtarchy ai thermal hold-state            # read-only: verified fan hold state
 awtarchy ai thermal self-test status|start     # bounded fan path self-test
 awtarchy ai thermal persist status  # persistent monitoring mode
 awtarchy ai thermal persist enable  # install the persistent user service (consent)
