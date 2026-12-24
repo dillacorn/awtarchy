@@ -306,7 +306,11 @@ What it does, and what it never does:
   release uses verified hysteresis: every hardware-limited sensor must stay at
   least `release_margin` °C below its intervention threshold for
   `cooldown_seconds` before the fans are released, which prevents rapid
-  automatic/maximum flapping around the threshold. Configurations saved before
+  automatic/maximum flapping around the threshold. Release verification
+  covers every sensor that reported a hardware limit when the hold began: a
+  sensor that becomes unreadable, disappears, or stops reporting its limit
+  blocks the release (the hold stays latched with an honest warning) instead
+  of silently releasing on the surviving sensors. Configurations saved before
   workload modes existed keep the conservative AI-only behavior; the mode is
   never migrated silently.
 - **Fan speed mode selector.** The menu's *Fan speed* entry switches between
@@ -321,7 +325,16 @@ What it does, and what it never does:
   monitor's readback and RPM state. It uses the same restricted authorized fan
   path as automatic protection, restores the previous fan settings when
   released, and is never re-applied automatically after a reboot or a fresh
-  enable. Automatic releases the feature's own hold; it never fights external
+  enable. A manual request made after a reboot applies normally once live
+  evidence confirms the restart returned the fans to driver/firmware control,
+  re-acquiring the channel from the current live settings; a dead boot's hold
+  that is still physically present is preserved for review first. A request
+  that persistently cannot be applied is cancelled after a bounded number of
+  consecutive failures with an honest reason, and a request whose every
+  channel is externally owned or whose fan write privilege is unavailable is
+  cancelled immediately with that honest reason instead of remaining pending
+  forever; automatic protection is never cancelled and backs off exponentially on
+  repeated write failures. Automatic releases the feature's own hold; it never fights external
   fan control or an active automatic thermal hold. The same states are
   available on the CLI as `awtarchy ai thermal manual-max status|on|off`, and
   the read-only hold state as `awtarchy ai thermal hold-state`. The hold state
@@ -338,8 +351,10 @@ What it does, and what it never does:
 - **Fan self-test (CLI diagnostic).** An explicitly confirmed, time-limited
   self-test verifies the authorized fan path end to end: it raises the selected
   GPU's fans to the documented maximum for a fixed bounded hold (about 10
-  seconds), verifies the fan readback and tachometer spin-up, then restores the
-  previous settings. It never requires artificial overheating, refuses to run
+  seconds), verifies the fan readback and tachometer spin-up by sampling the
+  tachometer throughout the hold (a fan that spins up slowly is still
+  verified; a spin-up the hold never observed is never claimed), then restores
+  the previous settings. It never requires artificial overheating, refuses to run
   while another fan intervention or the manual maximum fan is active, and an
   interrupted test still restores what it owns and reports the interruption
   honestly. It is a command-line diagnostic
@@ -389,7 +404,16 @@ What it does, and what it never does:
   journal settlements and never settles a privileged record on its own.
   Journal transactions are serialized with a lock inside the root-owned journal
   directory. Intervention and recovery are tracked independently per verified
-  GPU identity and channel. Returning a channel to automatic control switches
+  GPU identity and channel. Recovery journal entries and user-side
+  intervention records are tagged with the boot that created them. A record
+  or entry from a boot that no longer exists is classified against verified
+  live evidence under the journal lock rather than assumed gone: a verified
+  firmware reset settles it as superseded and a new intervention re-acquires
+  from the current live settings, recognized external control settles it as
+  released without being fought, and a hold that is still physically present
+  or unreadable is preserved for review without being overwritten, abandoned
+  or re-journaled as the original. A same-boot released channel
+  still keeps its authoritative refusal. Returning a channel to automatic control switches
   to firmware control and leaves PWM entirely under firmware control — no PWM
   write occurs, so PWM is never reduced before firmware resumes; an exact PWM
   readback is not required there. Monitor crashes, failed or
@@ -472,6 +496,29 @@ command-line diagnostic only. Read-only live monitoring is useful even with
 automatic intervention disabled. The same GPU thermal management entry is
 available from the main Management menu.
 
+**Upgrades and repair:** The installed launcher and the root-owned helper
+are separate artifacts. Updating the launcher never silently grants or
+changes root privileges. GPU Manager compares the installed helper with the
+bundled helper and the running monitor with its bundled program; a missing,
+mismatched or unverifiable component is shown as needing repair. A new monitor
+with an incompatible helper continues temperature monitoring but does not
+start privileged fan intervention. Manual maximum and self-test requests are
+refused rather than queued against incompatible software.
+
+Use **Repair fan control** in GPU Manager (or `awtarchy ai thermal repair`).
+An explicit confirmation temporarily stops only Awtarchy's verified managed
+monitor, checks recovery, refreshes the narrowly scoped helper and existing
+GPU authorization when needed, resets settled external-release markers,
+and restarts the previous monitoring mode. A repeated `enable` on an already
+enabled configuration takes the same repair path instead of applying fresh
+configuration. Saved GPU selection, workload mode, thermal policy, user
+lingering and persistence preference are unchanged. Manual maximum and pending
+self-test requests are turned off; new maximum requests require a deliberate
+selection. Pending or unverifiable recovery blocks repair without dropping
+recovery records. A failed repair attempts to resume the existing monitoring
+mode and reports any remaining fault. After the monitor has refreshed its state,
+detailed status verifies its software generation against the installed launcher.
+
 Disable consults the root-owned journal again **under the same lock** that
 revokes authorization. Unknown, malformed or pending records prevent removal;
 the helper and recovery files remain available for retries. An installed older
@@ -491,7 +538,8 @@ Enable, disable, policy and status:
 ```bash
 awtarchy ai thermal live            # current read-only readings
 awtarchy ai thermal status
-awtarchy ai thermal enable          # interactive GPU selection and confirmation
+awtarchy ai thermal enable          # interactive GPU selection, or repair if already enabled
+awtarchy ai thermal repair          # explicitly repair existing fan control without changing settings
 awtarchy ai thermal disable
 awtarchy ai thermal policy show     # advanced offsets and timing controls
 awtarchy ai thermal workload-mode show|set ai-only|any
@@ -541,7 +589,8 @@ Guarantees and honest limits:
   pauses, where the engine is genuinely idle, automatic suspend may proceed
   once the idle timer expires. Use Keep Awake when the machine must stay
   awake through a longer idle-but-intentional session.
-- **Unknown never means idle.** If a probe fails or a state cannot be
+- **Unknown never means idle.** If a probe fails, a status response is
+  malformed, backend discovery is incomplete, or a state cannot be
   verified while the backend process is alive, suspend stays deferred
   (fail closed) and the guard journals it under the `awtarchy-idle`
   identifier. It recovers automatically on the next successful probe or when
@@ -550,7 +599,9 @@ Guarantees and honest limits:
 - **Credentials stay local.** For a key-gated Strata server, the guard makes
   one in-memory retry with that launch's local-config key. The key is never
   logged, printed or persisted, and is only ever sent to a verified loopback
-  endpoint; a key-gated server on a non-local address is reported unknown and
+  endpoint: probes connect directly and never route through an HTTP proxy or
+  follow redirects, so the key cannot leave that origin. A key-gated server on
+  a non-local address is reported unknown and
   stays deferred. A starting, not-yet-probeable launch is also unknown
   (deferred), never idle.
 

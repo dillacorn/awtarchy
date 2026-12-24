@@ -132,6 +132,7 @@ export PATH="\$AWTARCHY_TEST_BIN:\$PATH"
 TARGET_HOME="\$AWTARCHY_TEST_HOME"
 STATE_HOME="\$AWTARCHY_TEST_STATE"
 source <(sed '\$d' "\$AWTARCHY_TEST_CLI")
+eval "\$(declare -f ai_thermal_python | sed '1s/ai_thermal_python/ai_thermal_python_real/')"
 have() { command -v -- "\$1" >/dev/null 2>&1; }
 timeout() { shift; "\$@"; }
 sleep() { :; }
@@ -682,6 +683,7 @@ case "$cmd" in
       revoke-authorization)
         rm -f -- "$SYSROOT${STAGE_JOURNAL_DIR}/authorization.json"
         ;;
+      reset-released) printf '{"ok": true}\n' ;;
       *)
         printf '{"ok": false, "error": "invalid fan helper arguments"}\n'
         exit 1
@@ -740,6 +742,11 @@ case "$cmd" in
     [[ "${1:-}" == "-f" ]] && shift
     [[ "${1:-}" == "--" ]] && shift
     rm -f -- "$SYSROOT${1:?}"
+    ;;
+  /usr/bin/flock)
+    [[ "$1 $2 $3" == "-w 5 --" ]] || exit 2
+    shift 4
+    "$0" "$@"
     ;;
   /usr/bin/head)
     while [[ "${1:-}" == -n* ]]; do shift; done
@@ -852,5 +859,143 @@ grep -q "installation is incomplete" "$WORK/out" || fail "partial message missin
     || fail "partial path deleted the authorization record"
 [[ ! -e "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper" ]] \
     || fail "partial path staged a helper"
+
+# 11. Exercise the entire existing-enabled repair transaction, not just the
+# helper-staging function. Reproduce the field failure where staging succeeded
+# before the Python enable action rejected the already-enabled configuration.
+# A real config/detection program runs with fake hwmon, systemd and sudo.
+make_runner "$WORK" yes
+stage_reset
+cp -- "$WORK/helper-source.py" "$STAGE_SYSROOT$stage_helper_path"
+printf '# stale helper\n' >>"$STAGE_SYSROOT$stage_helper_path"
+chmod 0755 "$STAGE_SYSROOT$stage_helper_path"
+printf '%s\n' "$stage_expected_rule" >"$STAGE_SYSROOT/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+printf '{"schema": 1, "authorized": [{"pci": "0000:03:00.0", "channels": [1]}]}\n' >"$STAGE_SYSROOT$stage_journal_dir/authorization.json"
+mkdir -p "$WORK/hwmon/hwmon3" "$WORK/pci/0000:03:00.0" "$WORK/state/awtarchy/ai-thermal"
+ln -s "$WORK/pci/0000:03:00.0" "$WORK/hwmon/hwmon3/device"
+printf 'amdgpu\n' >"$WORK/hwmon/hwmon3/name"
+printf '29000\n' >"$WORK/hwmon/hwmon3/temp1_input"
+printf '100000\n' >"$WORK/hwmon/hwmon3/temp1_crit"
+printf '0\n' >"$WORK/hwmon/hwmon3/pwm1"
+printf '2\n' >"$WORK/hwmon/hwmon3/pwm1_enable"
+printf '255\n' >"$WORK/hwmon/hwmon3/pwm1_max"
+printf '0\n' >"$WORK/hwmon/hwmon3/fan1_input"
+chmod 0444 "$WORK/hwmon/hwmon3/pwm1" "$WORK/hwmon/hwmon3/pwm1_enable"
+# Another detected AMD GPU must not be selected/authorized during repair.
+mkdir -p "$WORK/hwmon/hwmon4" "$WORK/pci/0000:04:00.0"
+cp -p "$WORK/hwmon/hwmon3/"{name,temp1_input,temp1_crit,pwm1,pwm1_enable,pwm1_max,fan1_input} "$WORK/hwmon/hwmon4/"
+ln -s "$WORK/pci/0000:04:00.0" "$WORK/hwmon/hwmon4/device"
+export AWTARCHY_THERMAL_HWMON_ROOT="$WORK/hwmon"
+export AWTARCHY_THERMAL_FAN_HELPER="$STAGE_SYSROOT$stage_helper_path"
+# Expand fixture variables in the run_cli child shell, not here.
+# shellcheck disable=SC2016
+repair_cli='export USER=thermaltester; unset SUDO_USER; STATE_HOME="$AWTARCHY_TEST_STATE"; TARGET_HOME="$AWTARCHY_TEST_HOME"; ai_thermal_launcher() { printf "%s\n" "$AWTARCHY_TEST_CLI"; }; ai_thermal_python() { ai_thermal_python_real "$@"; };'
+run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python enable --gpus 0000:03:00.0; ai_thermal_python workload-mode set any; ai_thermal_python policy set warn_offset 30; ai_thermal_install_persistent_monitor" >"$WORK/out" 2>&1 || fail "repair fixture setup failed: $(cat "$WORK/out")"
+repair_config="$WORK/state/awtarchy/ai-thermal/thermal-protection.json"
+cp "$repair_config" "$WORK/config-before.json"
+: >"$WORK/fixture/events"
+  : >"$STAGE_SUDO_LOG"
+# A read-only compatibility status must notice the exact field mismatch before
+# any Max fan request or sudo invocation. The aged helper is real fixture text.
+run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python repair-status" >"$WORK/out" 2>&1 || fail "compatibility status failed: $(cat "$WORK/out")"
+[[ $(cat "$WORK/out") == "Helper update required" ]] || fail "stale helper not detected: $(cat "$WORK/out")"
+[[ ! -s "$STAGE_SUDO_LOG" ]] || fail "compatibility status invoked sudo"
+run_cli "$WORK/run.sh" -c "$repair_cli menu_choose() { printf '%s\n' "\$@"; return 1; }; ai_thermal_menu" >"$WORK/out" 2>&1 || fail "GPU menu compatibility display failed: $(cat "$WORK/out")"
+grep -Fxq 'Protection [Enabled]' "$WORK/out" || fail "enabled protection menu toggle disappeared"
+grep -Fxq 'Repair fan control [Helper update required]' "$WORK/out" || fail "GPU menu did not expose the actionable stale helper state"
+[[ ! -s "$STAGE_SUDO_LOG" ]] || fail "opening GPU Manager invoked sudo"
+
+run_cli_tty() {
+    env AWTARCHY_TEST_CLI="$CLI" AWTARCHY_TEST_HOME="$WORK/home" \
+        AWTARCHY_TEST_CONFIG="$WORK/config" AWTARCHY_TEST_STATE="$WORK/state" \
+        AWTARCHY_TEST_FIXTURE="$WORK/fixture" AWTARCHY_TEST_BIN="$WORK/bin" \
+        python3 - "$WORK/run.sh" "$1" <<'PYTTY'
+import errno, os, pty, select, subprocess, sys, time
+master, slave = pty.openpty()
+process = subprocess.Popen(["bash", sys.argv[1], "-c", sys.argv[2]], stdin=slave, stdout=slave, stderr=slave)
+os.close(slave)
+deadline = time.monotonic() + 45
+try:
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+            process.terminate()
+            raise RuntimeError("thermal repair fixture timed out")
+        try:
+            data = os.read(master, 8192)
+        except OSError as exc:
+            if exc.errno == errno.EIO:
+                break
+            raise
+        if not data:
+            break
+        sys.stdout.buffer.write(data)
+finally:
+    os.close(master)
+raise SystemExit(process.wait(timeout=30))
+PYTTY
+}
+run_cli_tty "$repair_cli ai_thermal_enable" >"$WORK/out" 2>&1 || fail "already-enabled repair failed: $(cat "$WORK/out")"
+cmp -s "$repair_config" "$WORK/config-before.json" || fail "repair changed saved protection settings"
+[[ $(sha256sum "$STAGE_SYSROOT$stage_helper_path" | awk '{print $1}') == "$stage_source_hash" ]] || fail "repair left stale helper installed"
+[[ -f "$STAGE_SYSROOT$stage_journal_dir/authorization.json" ]] || fail "repair rolled back working authorization"
+python3 - "$STAGE_SYSROOT$stage_journal_dir/authorization.json" <<'PYAUTH' || fail "repair changed GPU authorization scope"
+import json, sys
+assert json.load(open(sys.argv[1])) == {"schema": 1, "authorized": [{"pci": "0000:03:00.0", "channels": [1]}]}
+PYAUTH
+
+grep -qx 'stop awtarchy-ai-thermal.service' "$WORK/fixture/events" || fail "repair did not stop the monitor before rebuilding"
+grep -Eq '^(start|restart) awtarchy-ai-thermal.service$' "$WORK/fixture/events" || fail "repair did not restart monitoring"
+! grep -Eq '^(enable|disable|enable-linger) ' "$WORK/fixture/events" || fail "repair changed persistence preference"
+run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python repair-status" >"$WORK/out" 2>&1 || fail "post-repair compatibility status failed"
+[[ $(cat "$WORK/out") == "Monitor not running" ]] || fail "repaired helper not recognized: $(cat "$WORK/out")"
+
+# A launcher-only update must also refuse a stale running monitor even when
+# the root helper content is already correct.
+repair_state="$WORK/state/awtarchy/ai-thermal"
+printf '%s\n' "$$" >"$repair_state/monitor.pid"
+printf '{"schema":2,"monitor_pid":%s,"monitor_sha256":"old","intervention":{"active":false,"channels":[]}}\n' "$$" >"$repair_state/state.json"
+run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python repair-status" >"$WORK/out" 2>&1 || fail "monitor compatibility check failed"
+[[ $(cat "$WORK/out") == "Monitor update required" ]] || fail "stale monitor not detected: $(cat "$WORK/out")"
+cp "$repair_state/manual-max.json" "$WORK/manual-before.json"
+run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python manual-max on" >"$WORK/out" 2>&1 && fail "manual request accepted by stale monitor"
+grep -q "Monitor update required" "$WORK/out" || fail "manual request did not explain monitor mismatch"
+cmp -s "$repair_state/manual-max.json" "$WORK/manual-before.json" || fail "stale-monitor request was queued"
+rm -f "$repair_state/monitor.pid"
+
+# Declining the repair and attempting to change the selection on an already
+# enabled configuration must be read-only, before sudo or monitor stop.
+make_runner "$WORK" no
+: >"$STAGE_SUDO_LOG"
+: >"$WORK/fixture/events"
+run_cli_tty "$repair_cli ai_thermal_enable --repair" >"$WORK/out" 2>&1 || fail "declined repair should be a clean no-op"
+[[ ! -s "$STAGE_SUDO_LOG" ]] || fail "declined repair invoked sudo"
+! grep -Eq '^(stop|start|restart) ' "$WORK/fixture/events" || fail "declined repair changed monitor state"
+make_runner "$WORK" yes
+run_cli_tty "$repair_cli ai_thermal_enable --gpu 0000:04:00.0" >"$WORK/out" 2>&1 && fail "enabled repair allowed a different GPU"
+[[ ! -s "$STAGE_SUDO_LOG" ]] || fail "changed-selection repair invoked sudo"
+cmp -s "$repair_config" "$WORK/config-before.json" || fail "declined or refused repair changed config"
+
+# Existing settings and recovery must survive refusal as well as success.
+printf '# stale again
+' >>"$STAGE_SYSROOT$stage_helper_path"
+touch "$STAGE_PENDING"
+: >"$STAGE_SUDO_LOG"
+: >"$WORK/fixture/events"
+run_cli_tty "$repair_cli ai_thermal_enable" >"$WORK/out" 2>&1 && fail "repair ignored pending root recovery"
+cmp -s "$repair_config" "$WORK/config-before.json" || fail "failed repair changed protection settings"
+[[ -f "$STAGE_SYSROOT$stage_journal_dir/authorization.json" ]] || fail "failed repair removed authorization"
+! grep -q "revoke-authorization" "$STAGE_SUDO_LOG" || fail "failed repair revoked pending authorization"
+grep -Eq '^(start|restart) awtarchy-ai-thermal.service$' "$WORK/fixture/events" || fail "failed repair stranded monitoring"
+rm -f "$STAGE_PENDING"
+
+# Recovery after the original failed re-enable left no helper/rule/authorization.
+rm -f "$STAGE_SYSROOT$stage_helper_path" "$STAGE_SYSROOT$stage_journal_dir/authorization.json" "$STAGE_SYSROOT/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python repair-status" >"$WORK/out" 2>&1 || fail "missing-helper check failed"
+[[ $(cat "$WORK/out") == "Helper missing" ]] || fail "missing helper not detected: $(cat "$WORK/out")"
+run_cli_tty "$repair_cli ai_thermal_enable --repair" >"$WORK/out" 2>&1 || fail "missing-helper repair failed: $(cat "$WORK/out")"
+cmp -s "$repair_config" "$WORK/config-before.json" || fail "missing-helper repair changed protection settings"
+[[ $(sha256sum "$STAGE_SYSROOT$stage_helper_path" | awk '{print $1}') == "$stage_source_hash" ]] || fail "missing-helper repair installed wrong contents"
+
 
 printf 'PASS: ai-thermal-persistence\n'

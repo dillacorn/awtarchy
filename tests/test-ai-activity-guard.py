@@ -200,6 +200,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-ai-guard-") as temporary:
         '  exit 0\n'
         'fi\n'
         'if [[ "${2:-}" == show ]]; then\n'
+        '  [[ "${AWTARCHY_TEST_SHOW_FAIL:-0}" == 1 ]] && exit 1\n'
         '  [[ -f "$AWTARCHY_TEST_SHOW_FILE" ]] && cat "$AWTARCHY_TEST_SHOW_FILE" || true\n'
         '  exit 0\n'
         'fi\n'
@@ -493,6 +494,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-ai-guard-") as temporary:
             "UnitFileState=enabled\n"
             "ExecStart={ path=/usr/bin/llama-server ; argv[]=/usr/bin/llama-server"
             " --port %d }\n"
+            "Environment=\n"
+            "Id=other.service\n"
+            "LoadState=loaded\n"
+            "ActiveState=active\n"
+            "UnitFileState=enabled\n"
+            "ExecStart={ path=/usr/bin/other-binary ; argv[]=/usr/bin/other-binary }\n"
             "Environment=\n" % llama_port)
         payload = json.loads(run_guard("status").stdout)
         llama_rows = [item for item in payload["backends"]
@@ -506,6 +513,12 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-ai-guard-") as temporary:
             "ActiveState=inactive\n"
             "UnitFileState=disabled\n"
             "ExecStart={ path=/usr/bin/llama-server ; argv[]=/usr/bin/llama-server }\n"
+            "Environment=\n"
+            "Id=other.service\n"
+            "LoadState=loaded\n"
+            "ActiveState=active\n"
+            "UnitFileState=enabled\n"
+            "ExecStart={ path=/usr/bin/other-binary ; argv[]=/usr/bin/other-binary }\n"
             "Environment=\n")
         units_file.write_text("")
         show_file.write_text("")
@@ -518,9 +531,11 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-ai-guard-") as temporary:
         try:
             write_launches([{"name": "qwen4", "state": "ready",
                              "url": "not-a-url", "config": None}])
-            launches, cli_available = guard.strata_discovery(guard.Deadline(10))
+            launches, cli_available, discovery_incomplete = \
+                guard.strata_discovery(guard.Deadline(10))
             assert cli_available is True
             assert launches == [("qwen4", None, None)], launches
+            assert discovery_incomplete is False, launches
         finally:
             del os.environ["AI_GUARD_STRATA_BIN"]
 
@@ -535,10 +550,11 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-ai-guard-") as temporary:
         real_proc_dir = guard.PROC_DIR
         guard.PROC_DIR = str(scan_proc)
         try:
-            launches = guard.strata_proc_scan()
+            launches, proc_incomplete = guard.strata_proc_scan()
         finally:
             guard.PROC_DIR = real_proc_dir
         assert launches == [("proc-4242", "http://[::1]:8083", None)], launches
+        assert proc_incomplete is False, launches
 
         # --- Ollama: running service is unsupported, not active -------------
         write_launches([])
@@ -657,6 +673,224 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-ai-guard-") as temporary:
         assert result.returncode == 0  # defer-active
         assert failures() == 0
         assert journal_count() == 3
+
+        # --- Review finding 3: loopback probes never route through env
+        # proxies. The default urllib ProxyHandler picks up
+        # http_proxy/https_proxy and would forward the credentialed status
+        # probe through the proxy host; the probe opener installs an
+        # explicit empty ProxyHandler instead, so probes always connect
+        # directly and credentials can never reach a proxy or other origin.
+        proxy_hits = home / "proxy-hits.log"
+        proxy_hits.write_text("")
+
+        class ProxyFixture(http.server.BaseHTTPRequestHandler):
+            def _record(self):
+                with open(proxy_hits, "a", encoding="utf-8") as handle:
+                    handle.write("%s %s\n" % (self.command, self.path))
+
+            def do_GET(self):
+                self._record()
+                self.send_error(502)
+
+            def do_CONNECT(self):
+                self._record()
+                self.send_error(502)
+
+            def log_message(self, *_):
+                pass
+
+        proxy_server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0), ProxyFixture)
+        proxy_thread = threading.Thread(target=proxy_server.serve_forever,
+                                        daemon=True)
+        proxy_thread.start()
+        proxy_env = {
+            "http_proxy": "http://127.0.0.1:%d" % proxy_server.server_port,
+            "https_proxy": "http://127.0.0.1:%d" % proxy_server.server_port,
+            "HTTP_PROXY": "http://127.0.0.1:%d" % proxy_server.server_port,
+            "HTTPS_PROXY": "http://127.0.0.1:%d" % proxy_server.server_port,
+        }
+        try:
+            clear_state()
+            write_launches([{"name": "qwen4", "state": "ready",
+                             "url": endpoint, "config": None}])
+            reset_fixture(json.dumps({"busy": False, "queued": 0}).encode())
+            result = run_guard("check", env=proxy_env)
+            assert result.returncode == 1, (result.returncode, result.stdout)
+            assert proxy_hits.read_text() == "", proxy_hits.read_text()
+
+            # The same holds for the single in-memory Bearer retry: the key
+            # stays loopback-bound and never reaches the proxy host.
+            proxy_cfg = home / "launch.json"
+            proxy_cfg.write_text(json.dumps({"key": "dummy-proxy-test-key"}))
+            write_launches([{"name": "qwen4", "state": "ready",
+                             "url": endpoint, "config": str(proxy_cfg)}])
+            reset_fixture(json.dumps({"busy": False, "queued": 0}).encode(),
+                          require_auth="dummy-proxy-test-key")
+            result = run_guard("check", env=proxy_env)
+            assert result.returncode == 1, (result.returncode, result.stdout)
+            assert proxy_hits.read_text() == "", proxy_hits.read_text()
+        finally:
+            proxy_server.shutdown()
+            proxy_thread.join(timeout=5)
+
+        # --- Review finding 4: a status payload whose native activity
+        # signals are missing or malformed is unverifiable, not idle.
+        # Defaulting missing fields to "not busy" would report idle and
+        # clear automatic suspend while inference may be running.
+        clear_state()
+        write_launches([{"name": "qwen4", "state": "ready",
+                         "url": endpoint, "config": None}])
+        for body in (b"{}",
+                     json.dumps({"busy": "false", "queued": 0}).encode(),
+                     json.dumps({"busy": False}).encode(),
+                     json.dumps({"busy": False, "queued": True}).encode(),
+                     json.dumps({"busy": False, "queued": "0"}).encode()):
+            reset_fixture(body)
+            result = run_guard("check")
+            assert result.returncode == 0, (body, result.stdout)
+        payload = json.loads(run_guard("status").stdout)
+        rows = [item for item in payload["backends"] if item["name"] == "strata"]
+        assert rows and rows[0]["state"] == "unknown", payload
+        # A positive busy signal with a malformed queue count still defers
+        # (as unknown, never as a fabricated idle verdict).
+        reset_fixture(json.dumps({"busy": True, "queued": "0"}).encode())
+        assert run_guard("check").returncode == 0
+        payload = json.loads(run_guard("status").stdout)
+        rows = [item for item in payload["backends"] if item["name"] == "strata"]
+        assert rows and rows[0]["state"] == "unknown", payload
+
+        # --- Round 2 review finding 5: a negative queue count is invalid
+        # evidence, never idle. The reviewer reproduced
+        # probe_strata({"busy": false, "queued": -1}) returning idle through
+        # evaluate(); that would clear automatic suspend behind a degraded
+        # status contract.
+        reset_fixture(json.dumps({"busy": False, "queued": -1}).encode())
+        result = run_guard("check")
+        assert result.returncode == 0, (result.returncode, result.stdout)
+        payload = json.loads(run_guard("status").stdout)
+        rows = [item for item in payload["backends"] if item["name"] == "strata"]
+        assert rows and rows[0]["state"] == "unknown", payload
+
+        # --- Review finding 5: a failed or incomplete `systemctl show` is
+        # unverifiable, not "no units". Treating it as an empty inventory
+        # would let evaluate() see zero llama.cpp backends and clear
+        # suspend while a serving unit may exist.
+        write_launches([])
+        units_file.write_text("llama-server.service\n")
+        show_file.write_text(
+            "Id=llama-server.service\n"
+            "LoadState=loaded\n"
+            "ActiveState=active\n"
+            "UnitFileState=enabled\n"
+            "ExecStart={ path=/usr/bin/llama-server ; argv[]=/usr/bin/llama-server"
+            " --port %d --metrics ; files[]=/usr/bin/llama-server }\n"
+            "Environment=\n" % llama_port)
+        llama_fixture_state["status_body"] = b"llamacpp:requests_processing 0\n"
+        # Verified idle llama unit clears on the healthy path.
+        assert run_guard("check").returncode == 1
+        # A failed show query: the backend is unknown, never "absent".
+        result = run_guard("check", env={"AWTARCHY_TEST_SHOW_FAIL": "1"})
+        assert result.returncode == 0, result
+        payload = json.loads(run_guard(
+            "status", env={"AWTARCHY_TEST_SHOW_FAIL": "1"}).stdout)
+        rows = [item for item in payload["backends"] if item["name"] == "llama.cpp"]
+        assert rows and rows[0]["state"] == "unknown", payload
+        # Incomplete output (one of two requested units produced no block)
+        # is unverifiable the same way.
+        units_file.write_text("llama-server.service\nother.service\n")
+        result = run_guard("check")
+        assert result.returncode == 0, result
+        payload = json.loads(run_guard("status").stdout)
+        rows = [item for item in payload["backends"] if item["name"] == "llama.cpp"]
+        assert rows and rows[0]["state"] == "unknown", payload
+        units_file.write_text("")
+        show_file.write_text("")
+
+        # --- Round 2 review finding 5: a loaded unit whose property block
+        # is missing required metadata is unverifiable, not "no units". The
+        # per-name check must validate meaningful properties, not just the
+        # presence of Id, or evaluate() clears protection behind a malformed
+        # show response.
+        write_launches([])
+        units_file.write_text("llama.service\n")
+        # The reviewer's exact repro: rc=0 show output containing only the
+        # Id line for a unit both list calls reported.
+        show_file.write_text("Id=llama.service\n")
+        result = run_guard("check")
+        assert result.returncode == 0, (result.returncode, result.stdout)
+        payload = json.loads(run_guard("status").stdout)
+        rows = [item for item in payload["backends"] if item["name"] == "llama.cpp"]
+        assert rows and rows[0]["state"] == "unknown", payload
+        # A loaded block that omits the remaining core properties fails
+        # closed the same way.
+        show_file.write_text(
+            "Id=llama.service\n"
+            "LoadState=loaded\n")
+        assert run_guard("check").returncode == 0
+        # Even a llama-server-looking ExecStart cannot be trusted when the
+        # block omits ActiveState.
+        show_file.write_text(
+            "Id=llama.service\n"
+            "LoadState=loaded\n"
+            "UnitFileState=enabled\n"
+            "ExecStart={ path=/usr/bin/llama-server ; argv[]=/usr/bin/llama-server }\n"
+            "Environment=\n")
+        assert run_guard("check").returncode == 0
+        # A legitimately not-found unit is excluded from discovery instead
+        # of failing it: absent units never serve inference.
+        show_file.write_text(
+            "Id=llama.service\n"
+            "LoadState=not-found\n")
+        assert run_guard("check").returncode == 1
+        units_file.write_text("")
+        show_file.write_text("")
+
+        # --- Review finding 6: a truncated launch inventory fails closed.
+        # More serving backends than the bounded verification window may
+        # not be silently dropped: unverified backends may be active.
+        clear_state()
+        reset_fixture(json.dumps({"busy": False, "queued": 0}).encode())
+        write_launches([{"name": "b%d" % i, "state": "ready", "url": endpoint,
+                         "config": None} for i in range(5)])
+        result = run_guard("check")
+        assert result.returncode == 0, result  # defer: truncated inventory
+        assert "verification limit" in result.stdout, result.stdout
+        payload = json.loads(run_guard("status").stdout)
+        rows = [item for item in payload["backends"]
+                if item["id"] == "strata:truncated-inventory"]
+        assert rows and rows[0]["state"] == "unknown", payload
+        # More running entries than the CLI report window (8) is the same.
+        write_launches([{"name": "b%d" % i, "state": "ready", "url": endpoint,
+                         "config": None} for i in range(9)])
+        result = run_guard("check")
+        assert result.returncode == 0, result
+        # Exactly the window size stays complete and clears on idle.
+        write_launches([{"name": "b%d" % i, "state": "ready", "url": endpoint,
+                         "config": None} for i in range(4)])
+        result = run_guard("check")
+        assert result.returncode == 1, result
+        # The /proc fallback reports truncation the same way.
+        write_launches([])
+        extra_pid_dirs = []
+        for pid in (5001, 5002, 5003, 5004, 5005):
+            pid_dir = proc_dir / str(pid)
+            pid_dir.mkdir()
+            (pid_dir / "cmdline").write_bytes(
+                b"/usr/bin/python3\0-m\0serve.server\0--host\0127.0.0.1\0--port\0"
+                + str(server.server_port).encode() + b"\0")
+            (pid_dir / "status").write_text(
+                "Name:\tpython3\nUid:\t%d\nGid:\t%d\n" % (os.getuid(), os.getuid()))
+            extra_pid_dirs.append(pid_dir)
+        try:
+            result = run_guard("check", env={"AWTARCHY_TEST_STRATA_FAIL": "1"})
+            assert result.returncode == 0, result
+            assert "verification limit" in result.stdout, result.stdout
+        finally:
+            for pid_dir in extra_pid_dirs:
+                (pid_dir / "cmdline").unlink()
+                (pid_dir / "status").unlink()
+                pid_dir.rmdir()
     finally:
         if llama_server is not None:
             llama_server.shutdown()

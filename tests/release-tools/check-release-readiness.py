@@ -20,7 +20,8 @@ import os
 import re
 import sys
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 ALLOWED_OPEN_ISSUES = frozenset({229, 295})
 # Historical version-specific exceptions with matching docs/RELEASE_DEFERRALS.md
@@ -41,7 +42,50 @@ MAX_PAGES = 100
 MAX_BYTES = 16 * 1024 * 1024
 
 
-def fetch_open_items(repo: str, token: str, opener=urlopen) -> list[dict]:
+def _origin(url: str) -> tuple[str, str, int]:
+    """The credential-bound origin of a URL: (scheme, lowercase host, port).
+    An invalid port never matches a valid origin, so such redirects are
+    refused instead of being followed with the token attached."""
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:
+        port = -1
+    return (parts.scheme.lower(), (parts.hostname or "").lower(),
+            port if port is not None else -1)
+
+
+class OriginBoundRedirectHandler(HTTPRedirectHandler):
+    """Follow redirects only within the credential's intended origin.
+
+    The readiness request carries the GitHub token as a Bearer header. A
+    cross-origin redirect target must never receive it: such a redirect is
+    refused outright (fail closed) instead of being followed with the header
+    leaked. Same-origin redirects keep the existing urllib behavior.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _origin(newurl) != _origin(req.full_url):
+            raise URLError(
+                "cross-origin redirect refused; credentials stay on their "
+                "intended origin")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# Probes are bound to the literal api.github.com origin and carry the token.
+# The default urllib proxy handling would pick up http_proxy/https_proxy
+# environment variables and route the credentialed request through the
+# configured proxy host, so the readiness opener installs an explicit empty
+# ProxyHandler instead and refuses cross-origin redirects.
+_SAFE_OPENER = build_opener(ProxyHandler({}), OriginBoundRedirectHandler)
+
+
+def safe_urlopen(request: Request, timeout: float):
+    """Credential-safe opener entry point with the urlopen call contract."""
+    return _SAFE_OPENER.open(request, timeout=timeout)
+
+
+def fetch_open_items(repo: str, token: str, opener=safe_urlopen) -> list[dict]:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         raise ValueError("Invalid repository identity")
     if not token.strip():

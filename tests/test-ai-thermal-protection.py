@@ -31,6 +31,7 @@ import shutil
 import sys
 import subprocess
 import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -3778,8 +3779,10 @@ with tempfile.TemporaryDirectory() as temporary:
     assert '"GPU thermal management" \\' in cli_text, "maintenance menu entry missing"
     assert "Fan speed: $(ai_thermal_fan_speed_label)" in cli_text, \
         "fan speed mode menu entry missing"
-    assert "Protection [$(ai_thermal_protection_label)]" in cli_text, \
-        "protection toggle menu entry missing"
+    assert 'protection="$(ai_thermal_protection_label)"' in cli_text and \
+        "Protection [$protection]" in cli_text, "protection toggle menu entry missing"
+    assert "Repair fan control [$health]" in cli_text and \
+        'ai_thermal_enable --repair' in cli_text, "fan-control repair menu entry missing"
     assert "ai_thermal_python hold-state" in cli_text, \
         "fan speed label does not consult the actual hardware hold state"
     assert '/usr/bin/python3 -I -B - "$(ai_thermal_dir)"' in cli_text, \
@@ -3789,5 +3792,1277 @@ with tempfile.TemporaryDirectory() as temporary:
     assert "Workload protection: $(ai_thermal_workload_label)" in cli_text, \
         "workload mode menu entry missing"
     assert '"Advanced settings"' in cli_text, "advanced settings menu entry missing"
+
+    # ------------------------------------------------------------------
+    # Review findings 1-2 regression coverage: post-reboot fan recovery
+    # (boot-scoped journal/state records, bounded retries, honest manual
+    # cancellation, delayed spin-up verification) and all-sensor release
+    # verification in general workload mode.
+    # ------------------------------------------------------------------
+    dead_boot = "00000000-dead-beef-0000-000000000000"
+
+    # Helper level: a recovery journal entry from a dead boot is superseded,
+    # never mistaken for external ownership. The restart already returned the
+    # channel to driver/firmware control, so re-acquisition journals the
+    # current live settings as the fresh originals.
+    sb_dir = base / "review-superseded-boot"
+    sb_pci = sb_dir / "pci" / "card0" / "0000:03:00.0"
+    sb_pci.mkdir(parents=True)
+    sb_gpu = make_gpu(sb_dir / "hwmon", "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 0, "enable": 2, "max": 255, "rpm": 0}},
+                      device_target=sb_pci)
+    sb_helper, sb_mod = load_helper_module(sb_dir)
+    sb_journal = sb_dir / "recovery-journal"
+    sb_journal.mkdir()
+    sb_auth = sb_dir / "auth"
+    write_auth_record(sb_auth, {"0000:03:00.0": [1]})
+    # A boot-tagged entry from a boot that no longer exists.
+    sb_mod.save_journal(str(sb_journal), [
+        {"pci": "0000:03:00.0", "channel": 1, "directory": str(sb_gpu),
+         "original_pwm": 2, "original_enable": 2, "target_pwm": 255,
+         "status": "owned", "boot": dead_boot, "since": 1},
+    ])
+    result = sb_mod.write_max(str(sb_gpu), 1, "0000:03:00.0",
+                              str(sb_journal), str(sb_auth))
+    assert result.get("ok") is True and result.get("superseded_boot") is True, result
+    # The fresh acquisition journals the post-reboot live settings, not the
+    # dead boot's stale originals.
+    assert (result.get("original_pwm"), result.get("original_enable")) == (0, 2), result
+    assert read_fan(sb_gpu, 1) == (255, 1), read_fan(sb_gpu, 1)
+    entries, error = sb_mod.load_journal(str(sb_journal))
+    assert not error and len(entries) == 1, entries
+    assert entries[0]["status"] == "owned" and entries[0]["boot"] == current_boot(), entries
+    # A legacy untagged entry recorded before the current boot started is
+    # stale the same way.
+    set_fan(sb_gpu, 1, 0, 2)
+    sb_mod.save_journal(str(sb_journal), [
+        {"pci": "0000:03:00.0", "channel": 1, "directory": str(sb_gpu),
+         "original_pwm": 2, "original_enable": 2, "target_pwm": 255,
+         "status": "owned", "since": 1},
+    ])
+    result = sb_mod.write_max(str(sb_gpu), 1, "0000:03:00.0",
+                              str(sb_journal), str(sb_auth))
+    assert result.get("ok") is True and result.get("superseded_boot") is True, result
+    assert (result.get("original_pwm"), result.get("original_enable")) == (0, 2), result
+    # A same-boot released channel keeps its authoritative refusal: the
+    # dead-boot exception never leaks into genuine external ownership.
+    set_fan(sb_gpu, 1, 0, 2)
+    entries, error = sb_mod.load_journal(str(sb_journal))
+    assert not error, entries
+    entries[0]["status"] = "released"
+    sb_mod.save_journal(str(sb_journal), entries)
+    result = sb_mod.write_max(str(sb_gpu), 1, "0000:03:00.0",
+                              str(sb_journal), str(sb_auth))
+    assert result.get("ok") is False and result.get("released") is True, result
+    assert read_fan(sb_gpu, 1) == (0, 2), "a released channel was re-acquired"
+
+    # Monitor level: the exact post-reboot failure from the field report. A
+    # manual request made after a reboot must re-acquire the channel from the
+    # post-reboot live settings instead of retrying forever against a dead
+    # boot's journal record.
+    rb_dir = base / "review-reboot-manual"
+    rb_pci = rb_dir / "pci" / "card0" / "0000:03:00.0"
+    rb_pci.mkdir(parents=True)
+    rb_gpu = make_gpu(rb_dir / "hwmon", "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 0, "enable": 2, "max": 255, "rpm": 0}},
+                      device_target=rb_pci)
+    (rb_gpu / "pwm1").chmod(0o444)
+    (rb_gpu / "pwm1_enable").chmod(0o444)
+    rb_helper, rb_mod = load_helper_module(rb_dir)
+    rb_journal = rb_dir / "recovery-journal"
+    rb_journal.mkdir()
+    rb_auth = rb_dir / "auth"
+    write_auth_record(rb_auth, {"0000:03:00.0": [1]})
+    rb_mod.save_journal(str(rb_journal), [
+        {"pci": "0000:03:00.0", "channel": 1, "directory": str(rb_gpu),
+         "original_pwm": 87, "original_enable": 2, "target_pwm": 255,
+         "status": "owned", "boot": dead_boot, "since": 1},
+    ])
+    rb_bins = privileged_sudo(rb_dir / "bin", rb_dir, rb_helper, rb_journal,
+                              rb_auth, rb_dir / "sudo.log")
+    rb_state = rb_dir / "state"
+    write_v483_config(rb_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (rb_dir / "backends.json").write_text(json.dumps(running_backends()))
+    rb_state.mkdir(parents=True, exist_ok=True)
+    # The field state after a reboot: a dead boot's manual record still
+    # marked active, while the restart returned the fan to firmware control.
+    (rb_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "manual": {"requested": True, "active": True, "gpus": ["hwmon0"]},
+        "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(rb_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual", "boot": dead_boot,
+             "since": 1},
+        ]},
+    }))
+    # The user toggles maximum fan back on in the new boot.
+    (rb_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    rb_env = {"AWTARCHY_THERMAL_HWMON_ROOT": rb_dir / "hwmon",
+              "PATH": str(rb_bins) + ":" + os.environ["PATH"],
+              "THERMAL_BACKEND_FIXTURE": rb_dir / "backends.json"}
+    process = start_monitor(rb_state, launcher_stub, env=rb_env)
+    try:
+        latched_ok = wait_until(lambda: fan_latch_confirmed(rb_state, rb_gpu, [1]),
+                                timeout=45)
+        assert latched_ok, "the post-reboot manual request never re-acquired the fan"
+        records = intervention_channels(rb_state)
+        latched_records = [item for item in records if item.get("status") == "latched"]
+        assert len(latched_records) == 1, records
+        # The fresh record journals the post-reboot live settings and the
+        # current boot; the dead boot's stale originals are never carried
+        # forward, and the failure loop never starts.
+        assert latched_records[0]["boot"] == current_boot(), records
+        assert (latched_records[0]["original_pwm"],
+                latched_records[0]["original_enable"]) == (0, 2), records
+        assert not any(item.get("status") == "not-intervened" for item in records), records
+        snapshot = read_state(rb_state)
+        assert snapshot.get("external_ownership") in ({}, None), snapshot
+        # Exactly one acquisition, no failure records, and the authoritative
+        # journal holds a single fresh owned entry.
+        entries, error = rb_mod.load_journal(str(rb_journal))
+        assert not error and len(entries) == 1, entries
+        assert entries[0]["status"] == "owned", entries
+        assert entries[0]["boot"] == current_boot(), entries
+        assert (entries[0]["original_pwm"], entries[0]["original_enable"]) == (0, 2), entries
+    finally:
+        stop_monitor(process)
+
+    # Monitor level: a dead boot's record settles honestly as superseded at
+    # startup when no new request exists. The channel is under current
+    # driver/firmware control: never claimed as external ownership, never
+    # touched, and the stale originals are never carried forward.
+    sd_dir = base / "review-dead-boot-settle"
+    sd_gpu = make_gpu(sd_dir / "hwmon", "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    sd_state = sd_dir / "state"
+    write_v483_config(sd_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (sd_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    sd_state.mkdir(parents=True, exist_ok=True)
+    (sd_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "intervention": {"active": True, "channels": [
+            {"pci": "-", "gpu_id": "hwmon0", "directory": str(sd_gpu),
+             "channel": 1, "original_enable": 2, "original_pwm": 87,
+             "target_pwm": 255, "status": "latched", "source": "manual",
+             "boot": dead_boot, "since": 1},
+        ]},
+    }))
+    sd_env = {"AWTARCHY_THERMAL_HWMON_ROOT": sd_dir / "hwmon",
+              "THERMAL_BACKEND_FIXTURE": sd_dir / "backends.json"}
+    process = start_monitor(sd_state, launcher_stub, env=sd_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    records = intervention_channels(sd_state)
+    assert records and all(item.get("status") == "superseded" for item in records), records
+    assert read_fan(sd_gpu, 1) == (87, 2), "a dead boot record touched the fan"
+    snapshot = read_state(sd_state)
+    assert any("previous boot" in note for note in snapshot.get("notes", [])), \
+        snapshot.get("notes")
+    assert not snapshot.get("external_ownership"), snapshot
+
+    # Bounded retries: an explicit manual request that cannot be applied is
+    # cancelled with an honest reason after a bounded number of consecutive
+    # failed attempts instead of retrying every poll interval forever.
+    br_dir = base / "review-bounded-retry"
+    br_hwmon, br_gpu = v483_gpu(br_dir)
+    (br_gpu / "pwm1").chmod(0o444)
+    (br_gpu / "pwm1_enable").chmod(0o444)
+    br_state = br_dir / "state"
+    write_v483_config(br_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (br_dir / "backends.json").write_text(json.dumps(running_backends()))
+    # A fake sudo that refuses every fan operation: write-max and restore both
+    # fail, so the manual request can never be applied. The probe still sees a
+    # JSON answer, so the monitor reaches the intervention path honestly.
+    br_bins = fake_sudo(br_dir / "bin", """
+echo '{"ok": false, "error": "fixture: fan write refused"}'
+exit 1
+""")
+    (br_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    br_env = {"AWTARCHY_THERMAL_HWMON_ROOT": br_hwmon,
+              "PATH": str(br_bins) + ":" + os.environ["PATH"],
+              "THERMAL_BACKEND_FIXTURE": br_dir / "backends.json"}
+    process = start_monitor(br_state, launcher_stub, env=br_env)
+    try:
+        cancelled = wait_until(
+            lambda: any("could not be applied" in note
+                        for note in (read_state(br_state) or {}).get("notes", [])),
+            timeout=90)
+        assert cancelled, "the persistently failing manual request was never cancelled"
+        assert json.loads((br_state / "manual-max.json").read_text())["requested"] is False
+        # The bounded attempt count: four consecutive failures, not one retry
+        # per poll interval forever.
+        records = intervention_channels(br_state)
+        assert len(records) <= 4, records
+        assert read_fan(br_gpu, 1) == (87, 2), "a failed request touched the fan"
+        snapshot = read_state(br_state)
+        assert snapshot["manual"]["requested"] is False, snapshot["manual"]
+    finally:
+        stop_monitor(process)
+
+    # Self-test tachometer polling during the bounded hold: a fan that spins
+    # up slowly still verifies, and a spin-up the hold polling never saw can
+    # never be claimed at the hold end.
+    rt_dir = base / "review-selftest-slow-spinup"
+    rt_hwmon, rt_gpu = v483_gpu(rt_dir)
+    # Start at 0 RPM: the fixture fan spins up only after the hold began,
+    # then stops reporting before the hold ends. Only polling during the
+    # hold can verify this spin-up honestly.
+    (rt_gpu / "fan1_input").write_text("0\n")
+    rt_state = rt_dir / "state"
+    write_v483_config(rt_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (rt_dir / "backends.json").write_text(json.dumps(running_backends()))
+    rt_env = {"AWTARCHY_THERMAL_HWMON_ROOT": rt_hwmon,
+              "THERMAL_BACKEND_FIXTURE": rt_dir / "backends.json"}
+    process = start_monitor(rt_state, launcher_stub, env=rt_env)
+
+    def slow_spinup():
+        raised = wait_until(lambda: read_fan(rt_gpu, 1) == (255, 1), timeout=30)
+        if not raised:
+            return
+        time.sleep(3)
+        (rt_gpu / "fan1_input").write_text("1200\n")
+        time.sleep(3)
+        (rt_gpu / "fan1_input").write_text("0\n")
+
+    spinner = threading.Thread(target=slow_spinup, daemon=True)
+    spinner.start()
+    try:
+        assert wait_until(lambda: (rt_state / "monitor.pid").exists(), timeout=10)
+        (rt_state / "fan-selftest.json").write_text(json.dumps(
+            {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+        done = wait_until(
+            lambda: (read_state(rt_state) or {}).get("selftest", {}).get("status")
+            in ("passed", "failed", "interrupted"), timeout=60)
+        assert done, "the self-test never finished"
+        snapshot = read_state(rt_state)
+        assert snapshot["selftest"]["status"] == "passed", snapshot["selftest"]
+        # The mid-hold spin-up was seen by the hold polling even though the
+        # hold-end sample read 0 RPM.
+        assert snapshot["selftest"]["rpm_verified"] is True, snapshot["selftest"]
+        # Restoration returns the channel to firmware control (enable=2)
+        # without rewriting PWM, matching the documented restore protocol.
+        assert read_fan(rt_gpu, 1) == (255, 2), "the self-test did not restore the fan"
+    finally:
+        spinner.join(timeout=15)
+        stop_monitor(process)
+
+    # A fan that never spins up during the hold is never claimed as verified:
+    # the unverified RPM is reported honestly instead of a spin-up claim.
+    nr_dir = base / "review-selftest-no-spinup"
+    nr_hwmon, nr_gpu = v483_gpu(nr_dir)
+    (nr_gpu / "fan1_input").write_text("0\n")
+    nr_state = nr_dir / "state"
+    write_v483_config(nr_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                       "debounce_samples": 2, "interval_seconds": 2}, "ai-only")
+    (nr_dir / "backends.json").write_text(json.dumps(running_backends()))
+    nr_env = {"AWTARCHY_THERMAL_HWMON_ROOT": nr_hwmon,
+              "THERMAL_BACKEND_FIXTURE": nr_dir / "backends.json"}
+    process = start_monitor(nr_state, launcher_stub, env=nr_env)
+    try:
+        assert wait_until(lambda: (nr_state / "monitor.pid").exists(), timeout=10)
+        (nr_state / "fan-selftest.json").write_text(json.dumps(
+            {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+        done = wait_until(
+            lambda: (read_state(nr_state) or {}).get("selftest", {}).get("status")
+            == "passed", timeout=60)
+        assert done, "the self-test never finished"
+        snapshot = read_state(nr_state)
+        assert snapshot["selftest"]["rpm_verified"] is False, snapshot["selftest"]
+        assert any("no tachometer RPM could be verified" in detail
+                   for detail in snapshot["selftest"]["details"]), snapshot["selftest"]
+        assert read_fan(nr_gpu, 1) == (255, 2)
+    finally:
+        stop_monitor(process)
+
+    # General-mode release verification must cover every sensor that reported
+    # a hardware limit when the hold began. A sensor that becomes unreadable
+    # or stops reporting a limit blocks the release (fail closed) instead of
+    # silently releasing on the surviving sensors.
+    rv_dir = base / "review-release-verification"
+    rv_gpu = make_gpu(rv_dir / "hwmon", "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000},
+                             2: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    rv_state = rv_dir / "state"
+    rv_policy = {"warn_offset": 15, "intervene_offset": 5, "critical_margin": 5,
+                 "release_margin": 8, "cooldown_seconds": 3,
+                 "debounce_samples": 2, "interval_seconds": 2}
+    write_v483_config(rv_state, True, ["hwmon0"], rv_policy, "any")
+    (rv_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    rv_env = {"AWTARCHY_THERMAL_HWMON_ROOT": rv_dir / "hwmon",
+              "THERMAL_BACKEND_FIXTURE": rv_dir / "backends.json"}
+    set_temp(rv_gpu, 1, 96000)
+    set_temp(rv_gpu, 2, 96000)
+    process = start_monitor(rv_state, launcher_stub, env=rv_env)
+    try:
+        # Both limited sensors trigger the hold in general mode.
+        assert wait_until(lambda: read_fan(rv_gpu, 1) == (255, 1), timeout=25), \
+            "general protection did not latch"
+        snapshot = read_state(rv_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert entry.get("sources") == ["auto"], entry
+        # Cooling below the release threshold must not release while one of
+        # the latched sensors is unreadable: the release cannot be verified.
+        (rv_gpu / "temp2_input").write_text("not-a-temperature\n")
+        set_temp(rv_gpu, 1, 80000)
+        time.sleep(7)
+        assert read_fan(rv_gpu, 1) == (255, 1), \
+            "released with an unreadable latched sensor"
+        snapshot = read_state(rv_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert any("a sensor temperature is unavailable" in warning
+                   for warning in entry["warnings"]), entry["warnings"]
+        records = [item for item in snapshot["intervention"]["channels"]
+                   if item.get("status") == "latched"]
+        assert records, "the latched record disappeared during the blocked release"
+        # Restoring the sensor's readability lets the verified cooldown run.
+        set_temp(rv_gpu, 2, 80000)
+        released = wait_until(lambda: read_fan(rv_gpu, 1) == (255, 2), timeout=25)
+        assert released, "the release never happened after the sensor returned"
+        # A latched sensor that stops reporting a hardware limit blocks the
+        # release the same way.
+        set_temp(rv_gpu, 1, 96000)
+        set_temp(rv_gpu, 2, 96000)
+        assert wait_until(lambda: read_fan(rv_gpu, 1) == (255, 1), timeout=25), \
+            "the hold never re-latched"
+        (rv_gpu / "temp2_crit").unlink()
+        set_temp(rv_gpu, 1, 80000)
+        set_temp(rv_gpu, 2, 80000)
+        time.sleep(7)
+        assert read_fan(rv_gpu, 1) == (255, 1), \
+            "released with a latched sensor that lost its hardware limit"
+        snapshot = read_state(rv_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert any("no longer report a verifiable limit" in warning
+                   for warning in entry["warnings"]), entry["warnings"]
+        # Restoring the limit lets the verified cooldown release the hold.
+        (rv_gpu / "temp2_crit").write_text("100000\n")
+        released = wait_until(lambda: read_fan(rv_gpu, 1) == (255, 2), timeout=25)
+        assert released, "the release never happened after the limit returned"
+        # A latched sensor that disappears entirely (its input file is gone)
+        # blocks the release the same way and reports it honestly.
+        set_temp(rv_gpu, 1, 96000)
+        set_temp(rv_gpu, 2, 96000)
+        assert wait_until(lambda: read_fan(rv_gpu, 1) == (255, 1), timeout=25), \
+            "the hold never re-latched"
+        (rv_gpu / "temp2_input").unlink()
+        set_temp(rv_gpu, 1, 80000)
+        time.sleep(7)
+        assert read_fan(rv_gpu, 1) == (255, 1), \
+            "released with a disappeared latched sensor"
+        snapshot = read_state(rv_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert any("no longer report a verifiable limit or temperature" in warning
+                   for warning in entry["warnings"]), entry["warnings"]
+        # Restoring the sensor lets the verified cooldown release the hold.
+        (rv_gpu / "temp2_input").write_text("80000\n")
+        released = wait_until(lambda: read_fan(rv_gpu, 1) == (255, 2), timeout=25)
+        assert released, "the release never happened after the sensor returned"
+    finally:
+        stop_monitor(process)
+
+    # A sensor that never reported a hardware limit does not block the
+    # release: verification covers the sensors the hold was triggered on.
+    rl_dir = base / "review-release-unlimited-sensor"
+    rl_gpu = make_gpu(rl_dir / "hwmon", "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000},
+                             2: {"input": 50000}},
+                      fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    rl_state = rl_dir / "state"
+    write_v483_config(rl_state, True, ["hwmon0"], dict(rv_policy), "any")
+    (rl_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    rl_env = {"AWTARCHY_THERMAL_HWMON_ROOT": rl_dir / "hwmon",
+              "THERMAL_BACKEND_FIXTURE": rl_dir / "backends.json"}
+    set_temp(rl_gpu, 1, 96000)
+    process = start_monitor(rl_state, launcher_stub, env=rl_env)
+    try:
+        assert wait_until(lambda: read_fan(rl_gpu, 1) == (255, 1), timeout=25), \
+            "general protection did not latch on the limited sensor"
+        set_temp(rl_gpu, 1, 80000)
+        released = wait_until(lambda: read_fan(rl_gpu, 1) == (255, 2), timeout=25)
+        assert released, "the unlimited sensor blocked a verified release"
+    finally:
+        stop_monitor(process)
+
+    # ------------------------------------------------------------------
+    # Round 2 review regression coverage (candidate 8c54c416):
+    # live-evidence gating of stale-boot settlement, boot-scoped
+    # external-ownership reconciliation with terminal manual-request
+    # states, latch-sensor identity preservation across automatic
+    # acquisition, and the no_record/stale_hold_present adapter protocol.
+    # ------------------------------------------------------------------
+
+    # --- Finding 1 (helper): a stale entry is classified against verified
+    # live evidence. It is never silently abandoned, re-journaled as the
+    # original, or settled without evidence.
+    r2_dir = base / "review2-stale-hold"
+    r2_pci = r2_dir / "pci" / "card0" / "0000:03:00.0"
+    r2_pci.mkdir(parents=True)
+    r2_gpu = make_gpu(r2_dir / "hwmon", "hwmon0", "amdgpu",
+                      temps={1: {"input": 50000, "crit": 100000}},
+                      fans={1: {"pwm": 255, "enable": 1, "max": 255, "rpm": 2000}},
+                      device_target=r2_pci)
+    r2_helper, r2_mod = load_helper_module(r2_dir)
+    r2_journal = r2_dir / "recovery-journal"
+    r2_journal.mkdir()
+    r2_auth = r2_dir / "auth"
+    write_auth_record(r2_auth, {"0000:03:00.0": [1]})
+    r2_stale_entry = {
+        "pci": "0000:03:00.0", "channel": 1, "directory": str(r2_gpu),
+        "original_pwm": 0, "original_enable": 2, "target_pwm": 255,
+        "status": "owned", "boot": dead_boot, "since": 1}
+
+    # A still-present dead-boot hold: neither write_max nor restore_channel
+    # overwrites it, abandons it, or re-journeys it as the original.
+    r2_mod.save_journal(str(r2_journal), [dict(r2_stale_entry)])
+    result = r2_mod.write_max(str(r2_gpu), 1, "0000:03:00.0",
+                              str(r2_journal), str(r2_auth))
+    assert result.get("ok") is False, result
+    assert result.get("stale_hold_present") is True, result
+    assert read_fan(r2_gpu, 1) == (255, 1), read_fan(r2_gpu, 1)
+    entries, error = r2_mod.load_journal(str(r2_journal))
+    assert not error and len(entries) == 1, entries
+    assert entries[0]["status"] == "owned" and entries[0]["boot"] == dead_boot, entries
+    assert (entries[0]["original_pwm"], entries[0]["original_enable"]) == (0, 2), entries
+
+    result = r2_mod.restore_channel(str(r2_gpu), 1, "0000:03:00.0",
+                                    str(r2_journal), str(r2_auth))
+    assert result.get("ok") is False, result
+    assert result.get("stale_hold_present") is True, result
+    assert read_fan(r2_gpu, 1) == (255, 1), read_fan(r2_gpu, 1)
+    entries, error = r2_mod.load_journal(str(r2_journal))
+    assert not error and entries[0]["status"] == "owned", entries
+
+    # Unreadable sysfs settles nothing: the record is preserved and no
+    # history is marked settled.
+    (r2_gpu / "pwm1").write_text("not-a-number\n")
+    result = r2_mod.restore_channel(str(r2_gpu), 1, "0000:03:00.0",
+                                    str(r2_journal), str(r2_auth))
+    assert result.get("ok") is False, result
+    assert result.get("stale_hold_present") is not True, result
+    assert result.get("superseded") is not True, result
+    entries, error = r2_mod.load_journal(str(r2_journal))
+    assert not error and entries[0]["status"] == "owned", entries
+    assert entries[0]["boot"] == dead_boot, entries
+    result = r2_mod.write_max(str(r2_gpu), 1, "0000:03:00.0",
+                              str(r2_journal), str(r2_auth))
+    assert result.get("ok") is False, result
+    entries, error = r2_mod.load_journal(str(r2_journal))
+    assert not error and entries[0]["status"] == "owned", entries
+    (r2_gpu / "pwm1").write_text("255\n")
+
+    # Recognized external control: the stale record is released without
+    # overwriting, fighting or re-acquiring the external change.
+    set_fan(r2_gpu, 1, 100, 1)
+    result = r2_mod.write_max(str(r2_gpu), 1, "0000:03:00.0",
+                              str(r2_journal), str(r2_auth))
+    assert result.get("ok") is False and result.get("released") is True, result
+    assert read_fan(r2_gpu, 1) == (100, 1), "external fan control was overwritten"
+    entries, error = r2_mod.load_journal(str(r2_journal))
+    assert not error and entries[0]["status"] == "released", entries
+
+    # --- Finding 1 (monitor/adapter): a privileged dead-boot record whose
+    # partial-write fingerprint is still live is preserved through the real
+    # adapter (fake sudo -> real helper module), never overwritten.
+    r2m_dir = base / "review2-stale-hold-adapter"
+    r2m_pci = r2m_dir / "pci" / "card0" / "0000:03:00.0"
+    r2m_pci.mkdir(parents=True)
+    r2m_gpu = make_gpu(r2m_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 87, "enable": 1, "max": 255, "rpm": 900}},
+                       device_target=r2m_pci)
+    (r2m_gpu / "pwm1").chmod(0o444)
+    (r2m_gpu / "pwm1_enable").chmod(0o444)
+    r2m_helper, r2m_mod = load_helper_module(r2m_dir)
+    r2m_journal = r2m_dir / "recovery-journal"
+    r2m_journal.mkdir()
+    r2m_auth = r2m_dir / "auth"
+    write_auth_record(r2m_auth, {"0000:03:00.0": [1]})
+    r2m_mod.save_journal(str(r2m_journal), [
+        {"pci": "0000:03:00.0", "channel": 1, "directory": str(r2m_gpu),
+         "original_pwm": 87, "original_enable": 2, "target_pwm": 255,
+         "status": "owned", "boot": dead_boot, "since": 1},
+    ])
+    r2m_bins = privileged_sudo(r2m_dir / "bin", r2m_dir, r2m_helper,
+                               r2m_journal, r2m_auth, r2m_dir / "sudo.log")
+    r2m_state = r2m_dir / "state"
+    write_v483_config(r2m_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r2m_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r2m_state.mkdir(parents=True, exist_ok=True)
+    (r2m_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(r2m_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual", "boot": dead_boot,
+             "since": 1},
+        ]},
+    }))
+    r2m_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r2m_dir / "hwmon",
+               "PATH": str(r2m_bins) + ":" + os.environ["PATH"],
+               "THERMAL_BACKEND_FIXTURE": r2m_dir / "backends.json"}
+    process = start_monitor(r2m_state, launcher_stub, env=r2m_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    records = intervention_channels(r2m_state)
+    assert records and all(item.get("status") == "unresolved"
+                           for item in records), records
+    assert read_fan(r2m_gpu, 1) == (87, 1), "the still-present hold was overwritten"
+    entries, error = r2m_mod.load_journal(str(r2m_journal))
+    assert not error and len(entries) == 1, entries
+    assert entries[0]["status"] == "owned" and entries[0]["boot"] == dead_boot, entries
+    snapshot = read_state(r2m_state)
+    assert any("still physically present" in note
+               for note in snapshot.get("notes", [])), snapshot.get("notes")
+
+    # --- Finding 4: the no_record protocol response is propagated by the
+    # real fan_apply adapter, and settles a dead-boot record only when live
+    # evidence verifies the hold is gone.
+    r2a_dir = base / "review2-no-record-adapter"
+    r2a_pci = r2a_dir / "pci" / "card0" / "0000:03:00.0"
+    r2a_pci.mkdir(parents=True)
+    r2a_gpu = make_gpu(r2a_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 0, "enable": 2, "max": 255, "rpm": 0}},
+                       device_target=r2a_pci)
+    (r2a_gpu / "pwm1").chmod(0o444)
+    (r2a_gpu / "pwm1_enable").chmod(0o444)
+    r2a_helper, _ = load_helper_module(r2a_dir)
+    r2a_journal = r2a_dir / "recovery-journal"
+    r2a_journal.mkdir()
+    r2a_auth = r2a_dir / "auth"
+    write_auth_record(r2a_auth, {"0000:03:00.0": [1]})
+    r2a_bins = privileged_sudo(r2a_dir / "bin", r2a_dir, r2a_helper,
+                               r2a_journal, r2a_auth, r2a_dir / "sudo.log")
+    # The reviewer's exact repro: the real fan_apply through fake sudo must
+    # propagate the structured no_record flag instead of dropping it.
+    import types
+    saved_env = os.environ.copy()
+    saved_argv = sys.argv
+    try:
+        os.environ["AWTARCHY_THERMAL_HWMON_ROOT"] = str(r2a_dir / "hwmon")
+        os.environ["AWTARCHY_THERMAL_FAN_HELPER"] = str(r2a_helper)
+        os.environ["PATH"] = str(r2a_bins) + ":" + os.environ["PATH"]
+        adapter = types.ModuleType("awtarchy_thermal_adapter_fixture")
+        sys.argv = ["awtarchy", str(r2a_dir / "state"),
+                    str(launcher_stub), "status"]
+        exec(compile(SOURCE, "AWTARCHY_THERMAL_PY", "exec"), adapter.__dict__)
+        adapter.hwmon_root()
+        result = adapter.fan_apply("restore", str(r2a_gpu), 1,
+                                   "0000:03:00.0", (87, 2))
+    finally:
+        sys.argv = saved_argv
+        os.environ.clear()
+        os.environ.update(saved_env)
+    assert result.get("ok") is False, result
+    assert result.get("no_record") is True, result
+    assert "no recorded intervention" in result.get("error", ""), result
+
+    # Monitor level: a dead-boot record with no journal entry behind it
+    # settles as superseded only after a live re-check verifies the hold is
+    # gone (channel under firmware control here).
+    r2n_dir = base / "review2-no-record-settle"
+    r2n_pci = r2n_dir / "pci" / "card0" / "0000:03:00.0"
+    r2n_pci.mkdir(parents=True)
+    r2n_gpu = make_gpu(r2n_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 0, "enable": 2, "max": 255, "rpm": 0}},
+                       device_target=r2n_pci)
+    (r2n_gpu / "pwm1").chmod(0o444)
+    (r2n_gpu / "pwm1_enable").chmod(0o444)
+    r2n_helper, _ = load_helper_module(r2n_dir)
+    r2n_journal = r2n_dir / "recovery-journal"
+    r2n_journal.mkdir()  # empty: no journal entry behind the user record
+    r2n_auth = r2n_dir / "auth"
+    write_auth_record(r2n_auth, {"0000:03:00.0": [1]})
+    r2n_bins = privileged_sudo(r2n_dir / "bin", r2n_dir, r2n_helper,
+                               r2n_journal, r2n_auth, r2n_dir / "sudo.log")
+    r2n_state = r2n_dir / "state"
+    write_v483_config(r2n_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r2n_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r2n_state.mkdir(parents=True, exist_ok=True)
+    (r2n_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(r2n_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual", "boot": dead_boot,
+             "since": 1},
+        ]},
+    }))
+    r2n_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r2n_dir / "hwmon",
+               "PATH": str(r2n_bins) + ":" + os.environ["PATH"],
+               "THERMAL_BACKEND_FIXTURE": r2n_dir / "backends.json"}
+    process = start_monitor(r2n_state, launcher_stub, env=r2n_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    records = intervention_channels(r2n_state)
+    assert records and all(item.get("status") == "superseded"
+                           for item in records), records
+    assert read_fan(r2n_gpu, 1) == (0, 2), "the settlement touched the fan"
+    snapshot = read_state(r2n_state)
+    assert any("no longer held" in note for note in snapshot.get("notes", [])), \
+        snapshot.get("notes")
+
+    # The same missing journal entry never settles a record whose partial
+    # fingerprint is still live: the record is preserved for review.
+    r2p_dir = base / "review2-no-record-preserve"
+    r2p_pci = r2p_dir / "pci" / "card0" / "0000:03:00.0"
+    r2p_pci.mkdir(parents=True)
+    r2p_gpu = make_gpu(r2p_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 87, "enable": 1, "max": 255, "rpm": 900}},
+                       device_target=r2p_pci)
+    (r2p_gpu / "pwm1").chmod(0o444)
+    (r2p_gpu / "pwm1_enable").chmod(0o444)
+    r2p_helper, _ = load_helper_module(r2p_dir)
+    r2p_journal = r2p_dir / "recovery-journal"
+    r2p_journal.mkdir()
+    r2p_auth = r2p_dir / "auth"
+    write_auth_record(r2p_auth, {"0000:03:00.0": [1]})
+    r2p_bins = privileged_sudo(r2p_dir / "bin", r2p_dir, r2p_helper,
+                               r2p_journal, r2p_auth, r2p_dir / "sudo.log")
+    r2p_state = r2p_dir / "state"
+    write_v483_config(r2p_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r2p_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r2p_state.mkdir(parents=True, exist_ok=True)
+    (r2p_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(r2p_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual", "boot": dead_boot,
+             "since": 1},
+        ]},
+    }))
+    r2p_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r2p_dir / "hwmon",
+               "PATH": str(r2p_bins) + ":" + os.environ["PATH"],
+               "THERMAL_BACKEND_FIXTURE": r2p_dir / "backends.json"}
+    process = start_monitor(r2p_state, launcher_stub, env=r2p_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    records = intervention_channels(r2p_state)
+    assert records and all(item.get("status") == "unresolved"
+                           for item in records), records
+    assert read_fan(r2p_gpu, 1) == (87, 1), "the preserved record touched the fan"
+    snapshot = read_state(r2p_state)
+    assert any("could not verify that the hold is gone" in note
+               for note in snapshot.get("notes", [])), snapshot.get("notes")
+
+    # --- Finding 2: persisted external-ownership markers are reconciled
+    # with boot-scoped/live evidence at monitor start, and a manual request
+    # blocked by external ownership reaches a terminal actionable state.
+    r2e_dir = base / "review2-stale-external-marker"
+    r2e_pci = r2e_dir / "pci" / "card0" / "0000:03:00.0"
+    r2e_pci.mkdir(parents=True)
+    r2e_gpu = make_gpu(r2e_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 0, "enable": 2, "max": 255, "rpm": 0}},
+                       device_target=r2e_pci)
+    r2e_state = r2e_dir / "state"
+    write_v483_config(r2e_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r2e_dir / "backends.json").write_text(json.dumps(running_backends()))
+    r2e_state.mkdir(parents=True, exist_ok=True)
+    # The reviewer's repro: a persisted prior-boot external marker (legacy
+    # untagged, timestamp predating the current boot), live automatic
+    # control, and a fresh current-boot manual request. The marker cannot
+    # survive the restart that returned the channel to firmware control.
+    (r2e_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "external_ownership": {"0000:03:00.0": {"channels": [1], "since": 1}},
+    }))
+    (r2e_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    r2e_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r2e_dir / "hwmon",
+               "THERMAL_BACKEND_FIXTURE": r2e_dir / "backends.json"}
+    process = start_monitor(r2e_state, launcher_stub, env=r2e_env)
+    try:
+        latched_ok = wait_until(lambda: fan_latch_confirmed(r2e_state, r2e_gpu, [1]),
+                                timeout=45)
+        assert latched_ok, "a stale external marker blocked a fresh manual request"
+        request = json.loads((r2e_state / "manual-max.json").read_text())
+        assert request.get("requested") is True, request
+        snapshot = read_state(r2e_state)
+        assert not snapshot.get("external_ownership"), \
+            snapshot.get("external_ownership")
+        assert any("stale external-ownership marker" in note
+                   for note in snapshot.get("notes", [])), snapshot.get("notes")
+    finally:
+        stop_monitor(process)
+
+    # A legacy marker whose timestamp cannot prove its age is still dropped
+    # when live fan state shows driver/firmware control.
+    r2f_dir = base / "review2-live-disproven-marker"
+    r2f_pci = r2f_dir / "pci" / "card0" / "0000:03:00.0"
+    r2f_pci.mkdir(parents=True)
+    r2f_gpu = make_gpu(r2f_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 0, "enable": 2, "max": 255, "rpm": 0}},
+                       device_target=r2f_pci)
+    r2f_state = r2f_dir / "state"
+    write_v483_config(r2f_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r2f_dir / "backends.json").write_text(json.dumps(running_backends()))
+    r2f_state.mkdir(parents=True, exist_ok=True)
+    (r2f_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "external_ownership": {"0000:03:00.0": {
+            "channels": [1], "since": int(time.time())}},
+    }))
+    (r2f_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    r2f_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r2f_dir / "hwmon",
+               "THERMAL_BACKEND_FIXTURE": r2f_dir / "backends.json"}
+    process = start_monitor(r2f_state, launcher_stub, env=r2f_env)
+    try:
+        latched_ok = wait_until(lambda: fan_latch_confirmed(r2f_state, r2f_gpu, [1]),
+                                timeout=45)
+        assert latched_ok, "a live-disproven external marker blocked acquisition"
+    finally:
+        stop_monitor(process)
+
+    # A genuine current-boot external marker is preserved, and the manual
+    # request blocked by it is cancelled with an honest terminal reason
+    # instead of remaining pending ("applying") forever.
+    r2g_dir = base / "review2-genuine-external-marker"
+    r2g_pci = r2g_dir / "pci" / "card0" / "0000:03:00.0"
+    r2g_pci.mkdir(parents=True)
+    r2g_gpu = make_gpu(r2g_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 50000, "crit": 100000}},
+                       fans={1: {"pwm": 100, "enable": 1, "max": 255, "rpm": 1100}},
+                       device_target=r2g_pci)
+    r2g_state = r2g_dir / "state"
+    write_v483_config(r2g_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r2g_dir / "backends.json").write_text(json.dumps(running_backends()))
+    r2g_state.mkdir(parents=True, exist_ok=True)
+    (r2g_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "external_ownership": {"0000:03:00.0": {
+            "channels": [1], "since": int(time.time()),
+            "boot": current_boot()}},
+    }))
+    (r2g_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    r2g_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r2g_dir / "hwmon",
+               "THERMAL_BACKEND_FIXTURE": r2g_dir / "backends.json"}
+    process = start_monitor(r2g_state, launcher_stub, env=r2g_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    request = json.loads((r2g_state / "manual-max.json").read_text())
+    assert request.get("requested") is False, \
+        "an externally blocked manual request stayed pending forever"
+    assert read_fan(r2g_gpu, 1) == (100, 1), "external fan control was fought"
+    snapshot = read_state(r2g_state)
+    assert snapshot.get("manual", {}).get("requested") is False, snapshot.get("manual")
+    assert snapshot.get("external_ownership", {}).get("0000:03:00.0", {}).get("channels") == [1], \
+        snapshot.get("external_ownership")
+    assert any("all fan channels are externally owned" in note
+               and "cancelled" in note
+               for note in snapshot.get("notes", [])), snapshot.get("notes")
+
+    # --- Finding 3: a hardware-limited sensor that appears during an
+    # existing manual hold (before automatic ownership joins) stays part of
+    # release verification for the lifetime of the hold.
+    r2s_dir = base / "review2-late-limited-sensor"
+    r2s_gpu = make_gpu(r2s_dir / "hwmon", "hwmon0", "amdgpu",
+                       temps={1: {"input": 32000, "crit": 100000}},
+                       fans={1: {"pwm": 87, "enable": 2, "max": 255, "rpm": 1000}})
+    r2s_state = r2s_dir / "state"
+    r2s_policy = {"warn_offset": 15, "intervene_offset": 5,
+                  "critical_margin": 5, "release_margin": 8,
+                  "cooldown_seconds": 3, "debounce_samples": 2,
+                  "interval_seconds": 2}
+    write_v483_config(r2s_state, True, ["hwmon0"], r2s_policy, "any")
+    (r2s_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r2s_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r2s_dir / "hwmon",
+               "THERMAL_BACKEND_FIXTURE": r2s_dir / "backends.json"}
+    # Manual maximum begins with only cool sensor 1.
+    (r2s_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    process = start_monitor(r2s_state, launcher_stub, env=r2s_env)
+    try:
+        assert wait_until(lambda: read_fan(r2s_gpu, 1) == (255, 1), timeout=25), \
+            "manual maximum did not latch"
+
+        def sources_now():
+            snapshot = read_state(r2s_state) or {}
+            entries = snapshot.get("gpus") or []
+            if not entries:
+                return []
+            return entries[0].get("sources") or []
+
+        # A hardware-limited sensor appears hot while the manual hold is
+        # active; automatic ownership joins alongside it.
+        (r2s_gpu / "temp2_crit").write_text("100000\n")
+        set_temp(r2s_gpu, 2, 96000)
+        assert wait_until(lambda: "auto" in sources_now(), timeout=25), \
+            "automatic ownership never joined the manual hold"
+        # Turn the manual request off; automatic protection keeps holding.
+        (r2s_state / "manual-max.json").write_text(json.dumps(
+            {"requested": False, "boot": current_boot(),
+             "updated": int(time.time())}))
+        time.sleep(3)
+        # Sensor 2's input is removed: the sensor disappears from detection
+        # entirely. Its identity was acquired during the hold and must not
+        # be forgotten by release verification.
+        (r2s_gpu / "temp2_input").unlink()
+        (r2s_gpu / "temp2_crit").unlink()
+        time.sleep(8)
+        assert read_fan(r2s_gpu, 1) == (255, 1), \
+            "released while a hardware-limited sensor acquired during the hold was gone"
+        snapshot = read_state(r2s_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert any("no longer report a verifiable limit" in warning
+                   for warning in entry["warnings"]), entry["warnings"]
+        records = [item for item in snapshot["intervention"]["channels"]
+                   if item.get("status") == "latched"]
+        assert records, "the latched record disappeared during the blocked release"
+        # Successful recovery after the sensor returns: the verified
+        # cooldown runs again and releases the hold. Returning to automatic
+        # control switches to firmware control and leaves PWM under firmware
+        # control (no PWM write), so the channel settles at enable=2 with the
+        # recorded original preserved in the recovery record, not re-written.
+        (r2s_gpu / "temp2_crit").write_text("100000\n")
+        set_temp(r2s_gpu, 2, 40000)
+        released = wait_until(lambda: read_fan(r2s_gpu, 1) == (255, 2), timeout=25)
+        assert released, "the release never recovered after the sensor returned"
+        snapshot = read_state(r2s_state)
+        entry = [item for item in snapshot["gpus"] if item["id"] == "hwmon0"][0]
+        assert not entry.get("sources"), entry.get("sources")
+    finally:
+        stop_monitor(process)
+
+    # ------------------------------------------------------------------
+    # Round 3 review regression coverage (candidate abdbb61e):
+    # readback-latch gating on authoritative outcomes, per-channel
+    # recovery-record retention across acquisition, verified-evidence
+    # dead-boot settlement on the unprivileged path, and live-evidence-only
+    # external-marker reconciliation with per-channel partial resets.
+    # ------------------------------------------------------------------
+
+    # --- Finding 1 + Round 4 follow-up (monitor/adapter/helper): a
+    # stale_hold_present refusal during acquisition is never latched as a new
+    # hold even though the live PWM already equals the target, and a later
+    # successful acquisition hydrates the user-side record from the
+    # authoritative helper response instead of carrying provisional observed
+    # originals into the new hold. Root-only stale record, missing user
+    # record, existing full fingerprint (255, 1). Extends through a firmware
+    # reset, successful re-acquisition, user-state synchronization,
+    # release/settlement and a normal same-boot acquisition.
+    r3f1_dir = base / "review3-stale-hold-no-latch"
+    r3f1_pci = r3f1_dir / "pci" / "card0" / "0000:03:00.0"
+    r3f1_pci.mkdir(parents=True)
+    r3f1_gpu = make_gpu(r3f1_dir / "hwmon", "hwmon0", "amdgpu",
+                        temps={1: {"input": 50000, "crit": 100000}},
+                        fans={1: {"pwm": 255, "enable": 1, "max": 255, "rpm": 2000}},
+                        device_target=r3f1_pci)
+    (r3f1_gpu / "pwm1").chmod(0o444)
+    (r3f1_gpu / "pwm1_enable").chmod(0o444)
+    r3f1_helper, r3f1_mod = load_helper_module(r3f1_dir)
+    r3f1_journal = r3f1_dir / "recovery-journal"
+    r3f1_journal.mkdir()
+    r3f1_auth = r3f1_dir / "auth"
+    write_auth_record(r3f1_auth, {"0000:03:00.0": [1]})
+    # Previous-boot record: originals mode 2 / PWM 60, target 255.
+    r3f1_mod.save_journal(str(r3f1_journal), [
+        {"pci": "0000:03:00.0", "channel": 1, "directory": str(r3f1_gpu),
+         "original_pwm": 60, "original_enable": 2, "target_pwm": 255,
+         "status": "owned", "boot": dead_boot, "since": 1},
+    ])
+    r3f1_bins = privileged_sudo(r3f1_dir / "bin", r3f1_dir, r3f1_helper,
+                                r3f1_journal, r3f1_auth, r3f1_dir / "sudo.log")
+    r3f1_state = r3f1_dir / "state"
+    write_v483_config(r3f1_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r3f1_dir / "backends.json").write_text(json.dumps(running_backends()))
+    r3f1_state.mkdir(parents=True, exist_ok=True)
+    # No user-side intervention record: the monitor must attempt a fresh
+    # acquisition, which the authoritative journal refuses because the
+    # previous boot's hold is still physically present.
+    (r3f1_state / "state.json").write_text(json.dumps({"schema": 2}))
+    (r3f1_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    r3f1_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r3f1_dir / "hwmon",
+                "PATH": str(r3f1_bins) + ":" + os.environ["PATH"],
+                "THERMAL_BACKEND_FIXTURE": r3f1_dir / "backends.json"}
+
+    def r3f1_latched():
+        for item in intervention_channels(r3f1_state):
+            if item.get("status") == "latched" and "cooling_verified" in item:
+                return item
+        return None
+
+    def r3f1_settled():
+        items = intervention_channels(r3f1_state)
+        return items and all(item.get("status") not in (None, "latched", "unresolved")
+                             for item in items)
+
+    process = start_monitor(r3f1_state, launcher_stub, env=r3f1_env,
+                            extra=("--max-cycles", "20"))
+    try:
+        # Phase A: the refusal is reported honestly and never claimed as a new
+        # hold. The provisional record keeps the observed pre-write state, but
+        # it is not verified ownership and the root journal is untouched.
+        refusal = wait_until(lambda: next(
+            (item for item in intervention_channels(r3f1_state)
+             if item.get("status") == "unresolved"), None), timeout=30)
+        assert refusal, "the stale-hold refusal never produced a record"
+        assert (refusal.get("original_pwm"), refusal.get("original_enable")) == (255, 1), refusal
+        assert read_fan(r3f1_gpu, 1) == (255, 1), "the refused acquisition touched the fan"
+        entries, error = r3f1_mod.load_journal(str(r3f1_journal))
+        assert not error and len(entries) == 1, entries
+        assert entries[0]["status"] == "owned" and entries[0]["boot"] == dead_boot, entries
+        assert (entries[0]["original_pwm"], entries[0]["original_enable"]) == (60, 2), entries
+        snapshot = read_state(r3f1_state)
+        assert any("still physically present" in note
+                   for note in snapshot.get("notes", [])), snapshot.get("notes")
+
+        # Phase B: a verified firmware reset returns the channel to mode 2 at
+        # PWM 60. The next manual retry supersedes the dead-boot record and
+        # re-acquires; the monitor must hydrate the record from the
+        # authoritative response (originals 2/60), not the provisional
+        # (1/255) carry-forward. The fixture fan files are read-only to force
+        # the privileged helper path, so briefly make them writable to
+        # simulate the firmware reset, then restore the read-only state.
+        (r3f1_gpu / "pwm1").chmod(0o644)
+        (r3f1_gpu / "pwm1_enable").chmod(0o644)
+        set_fan(r3f1_gpu, 1, 60, 2)
+        (r3f1_gpu / "pwm1").chmod(0o444)
+        (r3f1_gpu / "pwm1_enable").chmod(0o444)
+        acquired = wait_until(
+            lambda: r3f1_latched() if any(
+                "was superseded" in note
+                for note in ((read_state(r3f1_state) or {}).get("notes") or [])
+            ) else None, timeout=30)
+        assert acquired, "the re-acquisition never latched with a superseded note"
+        assert (acquired.get("original_pwm"), acquired.get("original_enable")) == (60, 2), \
+            "the latched record kept provisional originals: %r" % (acquired,)
+        assert acquired.get("target_pwm") == 255, acquired
+        assert read_fan(r3f1_gpu, 1) == (255, 1), "the acquired channel is not held"
+
+        # Phase C: end the manual request. The release restores from the
+        # authoritative journal and settles without a false readback failure:
+        # physical mode 2, no pending record, no external marker.
+        (r3f1_state / "manual-max.json").write_text(json.dumps(
+            {"requested": False, "boot": current_boot(), "updated": int(time.time())}))
+        assert wait_until(r3f1_settled, timeout=30), intervention_channels(r3f1_state)
+        records = intervention_channels(r3f1_state)
+        assert all(item.get("status") == "restored" for item in records), records
+        assert all((item.get("original_pwm"), item.get("original_enable")) == (60, 2)
+                   for item in records), records
+        assert read_fan(r3f1_gpu, 1) == (255, 2), \
+            "the channel is not under firmware control after settlement"
+        final = read_state(r3f1_state) or {}
+        assert not (final.get("external_ownership") or {}), final.get("external_ownership")
+        entries, error = r3f1_mod.load_journal(str(r3f1_journal))
+        assert not error and len(entries) == 1, entries
+        assert entries[0]["status"] == "restored", entries
+
+        # Phase D: a normal same-boot acquisition still works end to end: the
+        # settled journal entry is replaced, the live originals are journaled
+        # and hydrated, and the release settles cleanly.
+        (r3f1_state / "manual-max.json").write_text(json.dumps(
+            {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+        latched2 = wait_until(r3f1_latched, timeout=30)
+        assert latched2, "the same-boot re-acquisition never latched"
+        assert (latched2.get("original_pwm"), latched2.get("original_enable")) == (255, 2), \
+            "the same-boot record did not carry the live originals: %r" % (latched2,)
+        (r3f1_state / "manual-max.json").write_text(json.dumps(
+            {"requested": False, "boot": current_boot(), "updated": int(time.time())}))
+        assert wait_until(r3f1_settled, timeout=30), intervention_channels(r3f1_state)
+        records = intervention_channels(r3f1_state)
+        assert all(item.get("status") == "restored" for item in records), records
+        assert read_fan(r3f1_gpu, 1) == (255, 2), \
+            "the channel is not under firmware control after the same-boot release"
+        final = read_state(r3f1_state) or {}
+        assert not (final.get("external_ownership") or {}), final.get("external_ownership")
+    finally:
+        stop_monitor(process)
+
+    # --- Finding 2 (monitor): acquiring one fan channel never deletes the
+    # pending recovery record of another. A two-channel GPU where channel 1
+    # holds a still-present previous-boot recovery record and channel 2 is
+    # acquired: the skipped record survives acquisition, persistence and
+    # restoration instead of being trimmed away.
+    r3f2_dir = base / "review3-two-channel-retention"
+    r3f2_pci = r3f2_dir / "pci" / "card0" / "0000:03:00.0"
+    r3f2_pci.mkdir(parents=True)
+    r3f2_gpu = make_gpu(r3f2_dir / "hwmon", "hwmon0", "amdgpu",
+                        temps={1: {"input": 50000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 1, "max": 255, "rpm": 1000},
+                              2: {"pwm": 90, "enable": 2, "max": 255, "rpm": 1100}},
+                        device_target=r3f2_pci)
+    r3f2_state = r3f2_dir / "state"
+    write_v483_config(r3f2_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r3f2_dir / "backends.json").write_text(json.dumps(running_backends()))
+    r3f2_state.mkdir(parents=True, exist_ok=True)
+    # Channel 1 carries a pending previous-boot recovery record whose hold is
+    # still present (partial fingerprint), so startup settlement preserves it
+    # as unresolved. Channel 2 has no record. A manual request acquires the
+    # GPU: channel 1 is skipped for review, channel 2 is acquired, and
+    # channel 1's record must be retained through the whole cycle.
+    (r3f2_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(r3f2_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual", "boot": dead_boot,
+             "since": 1},
+        ]},
+    }))
+    (r3f2_state / "manual-max.json").write_text(json.dumps(
+        {"requested": True, "boot": current_boot(), "updated": int(time.time())}))
+    r3f2_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r3f2_dir / "hwmon",
+                "THERMAL_BACKEND_FIXTURE": r3f2_dir / "backends.json"}
+    process = start_monitor(r3f2_state, launcher_stub, env=r3f2_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    records = intervention_channels(r3f2_state)
+    by_channel = {item.get("channel"): item for item in records}
+    assert set(by_channel) == {1, 2}, records
+    # Channel 1's previous-boot record was retained (not deleted by the
+    # acquisition of channel 2), keeps its dead-boot identity, and its fan was
+    # never touched.
+    assert by_channel[1].get("boot") == dead_boot, records
+    assert read_fan(r3f2_gpu, 1) == (87, 1), "the skipped channel was touched"
+    # Channel 2 was acquired (write-max) and restored on monitor exit. Its
+    # original control mode was automatic (enable=2), so the restore returns
+    # the channel to firmware control without rewriting PWM; the value therefore
+    # stays at the held maximum (255) rather than the pre-acquisition 90.
+    assert by_channel[2].get("status") == "restored", records
+    assert read_fan(r3f2_gpu, 2) == (255, 2), "the acquired channel was not restored"
+
+    # --- Finding 3 (monitor/unprivileged): a dead-boot record is settled only
+    # on verified live evidence. A still-present partial fingerprint is
+    # preserved for review (never settled as superseded), and a verified-gone
+    # channel under external control is released as external (never claimed as
+    # a firmware reset that did not happen).
+    r3f3_dir = base / "review3-dead-boot-partial-hold"
+    r3f3_pci = r3f3_dir / "pci" / "card0" / "0000:03:00.0"
+    r3f3_pci.mkdir(parents=True)
+    r3f3_gpu = make_gpu(r3f3_dir / "hwmon", "hwmon0", "amdgpu",
+                        temps={1: {"input": 50000, "crit": 100000}},
+                        fans={1: {"pwm": 87, "enable": 1, "max": 255, "rpm": 900}},
+                        device_target=r3f3_pci)
+    r3f3_state = r3f3_dir / "state"
+    write_v483_config(r3f3_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r3f3_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r3f3_state.mkdir(parents=True, exist_ok=True)
+    # original_enable=2 with pwm=original_pwm=87 and a live enable=1 is the
+    # partial-write fingerprint: the hold may still be this feature's.
+    (r3f3_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(r3f3_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual", "boot": dead_boot,
+             "since": 1},
+        ]},
+    }))
+    r3f3_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r3f3_dir / "hwmon",
+                "THERMAL_BACKEND_FIXTURE": r3f3_dir / "backends.json"}
+    process = start_monitor(r3f3_state, launcher_stub, env=r3f3_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    records = intervention_channels(r3f3_state)
+    assert records and all(item.get("status") == "unresolved" for item in records), records
+    assert read_fan(r3f3_gpu, 1) == (87, 1), "the preserved record touched the fan"
+    snapshot = read_state(r3f3_state)
+    assert any("could not be verified as gone" in note for note in snapshot.get("notes", [])), \
+        snapshot.get("notes")
+    # The startup note must not claim a settlement that did not happen.
+    assert any("remain preserved for review" in note for note in snapshot.get("notes", [])), \
+        snapshot.get("notes")
+    assert not any("the restart already returned those fans" in note
+                   for note in snapshot.get("notes", [])), snapshot.get("notes")
+
+    # A verified-gone dead-boot channel that is under external (non-recorded)
+    # control is released as external, not settled as a firmware reset.
+    r3f3x_dir = base / "review3-dead-boot-external"
+    r3f3x_pci = r3f3x_dir / "pci" / "card0" / "0000:03:00.0"
+    r3f3x_pci.mkdir(parents=True)
+    r3f3x_gpu = make_gpu(r3f3x_dir / "hwmon", "hwmon0", "amdgpu",
+                         temps={1: {"input": 50000, "crit": 100000}},
+                         fans={1: {"pwm": 100, "enable": 1, "max": 255, "rpm": 1100}},
+                         device_target=r3f3x_pci)
+    r3f3x_state = r3f3x_dir / "state"
+    write_v483_config(r3f3x_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r3f3x_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r3f3x_state.mkdir(parents=True, exist_ok=True)
+    (r3f3x_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "intervention": {"active": True, "channels": [
+            {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
+             "directory": str(r3f3x_gpu), "channel": 1,
+             "original_enable": 2, "original_pwm": 87, "target_pwm": 255,
+             "status": "latched", "source": "manual", "boot": dead_boot,
+             "since": 1},
+        ]},
+    }))
+    r3f3x_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r3f3x_dir / "hwmon",
+                 "THERMAL_BACKEND_FIXTURE": r3f3x_dir / "backends.json"}
+    process = start_monitor(r3f3x_state, launcher_stub, env=r3f3x_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    records = intervention_channels(r3f3x_state)
+    assert records and all(item.get("status") == "external" for item in records), records
+    assert read_fan(r3f3x_gpu, 1) == (100, 1), "the external channel was fought"
+    snapshot = read_state(r3f3x_state)
+    assert (snapshot.get("external_ownership") or {}).get("0000:03:00.0", {}).get("channels") == [1], \
+        snapshot.get("external_ownership")
+    assert any("under external fan control" in note for note in snapshot.get("notes", [])), \
+        snapshot.get("notes")
+    assert not any("the restart already returned those fans" in note
+                   for note in snapshot.get("notes", [])), snapshot.get("notes")
+
+    # --- Finding 4 (monitor): persisted external-ownership markers are
+    # reconciled against live evidence only. A prior-boot marker is retained
+    # when the live fan state does not verify firmware control, and a partial
+    # per-channel reset retains only the not-verifiably-reset channels.
+    r3f4_dir = base / "review3-stale-tag-marker-retained"
+    r3f4_pci = r3f4_dir / "pci" / "card0" / "0000:03:00.0"
+    r3f4_pci.mkdir(parents=True)
+    r3f4_gpu = make_gpu(r3f4_dir / "hwmon", "hwmon0", "amdgpu",
+                        temps={1: {"input": 50000, "crit": 100000}},
+                        fans={1: {"pwm": 100, "enable": 1, "max": 255, "rpm": 1100}},
+                        device_target=r3f4_pci)
+    r3f4_state = r3f4_dir / "state"
+    write_v483_config(r3f4_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r3f4_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r3f4_state.mkdir(parents=True, exist_ok=True)
+    # A prior-boot marker alone is not proof the fan is free: the live fan is
+    # under manual control (enable=1), so the claim must be retained.
+    (r3f4_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "external_ownership": {"0000:03:00.0": {
+            "channels": [1], "since": 1, "boot": dead_boot}},
+    }))
+    r3f4_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r3f4_dir / "hwmon",
+                "THERMAL_BACKEND_FIXTURE": r3f4_dir / "backends.json"}
+    process = start_monitor(r3f4_state, launcher_stub, env=r3f4_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    snapshot = read_state(r3f4_state)
+    assert (snapshot.get("external_ownership") or {}).get("0000:03:00.0", {}).get("channels") == [1], \
+        snapshot.get("external_ownership")
+    assert read_fan(r3f4_gpu, 1) == (100, 1), "the externally held fan was touched"
+
+    # A per-channel partial reset retains only the channels that are not
+    # verifiably under firmware control.
+    r3f4p_dir = base / "review3-partial-marker-reset"
+    r3f4p_pci = r3f4p_dir / "pci" / "card0" / "0000:03:00.0"
+    r3f4p_pci.mkdir(parents=True)
+    r3f4p_gpu = make_gpu(r3f4p_dir / "hwmon", "hwmon0", "amdgpu",
+                         temps={1: {"input": 50000, "crit": 100000}},
+                         fans={1: {"pwm": 0, "enable": 2, "max": 255, "rpm": 0},
+                               2: {"pwm": 150, "enable": 1, "max": 255, "rpm": 1200}},
+                         device_target=r3f4p_pci)
+    r3f4p_state = r3f4p_dir / "state"
+    write_v483_config(r3f4p_state, True, ["hwmon0"],
+                      {"warn_offset": 15, "intervene_offset": 5,
+                       "critical_margin": 5, "debounce_samples": 2,
+                       "interval_seconds": 2}, "ai-only")
+    (r3f4p_dir / "backends.json").write_text(json.dumps(unknown_backends()))
+    r3f4p_state.mkdir(parents=True, exist_ok=True)
+    (r3f4p_state / "state.json").write_text(json.dumps({
+        "schema": 2,
+        "external_ownership": {"0000:03:00.0": {
+            "channels": [1, 2], "since": int(time.time()),
+            "boot": current_boot()}},
+    }))
+    r3f4p_env = {"AWTARCHY_THERMAL_HWMON_ROOT": r3f4p_dir / "hwmon",
+                 "THERMAL_BACKEND_FIXTURE": r3f4p_dir / "backends.json"}
+    process = start_monitor(r3f4p_state, launcher_stub, env=r3f4p_env,
+                            extra=("--max-cycles", "2"))
+    try:
+        process.wait(timeout=60)
+    finally:
+        stop_monitor(process)
+    snapshot = read_state(r3f4p_state)
+    # Channel 1 (enable=2) is verifiably free and dropped; channel 2 (enable=1)
+    # is retained.
+    assert (snapshot.get("external_ownership") or {}).get("0000:03:00.0", {}).get("channels") == [2], \
+        snapshot.get("external_ownership")
+    assert any("firmware-reset channel" in note for note in snapshot.get("notes", [])), \
+        snapshot.get("notes")
 
 print("thermal protection fixtures verified")

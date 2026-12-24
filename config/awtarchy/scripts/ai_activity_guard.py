@@ -73,6 +73,12 @@ DEFAULT_TIMEOUT_SYSTEMCTL_SECONDS = 2.5
 MAX_RESPONSE_BYTES = 262144
 MAX_BACKENDS_REPORTED = 8
 ESCALATION_INTERVAL = 10
+# Bounded verification windows for Strata discovery. Exceeding either window
+# means the launch inventory is incomplete: unverified backends may be
+# serving, so the caller must never report a clear verdict on the truncated
+# set (fail closed instead of silently dropping backends).
+MAX_STRATA_RUNNING_REPORTED = 8
+MAX_STRATA_LAUNCHES_PROBED = 4
 
 
 def env_number(name, default, minimum, maximum):
@@ -256,10 +262,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # Status endpoints must answer directly; never follow an unexpected
         # redirect (including to a non-HTTP scheme) from a local probe.
+        # Refusing redirects also keeps the one in-memory Bearer retry from
+        # being forwarded to an unintended origin by a spoofed 3xx.
         return None
 
 
-_OPENER = urllib.request.build_opener(NoRedirect)
+# Probes are loopback-only and may carry an in-memory Bearer key. The default
+# ProxyHandler would pick up http_proxy/https_proxy environment variables and
+# route those credentialed requests through the configured proxy host, so the
+# probe opener installs an explicit empty ProxyHandler instead: loopback
+# probes always connect directly and credentials can never reach a proxy or
+# another origin.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                      NoRedirect)
 
 
 class TruncatedResponse(ValueError):
@@ -324,10 +339,13 @@ def run_command(argv, timeout):
 # --------------------------------------------------------------------------
 
 def strata_discovery(deadline):
-    """Return (launches, cli_available). Each launch is (name, url-or-None,
-    config-path-or-None). The native CLI is the documented discovery path; a
-    bounded /proc scan of current-user `serve.server` processes is the
-    fallback when the CLI is absent or fails."""
+    """Return (launches, cli_available, incomplete). Each launch is
+    (name, url-or-None, config-path-or-None). `incomplete` is True when the
+    launch inventory exceeded the bounded verification window, so unverified
+    backends may exist and evaluate() must not report a clear verdict. The
+    native CLI is the documented discovery path; a bounded /proc scan of
+    current-user `serve.server` processes is the fallback when the CLI is
+    absent or fails."""
     cli = os.environ.get("AI_GUARD_STRATA_BIN") or shutil.which("strata")
     if cli:
         timeout = deadline.timed(TIMEOUT_CLI_SECONDS)
@@ -341,8 +359,10 @@ def strata_discovery(deadline):
                             and data.get("schema_version") == 1
                             and data.get("ok") is True
                             and isinstance(data.get("running"), list)):
+                        running = data["running"]
+                        incomplete = len(running) > MAX_STRATA_RUNNING_REPORTED
                         launches = []
-                        for item in data["running"][:8]:
+                        for item in running[:MAX_STRATA_RUNNING_REPORTED]:
                             if not isinstance(item, dict):
                                 continue
                             state = item.get("state")
@@ -366,19 +386,30 @@ def strata_discovery(deadline):
                                 url,
                                 config,
                             ))
-                        return launches[:4], True
+                        if len(launches) > MAX_STRATA_LAUNCHES_PROBED:
+                            # More serving backends than the bounded probe
+                            # window covers: report the inventory as
+                            # incomplete so evaluate() fails closed instead
+                            # of clearing on the truncated set.
+                            launches = launches[:MAX_STRATA_LAUNCHES_PROBED]
+                            incomplete = True
+                        return launches, True, incomplete
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
-    return strata_proc_scan(), False
+    launches, incomplete = strata_proc_scan()
+    return launches, False, incomplete
 
 
 def strata_proc_scan():
+    """Return (launches, incomplete). `incomplete` is True when more serving
+    processes were found than the bounded verification window covers."""
     launches = []
+    incomplete = False
     try:
         entries = sorted((entry for entry in os.listdir(PROC_DIR)
                           if entry.isdigit()), key=int)
     except OSError:
-        return launches
+        return launches, incomplete
     uid = os.getuid()
     for pid in entries:
         try:
@@ -417,16 +448,24 @@ def strata_proc_scan():
                     and 1 <= int(port) <= 65535:
                 url = endpoint_url(host, port)
             if url is not None:
+                if len(launches) >= MAX_STRATA_LAUNCHES_PROBED:
+                    # More serving processes than the bounded verification
+                    # window covers: the inventory is incomplete and the
+                    # caller must not report a clear verdict on the truncated
+                    # set.
+                    incomplete = True
+                    break
                 launches.append(("proc-" + pid, url, None))
             else:
                 # A serving-looking process without a probeable endpoint is
                 # unverifiable, not idle.
+                if len(launches) >= MAX_STRATA_LAUNCHES_PROBED:
+                    incomplete = True
+                    break
                 launches.append(("proc-" + pid, None, None))
         except OSError:
             continue
-        if len(launches) >= 4:
-            break
-    return launches
+    return launches, incomplete
 
 
 def strata_config_key(config_path):
@@ -514,13 +553,22 @@ def probe_strata(name, url, config_path, deadline):
     if not isinstance(data, dict):
         return backend("strata", "unknown",
                        "native status returned unexpected data", identifier)
-    busy = data.get("busy") is True
+    busy = data.get("busy")
     queued = data.get("queued")
-    queued_count = queued if isinstance(queued, int) and not isinstance(
-        queued, bool) else 0
-    if busy or queued_count > 0:
+    if not (isinstance(busy, bool)
+            and isinstance(queued, int) and not isinstance(queued, bool)
+            and queued >= 0):
+        # The native activity signals are absent, malformed or invalid (a
+        # negative queue count is not a meaningful workload signal). That is
+        # unverifiable, not idle: defaulting missing fields to "not busy"
+        # would report idle and clear automatic suspend while inference may
+        # be running behind a changed or degraded status contract.
+        return backend("strata", "unknown",
+                       "native status lacks verifiable busy/queued activity "
+                       "fields; state unverified", identifier)
+    if busy or queued > 0:
         detail = "busy=%s queued=%d" % (
-            "true" if busy else "false", queued_count)
+            "true" if busy else "false", queued)
         phase = data.get("phase")
         if isinstance(phase, str) and phase:
             detail += " phase=" + phase[:80]
@@ -534,6 +582,15 @@ def probe_strata(name, url, config_path, deadline):
 
 LLAMA_UNIT_NAME = re.compile(
     r"[A-Za-z0-9_.:@+\\-]+\.service")
+
+# LoadState values that legitimately describe a unit without an inference
+# server behind it. Anything else (missing or unrecognized) is malformed or
+# truncated metadata and fails discovery closed instead of reporting "no
+# backends".
+LLAMA_INERT_LOAD_STATES = frozenset({
+    "not-found", "masked", "static", "indirect", "generated", "transient",
+    "alias",
+})
 
 
 def llama_discovery(deadline):
@@ -583,6 +640,12 @@ def llama_discovery(deadline):
             [SYSTEMCTL_BIN, "--user", "show"] + properties + names, timeout)
     except (OSError, subprocess.SubprocessError):
         return [], False
+    if result.returncode != 0:
+        # The unit metadata query failed. Discovery is unverifiable, not
+        # empty: returning "no units available" here would let evaluate()
+        # see zero llama.cpp backends and clear automatic suspend while a
+        # serving unit may exist.
+        return [], False
     units = []
     current = {}
     blocks = []
@@ -599,9 +662,35 @@ def llama_discovery(deadline):
             key, _, value = line.partition("=")
             current[key] = value
     flush()
+    seen_ids = {block.get("Id") for block in blocks}
+    if any(name not in seen_ids for name in names):
+        # Incomplete output: one or more requested units produced no
+        # property block at all. The inventory cannot be trusted to be
+        # complete, so discovery reports unavailable (fail closed) instead
+        # of an empty list that evaluate() would read as "no backends".
+        return [], False
     for block in blocks:
-        if block.get("LoadState") != "loaded":
+        load_state = block.get("LoadState")
+        if load_state == "loaded":
+            # Validate the full property set below.
+            pass
+        elif load_state in LLAMA_INERT_LOAD_STATES:
+            # Legitimately inert unit (absent/not-found, masked, static,
+            # indirect, generated, transient or an alias): nothing serves
+            # inference behind it, so it is safely excluded.
             continue
+        else:
+            # Missing or unrecognized LoadState: the metadata block is
+            # malformed or truncated. A serving unit may exist behind it, so
+            # discovery is unverifiable (fail closed) instead of silently
+            # reporting "no backends" that evaluate() would read as idle.
+            return [], False
+        if (not block.get("ActiveState") or not block.get("UnitFileState")
+                or "ExecStart" not in block):
+            # A loaded unit that omits or empties core properties cannot be
+            # trusted to report its executable; fail closed for the same
+            # reason as a malformed LoadState.
+            return [], False
         exec_start = block.get("ExecStart", "")
         if not exec_start.startswith("{"):
             continue
@@ -763,7 +852,15 @@ def evaluate():
     backends = []
     budget_exhausted = False
 
-    launches, _cli_available = strata_discovery(deadline)
+    launches, _cli_available, discovery_incomplete = strata_discovery(deadline)
+    if discovery_incomplete:
+        # The launch inventory exceeded the bounded verification window:
+        # unverified Strata backends may be serving. Fail closed instead of
+        # reporting a clear verdict on the truncated set.
+        backends.append(backend(
+            "strata", "unknown",
+            "launch inventory exceeded the verification limit; unverified "
+            "backends may be serving", "strata:truncated-inventory"))
     for name, url, config_path in launches:
         backends.append(probe_strata(name, url, config_path, deadline))
         if deadline.remaining() <= 0:

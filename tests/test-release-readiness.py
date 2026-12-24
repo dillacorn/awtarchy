@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import http.server
 import json
+import os
 from pathlib import Path
 import tempfile
+import threading
+import urllib.error
+import urllib.request
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -161,6 +166,95 @@ except ValueError:
     pass
 else:
     raise AssertionError("Unauthenticated release readiness allowed")
+
+# --- Review finding 7: the default opener never forwards the GitHub token to
+# an unintended origin. Environment proxies are excluded, and cross-origin
+# redirects are refused instead of leaking the Bearer header.
+class RedirectTarget(http.server.BaseHTTPRequestHandler):
+    received = []
+
+    def do_GET(self):
+        RedirectTarget.received.append(
+            (self.path, self.headers.get("Authorization")))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"[]")
+
+    def log_message(self, *_):
+        pass
+
+
+class RedirectSource(http.server.BaseHTTPRequestHandler):
+    target = None
+    trigger = None
+
+    def do_GET(self):
+        if self.target is None or self.path != self.trigger:
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"[]")
+            return
+        self.send_response(302)
+        self.send_header("Location", self.target)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+target_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectTarget)
+source_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectSource)
+threading.Thread(target=target_server.serve_forever, daemon=True).start()
+threading.Thread(target=source_server.serve_forever, daemon=True).start()
+try:
+    # A cross-origin redirect is refused and the target never sees the token.
+    RedirectSource.target = "http://127.0.0.1:%d/leak" % target_server.server_port
+    RedirectSource.trigger = "/issues"
+    RedirectTarget.received = []
+    request = urllib.request.Request(
+        "http://127.0.0.1:%d/issues" % source_server.server_port,
+        headers={"Authorization": "Bearer dummy-secret"})
+    try:
+        gate.safe_urlopen(request, 5)
+    except urllib.error.URLError:
+        pass
+    else:
+        raise AssertionError("Cross-origin redirect was followed")
+    assert RedirectTarget.received == [], RedirectTarget.received
+
+    # Same-origin redirects keep working (existing behavior preserved).
+    RedirectSource.target = "/moved"
+    RedirectSource.trigger = "/start"
+    request = urllib.request.Request(
+        "http://127.0.0.1:%d/start" % source_server.server_port,
+        headers={"Authorization": "Bearer dummy-secret"})
+    with gate.safe_urlopen(request, 5) as response:
+        assert response.read() == b"[]"
+
+    # Environment proxies are never used for the credentialed probe: with
+    # http_proxy pointed at the target server, a direct connection leaves the
+    # target untouched (a proxy-routed request would have recorded it).
+    RedirectSource.target = None
+    RedirectSource.trigger = None
+    RedirectTarget.received = []
+    os.environ["http_proxy"] = "http://127.0.0.1:%d" % target_server.server_port
+    try:
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d/issues" % source_server.server_port,
+            headers={"Authorization": "Bearer dummy-secret"})
+        with gate.safe_urlopen(request, 5) as response:
+            assert response.read() == b"[]"
+    finally:
+        os.environ.pop("http_proxy", None)
+    assert RedirectTarget.received == [], RedirectTarget.received
+finally:
+    RedirectSource.target = None
+    RedirectSource.trigger = None
+    target_server.shutdown()
+    source_server.shutdown()
 
 # Release publishers are retired. Manual publication still requires the
 # fail-closed readiness check above and explicit maintainer authorization.
