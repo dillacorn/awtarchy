@@ -97,6 +97,7 @@ declare -a FLATPAK_CATALOG=(
 TARGET_USER=""
 HOME_DIR=""
 REPO_DIR=""
+vaur_batch_checked=0
 IS_VM=false
 IS_LAPTOP=false
 NO_REBOOT=0
@@ -2878,6 +2879,12 @@ ensure_aur_scanner() {
     || die "aur-scanner installed without a usable /usr/bin/aur-scan."
 }
 
+install_vaur_advisory_gate() {
+  local marker="$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled"
+  [[ -e "$marker" || -L "$marker" ]] || return 0
+  run_as_target /usr/bin/python3 "$REPO_DIR/local/share/awtarchy/awtarchy-vaur.py" gate "$@"
+}
+
 install_aur_with_scanner() {
   (( $# > 0 )) || return 0
 
@@ -2886,6 +2893,10 @@ install_aur_with_scanner() {
     return 0
   fi
 
+  if [[ ${vaur_batch_checked:-0} != 1 ]] &&
+     [[ -e "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" || -L "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" ]]; then
+    install_vaur_advisory_gate "$@" || return $?
+  fi
   ensure_aur_scanner
   run_as_target /usr/bin/aur-scan install "$@" --noconfirm
 }
@@ -3029,8 +3040,8 @@ install_obs_pipewire_audio_capture_package() {
 }
 
 install_aur_repo_apps_stage() {
-  local -a packages_to_install=()
-  local pkg
+  local -a packages_to_install=() vaur_pending=()
+  local pkg vaur_batch_checked=0
 
   packages_to_install+=("${REQUIRED_AUR_PACKAGES[@]}")
   if (( INSTALL_AUR == 1 )); then
@@ -3050,6 +3061,16 @@ install_aur_repo_apps_stage() {
   ensure_yay
   ensure_aur_scanner
 
+  if [[ -e "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" || -L "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" ]]; then
+    for pkg in "${packages_to_install[@]}"; do
+      aur_selected_package_installed "$pkg" || vaur_pending+=("$pkg")
+    done
+    if (( ${#vaur_pending[@]} )); then
+      install_vaur_advisory_gate "${vaur_pending[@]}" ||
+        die "AUR package stage deferred by VAUR advisory. No selected AUR builds attempted."
+    fi
+    vaur_batch_checked=1
+  fi
   log "Installing required/selected AUR packages through upstream aur-scanner..."
   for pkg in "${packages_to_install[@]}"; do
     if aur_selected_package_installed "$pkg"; then
@@ -4288,6 +4309,10 @@ install_awtarchy_command_stage() {
   elif [[ -e "$HOME_DIR/.local/state/awtarchy/private-update-source.json" || -L "$HOME_DIR/.local/state/awtarchy/private-update-source.json" ]]; then
     die "Installer predates configured private source support."
   fi
+  local vaur_helper="$REPO_DIR/local/share/awtarchy/awtarchy-vaur.py"
+  if [[ -f "$vaur_helper" && ! -L "$vaur_helper" ]]; then
+    retry_command run_as_target install -m 0644 "$vaur_helper" "${install_dir}/awtarchy-vaur.py"
+  fi
   retry_command run_as_target install -m 0755 "$runtime_src" "${install_dir}/awtarchy-runtime.sh"
   retry_command run_as_target install -m 0755 "$launcher_src" "${bin_dir}/awtarchy"
   # Stable, published-release compositor manager for every installation.
@@ -4836,6 +4861,16 @@ run_install() {
     print_install_dry_run_plan
     return 0
   fi
+  # Preserve an existing user's choice. A brand-new interactive setup offers
+  # recommended VAUR checks with Yes as the default, never during dry-run.
+  local vaur_offer=offer-fresh
+  if [[ -e "$HOME_DIR/.local/state/awtarchy/config-version" ||
+        -e "$HOME_DIR/.local/bin/awtarchy" ||
+        -d "$HOME_DIR/.config/hypr/awtarchy" ||
+        -d "$HOME_DIR/.config/sway/awtarchy" ||
+        -d "$HOME_DIR/.config/umbriel/awtarchy" ]]; then
+    vaur_offer=offer-existing
+  fi
   prepare_base_install
   if compositor_has_sway; then
     [[ -f "${REPO_DIR}/compositors/sway/setup.sh" && ! -L "${REPO_DIR}/compositors/sway/setup.sh" ]] \
@@ -4844,6 +4879,18 @@ run_install() {
   install_arch_repo_apps_stage
   install_sway_repo_dependencies_stage
   install_desktop_core_dependencies_stage
+  local vaur_helper="$REPO_DIR/local/share/awtarchy/awtarchy-vaur.py"
+  if [[ -t 0 && -f "$vaur_helper" && ! -L "$vaur_helper" &&
+        ! -e "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" &&
+        ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" &&
+        ! -e "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" &&
+        ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" ]]; then
+    run_as_target /usr/bin/python3 "$vaur_helper" "$vaur_offer" || {
+      local offer_rc=$?
+      (( offer_rc != 130 )) || return 130
+      warn "VAUR preference could not be recorded. Local aur-scanner remains mandatory."
+    }
+  fi
   migrate_cheese_to_snapshot_stage \
     "${REPO_DIR}/local/share/awtarchy/awtarchy-package-reconcile.sh" \
     "${BASH_SOURCE[0]}"
@@ -5209,7 +5256,7 @@ aur_install(){
     pacman -Qq "$package" >/dev/null 2>&1 || newly_managed+=("$package")
   done
 
-  install_aur_with_scanner "$@"
+  install_aur_with_scanner "$@" || return $?
 
   if (( ${#newly_managed[@]} )); then
     as_root install -d -m 0755 /var/lib/awtarchy
@@ -8530,12 +8577,14 @@ review_plan() {
   done <"$plan_file"
 
   if (( ${#classes[@]} == 0 )); then
+    [[ -z "${awtwall_plan_note:-}" ]] || log "$awtwall_plan_note"
     log "All managed files exactly match the generated release target."
     return 0
   fi
 
   if ! is_interactive; then
     warn "Non-interactive shell: printing mismatch list without the browser."
+    [[ -z "${awtwall_plan_note:-}" ]] || log "$awtwall_plan_note"
     local i
     for i in "${!classes[@]}"; do
       printf '%4d  %-12s  %s\n' "$((i + 1))" "[${classes[i]}]" "${rels[i]}"
@@ -8543,18 +8592,24 @@ review_plan() {
     return 0
   fi
 
-  local index=0 page_start=0 page_size=12 key="" i mouse_y mouse_index approval_choice=""
+  local index=0 page_start=0 page_size=12 key="" i mouse_y mouse_index approval_choice="" note_rows=0 cols
+  [[ -z "${awtwall_plan_note:-}" ]] || note_rows=1
   enable_mouse
   while true; do
     local lines
     lines="$(tput lines 2>/dev/null || printf '24')"
     [[ "$lines" =~ ^[0-9]+$ ]] || lines=24
-    page_size=$((lines - 9))
+    page_size=$((lines - 9 - note_rows))
     (( page_size < 5 )) && page_size=5
     page_start=$((index / page_size * page_size))
 
     printf '\033[H\033[2J' >/dev/tty
     printf 'Awtarchy managed-file differences: %d\n\n' "${#classes[@]}" >/dev/tty
+    if (( note_rows )); then
+      cols="$(tput cols 2>/dev/null || printf '80')"
+      [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+      printf '%.*s\n' "$cols" "$awtwall_plan_note" >/dev/tty
+    fi
     printf 'Click/Enter or press 1-9 to view a diff. Entries are informational, not update toggles.\n' >/dev/tty
     if [[ "$review_mode" == "update" ]]; then
       if [[ -n "$approval_choice" ]]; then
@@ -8638,7 +8693,7 @@ review_plan() {
         approval_choice=""
         if [[ "$key" =~ ^$'\033'\[\<([0-9]+)\;([0-9]+)\;([0-9]+)(M|m)$ ]]; then
           mouse_y="${BASH_REMATCH[3]}"
-          mouse_index=$((mouse_y - 6))
+          mouse_index=$((mouse_y - 6 - note_rows))
           if (( mouse_index >= 0 && mouse_index < page_size && page_start + mouse_index < ${#classes[@]} )); then
             index=$((page_start + mouse_index))
             show_diff "${classes[index]}" "${rels[index]}" "${locals[index]}" "${targets[index]}" "${baselines[index]}"
@@ -10309,18 +10364,66 @@ ensure_yazi_7zip_dependency_for_target() {
     || die "7zip installation completed without a detectable 7zip package."
 }
 
-# Upgrade existing packaged Awtwall only for targets with the new icon default.
-# Keep Awtwall optional and leave custom, non-package installations alone.
+# The selected release, not the currently installed launcher, owns this
+# compatibility requirement. Return 1 for historical targets without a gate,
+# 2 for a malformed explicit contract.
+awtwall_target_requirement() {
+  local launcher="$1/config/awtarchy/scripts/awtwall.sh" contract
+  [[ -f "$launcher" && ! -L "$launcher" ]] || return 1
+  if contract="$(grep '^# AWTARCHY_AWTWALL_MIN_VERSION' "$launcher")"; then
+    [[ "$contract" =~ ^#\ AWTARCHY_AWTWALL_MIN_VERSION=([0-9]+\.[0-9]+\.[0-9]+)$ ]] || return 2
+    printf '%s\t1\n' "${BASH_REMATCH[1]}"
+  elif grep -Fxq 'export WALLPICKER_ICONS="${WALLPICKER_ICONS:-nerd}"' "$launcher"; then
+    # Historical releases predate the explicit compatibility contract.
+    printf '3.0.1\t0\n'
+  else
+    return 1
+  fi
+}
+
+awtwall_update_plan_note() {
+  local requirement installed minimum status=0 comparison
+  requirement="$(awtwall_target_requirement "$1")" || status=$?
+  case "$status" in
+    0) ;;
+    1) return 0 ;;
+    *) printf 'Invalid Awtwall compatibility requirement; update cannot proceed.\n'; return 0 ;;
+  esac
+  IFS=$'\t' read -r minimum _ <<<"$requirement"
+  if installed="$(pacman -Q awtwall 2>/dev/null)" && [[ "$installed" =~ ^awtwall[[:space:]]+([^[:space:]]+)$ ]]; then
+    installed="${BASH_REMATCH[1]}"
+    comparison="$(vercmp "$installed" "$minimum")" || comparison=""
+    if [[ "$comparison" == -1 ]]; then
+      printf 'Required upgrade: Awtwall %s -> >= %s (aur-scanner).\n' "$installed" "$minimum"
+    else
+      printf 'Awtwall requirement: at least %s (installed: %s).\n' "$minimum" "$installed"
+    fi
+  elif pacman -Qq awtwall-git >/dev/null 2>&1; then
+    printf 'Custom Awtwall retained; API compatibility unverified.\n'
+  fi
+}
+
+# Enforce the target release's Awtwall API contract before activating managed
+# configuration. Keep Awtwall optional; do not replace custom providers.
 ensure_awtwall_version_for_target() {
-  local repo_dir="$1" launcher inventory installed comparison
-  local minimum="3.0.1"
-  launcher="$repo_dir/config/awtarchy/scripts/awtwall.sh"
-  [[ -f "$launcher" && ! -L "$launcher" ]] || return 0
-  grep -Fxq 'export WALLPICKER_ICONS="${WALLPICKER_ICONS:-nerd}"' "$launcher" || return 0
+  local repo_dir="$1" inventory installed comparison requirement response
+  local minimum directory_api status=0
+  requirement="$(awtwall_target_requirement "$repo_dir")" || status=$?
+  case "$status" in
+    0) ;;
+    1) return 0 ;;
+    *) die "Invalid Awtwall compatibility contract in selected release; no managed configs changed." ;;
+  esac
+  IFS=$'\t' read -r minimum directory_api <<<"$requirement"
 
   inventory="$(pacman -Qq)" ||
     die "Cannot read installed package names before Awtwall upgrade; no managed configs changed."
-  grep -Fxq awtwall <<<"$inventory" || return 0
+  if ! grep -Fxq awtwall <<<"$inventory"; then
+    if grep -Fxq awtwall-git <<<"$inventory"; then
+      log "Custom Awtwall provider (awtwall-git) retained; Theme Manager API compatibility is not verified."
+    fi
+    return 0
+  fi
   installed="$(pacman -Q awtwall)" ||
     die "Cannot read installed Awtwall version; no managed configs changed."
   [[ "$installed" =~ ^awtwall[[:space:]]+([^[:space:]]+)$ ]] ||
@@ -10329,36 +10432,64 @@ ensure_awtwall_version_for_target() {
   comparison="$(vercmp "$installed" "$minimum")" ||
     die "Cannot compare Awtwall versions; no managed configs changed."
   case "$comparison" in
-    0|1) return 0 ;;
-    -1) ;;
+    0|1) ;;
+    -1)
+      log "Awtwall $installed is installed; this update requires at least $minimum."
+      if [[ -e "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" || -L "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" ]] &&
+         [[ ${vaur_awtwall_checked:-0} != 1 ]]; then
+        local -a vaur_flags=()
+        if (( ${ASSUME_YES:-0} )); then vaur_flags+=(--noninteractive); fi
+        run_target /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" awtwall ||
+          die "Required Awtwall update deferred by VAUR advisory; no managed configs changed."
+      fi
+      log "Updating Awtwall through aur-scanner before managed configuration..."
+      run_target /usr/bin/sudo -v ||
+        die "sudo authentication failed before Awtwall upgrade; no managed configs changed."
+      start_update_aur_sudo_keepalive
+      if ! ensure_update_aur_scanner ||
+         ! run_target /usr/bin/aur-scan install awtwall --noconfirm; then
+        stop_update_aur_sudo_keepalive
+        die "Awtwall upgrade failed; retry when the required package is available. No managed configs changed."
+      fi
+      stop_update_aur_sudo_keepalive
+
+      inventory="$(pacman -Qq)" ||
+        die "Cannot verify installed package names after Awtwall upgrade."
+      grep -Fxq awtwall <<<"$inventory" ||
+        die "Awtwall package missing after upgrade; no managed configs changed."
+      installed="$(pacman -Q awtwall)" ||
+        die "Cannot verify installed Awtwall version after upgrade; no managed configs changed."
+      [[ "$installed" =~ ^awtwall[[:space:]]+([^[:space:]]+)$ ]] ||
+        die "Unexpected Awtwall package identity after upgrade; no managed configs changed."
+      installed="${BASH_REMATCH[1]}"
+      comparison="$(vercmp "$installed" "$minimum")" ||
+        die "Cannot compare upgraded Awtwall version; no managed configs changed."
+      [[ "$comparison" == 0 || "$comparison" == 1 ]] ||
+        die "Awtwall remains below $minimum; no managed configs changed."
+      log "Verified installed Awtwall: $installed"
+      ;;
     *) die "Unexpected Awtwall version comparison; no managed configs changed." ;;
   esac
 
-  log "Updating installed Awtwall from $installed to at least $minimum before managed configuration..."
-  run_target /usr/bin/sudo -v ||
-    die "sudo authentication failed before Awtwall upgrade; no managed configs changed."
-  start_update_aur_sudo_keepalive
-  if ! ensure_update_aur_scanner ||
-     ! run_target /usr/bin/aur-scan install awtwall --noconfirm; then
-    stop_update_aur_sudo_keepalive
-    die "Awtwall upgrade failed; no managed configs changed."
+  # A package version is necessary but not sufficient. Check the actual
+  # packaged executable, as the desktop user, using the read-only API.
+  if (( directory_api )); then
+    response="$(run_target /usr/bin/timeout 15 /usr/bin/awtwall --wallpaper-directory)" ||
+      die "Awtwall's wallpaper API is unavailable; retry after repairing Awtwall. No managed configs changed."
+    if ! python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+path = data.get("path")
+if not (type(data.get("schema")) is int and data["schema"] == 1
+        and data.get("source") == "awtwall-config"
+        and isinstance(path, str) and path.startswith("/")
+        and not any(c in path for c in "\x00\n\r\t")):
+    raise SystemExit(1)
+' <<<"$response" >/dev/null 2>&1; then
+      die "Awtwall returned an unsupported wallpaper API response; no managed configs changed."
+    fi
+    log "Verified Awtwall wallpaper API ($installed)."
   fi
-  stop_update_aur_sudo_keepalive
-
-  inventory="$(pacman -Qq)" ||
-    die "Cannot verify installed package names after Awtwall upgrade."
-  grep -Fxq awtwall <<<"$inventory" ||
-    die "Awtwall package missing after upgrade; no managed configs changed."
-  installed="$(pacman -Q awtwall)" ||
-    die "Cannot verify Awtwall version after upgrade; no managed configs changed."
-  [[ "$installed" =~ ^awtwall[[:space:]]+([^[:space:]]+)$ ]] ||
-    die "Unexpected Awtwall package identity after upgrade; no managed configs changed."
-  installed="${BASH_REMATCH[1]}"
-  comparison="$(vercmp "$installed" "$minimum")" ||
-    die "Cannot compare upgraded Awtwall version; no managed configs changed."
-  [[ "$comparison" == 0 || "$comparison" == 1 ]] ||
-    die "Awtwall remains below $minimum; no managed configs changed."
-  log "Verified installed Awtwall: $installed"
 }
 
 target_requires_yazi_ripdrag() {
@@ -10380,6 +10511,13 @@ ensure_yazi_ripdrag_dependency_for_target() {
   command -v sudo >/dev/null 2>&1 \
     || die "ripdrag is required by the target Yazi configuration, but sudo is unavailable."
 
+  if [[ -e "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" || -L "${HOME_DIR:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" ]] &&
+     [[ ${vaur_ripdrag_checked:-0} != 1 ]]; then
+    local -a vaur_flags=()
+    if (( ${ASSUME_YES:-0} )); then vaur_flags+=(--noninteractive); fi
+    run_target /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" ripdrag ||
+      die "Required ripdrag installation deferred by VAUR advisory; no managed configs changed."
+  fi
   log "Installing required Yazi outbound-drag dependency: ripdrag"
   run_target /usr/bin/sudo -v \
     || die "sudo authentication failed while preparing the required ripdrag dependency."
@@ -11614,6 +11752,8 @@ main() {
   fi
   stage_quickshell_hyprland_user_patch "$target_home"
 
+  local awtwall_plan_note
+  awtwall_plan_note="$(awtwall_update_plan_note "$repo_dir")"
   if (( REVIEW_ONLY == 1 )); then
     review_plan "$plan_file" review-only
     if [[ -f "${HOME_DIR}/.local/state/awtarchy/sway-managed-baseline.json" &&
@@ -11704,6 +11844,22 @@ main() {
     die "Update canceled. No managed files were changed."
   fi
 
+  # Only after actual update approval (never review-only or canceled). Offer
+  # once to an existing user; do not silently turn on third-party lookups.
+  local vaur_helper="$repo_dir/local/share/awtarchy/awtarchy-vaur.py"
+  if (( ASSUME_YES == 0 )) && is_interactive &&
+     [[ -f "$vaur_helper" && ! -L "$vaur_helper" &&
+        ! -e "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" &&
+        ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" &&
+        ! -e "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" &&
+        ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" ]]; then
+    run_target /usr/bin/python3 "$vaur_helper" offer-existing || {
+      local offer_rc=$?
+      (( offer_rc != 130 )) || return 130
+      warn "VAUR preference could not be recorded. Local aur-scanner remains mandatory."
+    }
+  fi
+
   local umbriel_migration_rc=0
   maybe_migrate_umbriel_stable_before_config "$repo_dir" "$source_label" "$archive_revision" || umbriel_migration_rc=$?
   (( umbriel_migration_rc == 0 )) || return "$umbriel_migration_rc"
@@ -11722,6 +11878,32 @@ main() {
   fi
 
   log "Update approved. Preparing required dependencies..."
+  local vaur_awtwall_checked=0 vaur_ripdrag_checked=0
+  local -a vaur_required=()
+  if [[ -e "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" || -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" ]]; then
+    local requirement installed minimum comparison
+    if requirement="$(awtwall_target_requirement "$repo_dir")" &&
+       installed="$(pacman -Q awtwall 2>/dev/null)" &&
+       [[ "$installed" =~ ^awtwall[[:space:]]+([^[:space:]]+)$ ]]; then
+      installed="${BASH_REMATCH[1]}"
+      IFS=$'\t' read -r minimum _ <<<"$requirement"
+      comparison="$(vercmp "$installed" "$minimum")" || comparison=""
+      if [[ "$comparison" == -1 ]]; then
+        vaur_required+=(awtwall)
+        vaur_awtwall_checked=1
+      fi
+    fi
+    if target_requires_yazi_ripdrag "$target_home" && ! aur_selected_package_installed ripdrag; then
+      vaur_required+=(ripdrag)
+      vaur_ripdrag_checked=1
+    fi
+    if (( ${#vaur_required[@]} )); then
+      local -a vaur_flags=()
+      if (( ASSUME_YES )); then vaur_flags+=(--noninteractive); fi
+      run_target /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" "${vaur_required[@]}" ||
+        die "Required AUR dependency group deferred by VAUR advisory; no managed configs changed."
+    fi
+  fi
   ensure_awtwall_version_for_target "$repo_dir"
   ensure_yazi_application_for_target "$target_home"
   ensure_yazi_fd_dependency_for_target "$target_home"

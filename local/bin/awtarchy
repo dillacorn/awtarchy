@@ -94,6 +94,7 @@ require_gitea_capability() {
 
 # AWTARCHY_EXPLICIT_GITEA_V2
 # AWTARCHY_PERSISTENT_SOURCE_V1
+# AWTARCHY_VAUR_HELPER_V1
 
 private_source() {
   local helper="$INSTALL_DIR/awtarchy-source.py"
@@ -876,6 +877,13 @@ write_command_version() {
   mv -Tf -- "$tmp" "$COMMAND_VERSION_FILE"
 }
 
+# A prior updater can stamp a new launcher revision before it knows about
+# newly introduced runtime files. A matching commit alone is not readiness.
+vaur_helper_ready() {
+  local helper="$INSTALL_DIR/awtarchy-vaur.py"
+  [[ -f "$helper" && ! -L "$helper" && -s "$helper" && -r "$helper" ]]
+}
+
 self_update() {
   local commit="${1:-}" installed tmp archive top repo_dir
   local new_runtime new_launcher new_package_reconciler new_compositor_stable new_compositor_core
@@ -891,12 +899,16 @@ self_update() {
   commit="${commit,,}"
 
   installed="$(installed_updater_commit)"
-  if [[ $installed == "$commit" && -x $PACKAGE_RECONCILER && -x "$INSTALL_DIR/awtarchy-compositor-stable.sh" && -x "$INSTALL_DIR/awtarchy-compositor-core.sh" ]]; then
+  if [[ $installed == "$commit" && -x $PACKAGE_RECONCILER && -x "$INSTALL_DIR/awtarchy-compositor-stable.sh" && -x "$INSTALL_DIR/awtarchy-compositor-core.sh" ]] &&
+     vaur_helper_ready; then
     if installed_development_branch >/dev/null; then write_command_version "$commit"; fi
     log "Awtarchy updater is already current at ${UPDATER_BRANCH}@${commit}."
     return 0
   fi
 
+  if [[ $installed == "$commit" ]] && ! vaur_helper_ready; then
+    log "Repairing missing or incomplete VAUR advisory helper at ${UPDATER_BRANCH}@${commit}."
+  fi
   tmp="$(mktemp -d)"
   archive="${tmp}/awtarchy.tar.gz"
 
@@ -977,10 +989,26 @@ self_update() {
       rm -rf -- "$tmp"
       die "Downloaded update-source helper failed validation."
     }
-    atomic_install "$new_source_helper" "$INSTALL_DIR/awtarchy-source.py" 0644
   elif private_source_enabled; then
     rm -rf -- "$tmp"
     die "Selected main predates private source support; installed updater preserved."
+  fi
+  local new_vaur_helper="$repo_dir/local/share/awtarchy/awtarchy-vaur.py"
+  if [[ -f "$new_vaur_helper" && ! -L "$new_vaur_helper" && -s "$new_vaur_helper" ]]; then
+    python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$new_vaur_helper" || {
+      rm -rf -- "$tmp"
+      die "Downloaded VAUR advisory helper failed validation."
+    }
+  elif grep -Fxq -- '# AWTARCHY_VAUR_HELPER_V1' "$new_launcher"; then
+    rm -rf -- "$tmp"
+    die "Downloaded updater requires a VAUR advisory helper but it is missing or invalid. Installed updater preserved."
+  fi
+  # Validate the complete advertised payload before replacing any files.
+  if [[ -f "$new_source_helper" && ! -L "$new_source_helper" ]]; then
+    atomic_install "$new_source_helper" "$INSTALL_DIR/awtarchy-source.py" 0644
+  fi
+  if [[ -f "$new_vaur_helper" && ! -L "$new_vaur_helper" && -s "$new_vaur_helper" ]]; then
+    atomic_install "$new_vaur_helper" "$INSTALL_DIR/awtarchy-vaur.py" 0644
   fi
   atomic_install "$new_compositor_stable" "$INSTALL_DIR/awtarchy-compositor-stable.sh" 0755
   atomic_install "$new_compositor_core" "$INSTALL_DIR/awtarchy-compositor-core.sh" 0755
@@ -1001,7 +1029,7 @@ ensure_latest_updater() {
   remote="$(updater_branch_head)" \
     || die "Could not determine the latest Awtarchy updater from ${UPDATER_BRANCH}."
 
-  if [[ $installed != "$remote" ]] || installed_development_branch >/dev/null; then
+  if [[ $installed != "$remote" ]] || installed_development_branch >/dev/null || ! vaur_helper_ready; then
     self_update "$remote"
     if [[ ${SOURCE_OVERRIDE:-} == gitea ]]; then
       exec "${TARGET_HOME}/.local/bin/awtarchy" forgejo "$@"
@@ -1034,7 +1062,7 @@ refresh_menu_updater_if_available() {
     return 0
   fi
 
-  [[ $installed == "$remote" ]] && return 0
+  if [[ $installed == "$remote" ]] && vaur_helper_ready; then return 0; fi
 
   self_update "$remote"
   AWTARCHY_SKIP_UPDATE_CHECK=1 exec "${TARGET_HOME}/.local/bin/awtarchy"
@@ -13606,6 +13634,9 @@ ai_share_netbird_setup() {
     log "Review the netbird-bin build recipe through Awtarchy's existing aur-scan workflow."
     [[ -x /usr/bin/aur-scan ]] || die "Install NetBird through the normal Awtarchy AUR workflow first: aur-scan install netbird-bin"
     ai_confirm "Install netbird-bin through aur-scan as your user?" || return 0
+    if [[ -e "$TARGET_HOME/.local/state/awtarchy/vaur-advisory.enabled" || -L "$TARGET_HOME/.local/state/awtarchy/vaur-advisory.enabled" ]]; then
+      aur_security_vaur gate netbird-bin || return 1
+    fi
     /usr/bin/aur-scan install netbird-bin || return 1
     have netbird || die "NetBird executable not available after installation."
   fi
@@ -17363,6 +17394,92 @@ management_launch() {
   fi
 }
 
+# Optional advisory lookups; never represent a package-version result as
+# revision-bound verification or a reason to skip the upstream scanner.
+aur_security_vaur() {
+  local helper="${INSTALL_DIR:-${HOME}/.local/share/awtarchy}/awtarchy-vaur.py"
+  [[ -f "$helper" && ! -L "$helper" && -s "$helper" && -r "$helper" ]] || {
+    log "VAUR advisory helper unavailable. Refresh the Awtarchy updater from your selected source (Forgejo for private testing)."
+    return 1
+  }
+  /usr/bin/python3 "$helper" "$@"
+}
+
+aur_security_status() {
+  local scanner_version rc=0 marker="${TARGET_HOME:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled"
+  if ! type -P aur-scan >/dev/null 2>&1 || ! scanner_version="$(command aur-scan --version 2>/dev/null)"; then
+    printf 'Local aur-scanner: unavailable\n'
+    rc=1
+  else
+    printf 'Local aur-scanner: %s\n' "${scanner_version%%$'\n'*}"
+  fi
+  if [[ -e "$marker" || -L "$marker" ]]; then
+    aur_security_vaur status || rc=1
+  else
+    printf 'VAUR advisory: Disabled\n'
+  fi
+  return "$rc"
+}
+
+aur_security_menu() {
+  local choice status package marker="${TARGET_HOME:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled" toggle
+  while true; do
+    status="$(aur_security_status)" || true
+    toggle="Enable VAUR advisory checks"
+    if [[ -e "$marker" || -L "$marker" ]]; then toggle="Disable VAUR advisory checks"; fi
+    menu_choose choice aur-security "AUR Security"$'\n'"$status" 0 \
+      "Check an AUR package" \
+      "Audit installed AUR packages (refresh build recipes)" \
+      "aur-scanner command help" \
+      "$toggle" \
+      "View a VAUR package report" \
+      "Back" || return 0
+    [[ "$choice" != 5 ]] || return 0
+    clear_screen
+    if [[ "$choice" =~ ^[012]$ ]] && ! type -P aur-scan >/dev/null 2>&1; then
+      log "aur-scan is unavailable. Repair aur-scanner before installing AUR packages."
+      pause_menu
+      continue
+    fi
+    case "$choice" in
+      0|4)
+        printf 'AUR package name (blank cancels): ' >/dev/tty
+        IFS= read -r package </dev/tty || package=""
+        [[ -n "$package" ]] || continue
+        if [[ ${#package} -le 256 && "$package" =~ ^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$ ]]; then
+          if [[ "$choice" == 4 ]]; then
+            aur_security_vaur report "$package" || true
+          else
+            command aur-scan check "$package" || log "Package check did not complete successfully."
+          fi
+        else
+          log "Enter an exact AUR package name."
+        fi
+        ;;
+      1)
+        command aur-scan system --rescan || log "AUR audit reported findings or did not complete."
+        ;;
+      2)
+        command aur-scan -h || log "aur-scanner help is unavailable."
+        ;;
+      3)
+        if [[ -e "$marker" || -L "$marker" ]]; then
+          aur_security_vaur disable || true
+        else
+          log "VAUR advisory checks send requested AUR package names to VAUR and the official AUR."
+          log "Results are advisory, not exact-revision verification. aur-scanner remains required."
+          local answer
+          printf 'Enable optional VAUR checks? [y/N] ' >/dev/tty
+          IFS= read -r answer </dev/tty || answer=""
+          if [[ "${answer,,}" == y || "${answer,,}" == yes ]]; then aur_security_vaur enable || true; fi
+        fi
+        ;;
+    esac
+    pause_menu
+  done
+}
+
+
 maintenance_menu() {
   [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] || die "The Awtarchy menu requires an interactive terminal."
 
@@ -17387,6 +17504,7 @@ maintenance_menu() {
       "Libinput / Maccel Manager" \
       "$(source_menu_label)" \
       "Management on login: $(management_autostart_state)" \
+      "AUR Security" \
       "Exit" || exit 0
 
     case "$choice" in
@@ -17502,6 +17620,9 @@ maintenance_menu() {
           *) log "Login preference unavailable; unchanged."; pause_menu ;;
         esac
         ;;
+      17)
+        aur_security_menu || pause_menu
+        ;;
       *) exit 0 ;;
     esac
     unset rc
@@ -17518,6 +17639,7 @@ Usage:
   awtarchy update [--tag <tag>] [update options]
   awtarchy reset [--tag <tag>] [update options]
   awtarchy packages [--review]
+  awtarchy aur-security [status|enable|disable|report <package>]
   awtarchy kernels [status]
   awtarchy mouse [status|toggle]
   awtarchy mic-suppression [status|enable [mono|stereo]|mono|stereo|disable|restart]
@@ -17735,6 +17857,17 @@ main() {
       (( $# <= 1 )) || die "Usage: awtarchy autostart [status|enable|disable]"
       management_autostart "$@"
       ;;
+    aur-security)
+      shift
+      case "${1:-}" in
+        "") aur_security_menu ;;
+        status) (( $# == 1 )) || die "Usage: awtarchy aur-security status"; aur_security_status ;;
+        enable|disable) (( $# == 1 )) || die "Usage: awtarchy aur-security enable|disable"; aur_security_vaur "$1" ;;
+        report) shift; (( $# > 0 )) || die "Usage: awtarchy aur-security report <package>"; aur_security_vaur report "$@" ;;
+        *) die "Usage: awtarchy aur-security [status|enable|disable|report <package>]" ;;
+      esac
+      return $?
+      ;;
     mouse)
       shift
       if (( $# == 0 )); then
@@ -17897,6 +18030,18 @@ main() {
         refresh_menu_updater_if_available
         check_package_mirrors_once
         menu_managed_file_health
+        local vaur_helper="$INSTALL_DIR/awtarchy-vaur.py"
+        if [[ -t 0 && -f "$vaur_helper" && ! -L "$vaur_helper" &&
+              ! -e "$TARGET_HOME/.local/state/awtarchy/vaur-advisory.enabled" &&
+              ! -L "$TARGET_HOME/.local/state/awtarchy/vaur-advisory.enabled" &&
+              ! -e "$TARGET_HOME/.local/state/awtarchy/vaur-advisory.disabled" &&
+              ! -L "$TARGET_HOME/.local/state/awtarchy/vaur-advisory.disabled" ]]; then
+          aur_security_vaur offer-existing || {
+            local offer_rc=$?
+            (( offer_rc != 130 )) || return 130
+            log "VAUR preference could not be recorded."
+          }
+        fi
       fi
       unset AWTARCHY_LOGIN_MENU
       maintenance_menu

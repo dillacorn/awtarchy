@@ -10,3 +10,19 @@ Optional Ollama inference sharing requires explicit consent. LAN sharing uses un
 
 Older releases may still contain the retired reporting client. Updating the managed configuration removes that client; existing pending report files are not automatically submitted or deleted. The source change does not itself decommission previously deployed external services.
 
+
+
+## Optional VAUR advisory checks
+
+Recommended at new interactive setup (Yes is the displayed default after
+explaining the lookups); existing users choose once. No unattended or silent
+consent. Enabling this option or explicitly viewing a package report contacts
+the public official AUR RPC and VAUR package-report service, sending requested
+AUR package names (and normal HTTPS connection metadata). Awtarchy does not
+send the full installed-package inventory, private files, credentials or
+build contents. Results may be cached locally for five minutes by package
+version. The choice is recorded under `~/.local/state/awtarchy/` as
+`vaur-advisory.enabled` or `vaur-advisory.disabled`. Disable checks in AUR
+Security or with `awtarchy aur-security disable`; refusal is remembered.
+VAUR's public reports are advisory version-level information, not a
+cryptographic attestation of the code aur-scanner builds.

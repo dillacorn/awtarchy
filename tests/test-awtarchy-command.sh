@@ -134,8 +134,11 @@ grep -Fq 'archive/${commit}.tar.gz' "$LAUNCHER_SOURCE" \
   || fail "maintenance command does not pin updater downloads to an exact main commit"
 grep -Fq 'refresh_menu_updater_if_available()' "$LAUNCHER_SOURCE" \
   || fail "bare maintenance menu has no main-head refresh check"
-grep -Fq '[[ $installed == "$remote" ]] && return 0' "$LAUNCHER_SOURCE" \
-  || fail "bare maintenance menu does not avoid downloads when the installed hash matches main"
+# The matching-revision fast path must also verify that the VAUR helper exists.
+# Its healthy/no-download and missing-helper behavior is exercised by
+# test-vaur-updater-repair.sh.
+grep -Fq 'if [[ $installed == "$remote" ]] && vaur_helper_ready; then return 0; fi' "$LAUNCHER_SOURCE" \
+  || fail "bare maintenance menu lacks the healthy same-revision download fast path"
 grep -Fq 'AWTARCHY_SKIP_UPDATE_CHECK=1 exec "${TARGET_HOME}/.local/bin/awtarchy"' "$LAUNCHER_SOURCE" \
   || fail "bare maintenance menu performs a redundant second main-head check after refreshing"
 

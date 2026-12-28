@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Prefer the packaged Awtwall if a user-local binary shadows it.
 # The custom user-local executable must remain untouched.
+# Release compatibility contract consumed by the Awtarchy updater.
+# AWTARCHY_AWTWALL_MIN_VERSION=3.1.1
 set -euo pipefail
 
 # Awtarchy terminals use Nerd Font Mono; callers may override the style.

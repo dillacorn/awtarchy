@@ -365,6 +365,8 @@ class SourceTests(unittest.TestCase):
 
             library = Path(temp) / "launcher-library.sh"
             library.write_text((ROOT / "local/bin/awtarchy").read_text().rsplit('\nmain "$@"', 1)[0] + "\n")
+            (install_dir / "awtarchy-vaur.py").write_bytes(
+                (ROOT / "local/share/awtarchy/awtarchy-vaur.py").read_bytes())
             (state / "command-version").write_text("tag=main\nrevision=" + SHA + "\n")
             menu = subprocess.run(
                 ["bash", "-c", '''

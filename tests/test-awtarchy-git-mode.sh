@@ -57,6 +57,8 @@ set -Eeuo pipefail
 printf '%s\n' "$@" >"${AWTARCHY_TEST_RUNTIME_LOG:?}"
 EOF_RUNTIME
 chmod 0755 "$home/.local/share/awtarchy/awtarchy-runtime.sh"
+# Model a complete current updater payload for the normal menu-refresh checks.
+cp "$ROOT/local/share/awtarchy/awtarchy-vaur.py" "$home/.local/share/awtarchy/awtarchy-vaur.py"
 
 printf 'tag=main\nrevision=%s\nupdated_at=2000-01-01T00:00:00Z\n' "$MAIN_COMMIT" \
   >"$home/.local/state/awtarchy/command-version"

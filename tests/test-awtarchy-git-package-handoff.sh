@@ -30,6 +30,7 @@ mkdir -p -- \
   "$archive_root/local/share/awtarchy"
 
 cp -- "$LAUNCHER" "$home/.local/bin/awtarchy"
+cp -- "$ROOT/local/share/awtarchy/awtarchy-vaur.py" "$home/.local/share/awtarchy/awtarchy-vaur.py"
 chmod 0755 "$home/.local/bin/awtarchy"
 
 cat >"$home/.local/share/awtarchy/awtarchy-runtime.sh" <<'EOF_MAIN_RUNTIME'

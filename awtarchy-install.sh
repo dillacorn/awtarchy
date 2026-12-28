@@ -507,6 +507,10 @@ refresh_existing_command() {
     printf 'ERROR: Installer predates configured private source support.\n' >&2
     return 1
   fi
+  local vaur_helper="$SCRIPT_DIR/local/share/awtarchy/awtarchy-vaur.py"
+  if [[ -f "$vaur_helper" && ! -L "$vaur_helper" ]]; then
+    run_as_target install -m 0644 "$vaur_helper" "${data_dir}/awtarchy-vaur.py"
+  fi
   run_as_target install -m 0755 "$LAUNCHER_SOURCE" "${bin_dir}/awtarchy"
   run_as_target install -m 0755 "$RUNTIME_SOURCE" "${data_dir}/awtarchy-runtime.sh"
 
@@ -647,6 +651,10 @@ migrate_legacy_install() {
   elif [[ -e "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" || -L "$TARGET_HOME/.local/state/awtarchy/private-update-source.json" ]]; then
     printf 'ERROR: Installer predates configured private source support.\n' >&2
     return 1
+  fi
+  local vaur_helper="$SCRIPT_DIR/local/share/awtarchy/awtarchy-vaur.py"
+  if [[ -f "$vaur_helper" && ! -L "$vaur_helper" ]]; then
+    run_as_target install -m 0644 "$vaur_helper" "${data_dir}/awtarchy-vaur.py"
   fi
   run_as_target install -m 0755 "$LAUNCHER_SOURCE" "${bin_dir}/awtarchy"
   run_as_target install -m 0755 "$RUNTIME_SOURCE" "${data_dir}/awtarchy-runtime.sh"

@@ -21,6 +21,27 @@ There is no preferred compositor. The initial installer currently preselects Hyp
 Umbriel's managed configuration lives at `~/.config/umbriel/awtarchy`; legacy
 `awtarchy-trial` files are preserved during the upgrade.
 
+When a selected release requires a newer Awtwall API, an existing packaged
+Awtwall installation must meet that requirement before dependent configuration
+is activated. The review lists the prerequisite; the approved update upgrades
+it through aur-scanner if necessary and verifies the installed package and
+read-only API. A failed prerequisite defers the configuration update instead
+of installing an incompatible Theme Manager. Awtwall remains optional; newer
+compatible versions and custom providers are not replaced. Retry after
+resolving the package or API error.
+
+Recommended VAUR advisory checks apply only to requested AUR package
+operations, including required Awtwall and ripdrag upgrades. Existing users
+receive a one-time choice after approving an update; no third-party checks
+are enabled without consent. Enabled checks use bounded lookups and never
+replace the local scanner. A deferred required package also defers the
+dependent configuration. Current-version Low/Medium Unsafe reports require
+the explicit three-step decision; High/Critical Unsafe current-version
+reports, ambiguous Unsafe reports and malformed reviews are blocked while
+checks are enabled. If an Unsafe report demonstrably concerns an older
+version, review the new version with the three-step local-scanner decision.
+Unattended updates needing an override defer rather than implicitly approve.
+
 When updating to a release that adopts stable Umbriel, existing Awtarchy-managed installations migrate `umbriel-git` and `xdg-desktop-portal-umbriel-git` to the official Arch Extra packages `umbriel` and `xdg-desktop-portal-umbriel`. Run the interactive update normally. If Umbriel is running, save your work; Awtarchy stages the stable profile and asks you to log out and back in, then repeat the update to finish. Other running Umbriel sessions must be closed first. The two Git package replacements are approved automatically; normal full system upgrade and recovery confirmations remain. Do not uninstall the Git packages separately. Systems without an installed managed Umbriel profile are not migrated.
 
 From **v4.4.5**, normal Umbriel updates three-way merge direct edits to

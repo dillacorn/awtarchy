@@ -113,6 +113,8 @@ The Quickshell manager has a Theme wallpaper panel with an explicit theme
 label, output selector, remember/choose, enable/disable and remove controls.
 Undo uses the recovery transaction and displays wallpaper outcomes. Native
 GUI interaction and wallpaper backend behavior still require runtime testing.
+Awtwall 3.1.1 adds the read-only wallpaper-directory API used for exporting theme images. New release targets declare the minimum in the shared launcher; the updater enforces it for the exact packaged Awtwall installation.
+
 Awtwall reports saved selections and backend acknowledgments, not visual state;
 its per-call serialization cannot make multiple calls atomic against a
 standalone picker. Never read or write its private TSV state.

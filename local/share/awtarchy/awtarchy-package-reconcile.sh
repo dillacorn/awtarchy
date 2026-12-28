@@ -2731,7 +2731,19 @@ ensure_aur_scanner() {
 }
 
 install_selected_aur_packages() {
-  local pkg
+  local pkg marker="$HOME/.local/state/awtarchy/vaur-advisory.enabled"
+  local -a pending=()
+  if [[ -e "$marker" || -L "$marker" ]]; then
+    for pkg in "$@"; do
+      aur_package_satisfied "$pkg" || pending+=("$pkg")
+    done
+    if (( ${#pending[@]} )) &&
+       ! /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${pending[@]}"; then
+      warn "VAUR advisory deferred the AUR package group; remaining non-AUR actions can continue."
+      FAILED_AUR+=("${pending[@]}")
+      return 0
+    fi
+  fi
 
   for pkg in "$@"; do
     if aur_package_satisfied "$pkg"; then
@@ -3909,6 +3921,20 @@ if (( ${#install_arch[@]} == 0 && ${#selected_aur[@]} == 0 && ${#selected_flatpa
 fi
 
 confirm_yes_no 'Apply this package plan?' 0 || { log 'Package reconciliation canceled.'; exit 0; }
+if (( ${#selected_aur[@]} )); then
+  vaur_helper="$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py"
+  if [[ -t 0 && -f "$vaur_helper" && ! -L "$vaur_helper" &&
+        ! -e "$HOME/.local/state/awtarchy/vaur-advisory.enabled" &&
+        ! -L "$HOME/.local/state/awtarchy/vaur-advisory.enabled" &&
+        ! -e "$HOME/.local/state/awtarchy/vaur-advisory.disabled" &&
+        ! -L "$HOME/.local/state/awtarchy/vaur-advisory.disabled" ]]; then
+    /usr/bin/python3 "$vaur_helper" offer-existing || {
+      offer_rc=$?
+      (( offer_rc != 130 )) || exit 130
+      warn "VAUR preference could not be recorded. Local aur-scanner remains mandatory."
+    }
+  fi
+fi
 recover_package_disk_headroom
 
 if (( ${#install_arch[@]} )); then

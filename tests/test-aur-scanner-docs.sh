@@ -20,18 +20,23 @@ for file in "$README" "$TIPS"; do
   fi
   grep -Fq 'aur-scan install' "$file" \
     || fail "${file#"$ROOT"/} does not direct AUR installs to aur-scan install"
+  grep -Fq 'yay -S package' "$file" \
+    || fail "${file#"$ROOT"/} does not document protected familiar install syntax"
   grep -Fq 'aur-scan -h' "$file" \
     || fail "${file#"$ROOT"/} does not direct local command discovery to aur-scan -h"
 done
 
 grep -Fq "$UPSTREAM" "$README" \
   || fail 'README does not link to the upstream aur-scanner repository'
-grep -Fq 'yay' "$README" \
+grep -Fq 'managed Bash shell' "$README" \
   || fail 'README does not explain the retained yay query/search role'
 
 while IFS= read -r file; do
+  # README is the canonical guide and explicitly limits protected commands
+  # to the managed Bash shell. Avoid unqualified install examples elsewhere.
+  [[ "$file" == "$README" ]] && continue
   if grep -Eq '(^|[^[:alnum:]_-])yay[[:space:]]+-S([[:space:]]|$)' "$file"; then
-    fail "stale yay -S installation instruction remains in ${file#"$ROOT"/}"
+    fail "unqualified yay -S installation instruction in ${file#"$ROOT"/}"
   fi
 done < <(
   find "$ROOT" -type f -name '*.md' \

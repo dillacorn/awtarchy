@@ -749,18 +749,20 @@ TEXT
             cat <<'TEXT'
 Awtarchy delegates AUR scanning and installation to upstream aur-scanner.
 
-Read-only yay commands are still useful:
-  yay -Ss package
-  yay -Si package
-  yay -Qm
+In the managed Bash shell:
+  yay -S package    install with local scanner protection for AUR packages
+  yay -Syu          full system and protected AUR updates
+  yay -Sua          protected AUR updates only
+  yay -Ss package   search
+  yay -Si package   package information
+  yay -Qm           installed foreign packages
 
-Awtarchy blocks package-changing yay/paru transactions from its interactive shell. Install AUR packages with:
-  aur-scan install package
+Paru accepts the same supported syntax. Official packages use pacman.
+Unsupported transactions stop instead of bypassing the scanner.
+Direct aur-scan install package and aur-scan -h remain available.
 
-Use:
-  aur-scan -h
-
-for current options.
+Open Awtarchy Management > AUR Security to check packages or audit installed AUR packages.
+VAUR verification is not enabled.
 
 Upstream:
   https://github.com/KiefStudioMA/ks-aur-scanner

@@ -833,7 +833,7 @@ def awtwall_json(args):
             raise ValueError("Awtwall request timed out") from exc
     if process.returncode:
         raise ValueError("Awtwall API unavailable or request failed: " +
-                         (error.decode("utf-8", errors="replace").strip()[:500] or "upgrade to Awtwall 3.1.0 or newer"))
+                         (error.decode("utf-8", errors="replace").strip()[:500] or "upgrade to Awtwall 3.1.1 or newer"))
     if len(raw) > MAX_LIBRARY:
         raise ValueError("Awtwall response exceeds size limit")
     result = decode_json(raw)

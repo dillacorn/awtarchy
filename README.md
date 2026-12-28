@@ -42,13 +42,52 @@ Run `awtarchy` with no arguments for the maintenance menu.
 
 ## AUR packages
 
-Use upstream [aur-scanner](https://github.com/KiefStudioMA/ks-aur-scanner) for AUR installation:
+In Awtarchy's managed Bash shell, use familiar commands:
 
 ```bash
-aur-scan install package
+yay -S package
+paru -S package
 ```
 
-Run `aur-scan -h` for command help. `yay` remains available for read-only queries and searches (`yay -Ss package`, `yay -Si package`, `yay -Qm`); the interactive shell blocks package-changing `yay` and `paru` transactions.
+Configured pacman repository packages go through pacman; AUR packages use
+upstream [aur-scanner](https://github.com/KiefStudioMA/ks-aur-scanner)'s
+`aur-scan install` path, which scans and builds the same checkout. The adapter
+also supports `yay -Syu` (or bare `yay`) and `yay -Sua` (AUR only), with the
+same syntax for Paru. Searches, queries and removals remain available.
+Unsupported transaction options are refused rather than handed to an unscanned
+helper. Explicit binary calls and unmanaged shells do not use the adapter.
+
+Open **AUR Security** in the maintenance menu for scanner status, package
+checks and an installed-package audit. Direct `aur-scan install package` and
+`aur-scan -h` remain available.
+
+**VAUR advisory checks** are recommended during new interactive setup
+(Yes is the default after explaining the network lookups). Existing users
+receive a one-time opt-in choice; unattended setup does not grant consent.
+Change the preference at any time in AUR Security.
+
+Before protected AUR requests, Awtarchy compares current AUR package
+versions with public [VAUR reports](https://vaur.butterfly.so/packages) and
+shows status, severity and the reported AI reviewers. Lookups run concurrently
+within a five-second network budget per request group, with a five-minute
+version-keyed cache. Matching Safe reports proceed to local aur-scanner.
+When an available report is for another version or verification is unavailable,
+a single local-scanner-only decision is offered in an interactive terminal.
+An Unsafe report for the current version at Low/Medium severity requires
+three explicit steps (acknowledge, type each affected package name, confirm).
+High/Critical Unsafe current-version reports and ambiguous or malformed
+Unsafe information block the protected request without an override. If Arch's
+version comparator establishes that an Unsafe report is for an older version
+than the current AUR package, the three-step decision is offered for the
+new unreviewed version. Unattended requests needing any override defer.
+Official-only transactions and a remembered opt-out make no VAUR requests.
+Use `awtarchy aur-security report package` for a fresh report even when
+checks are disabled. No override persists or bypasses aur-scanner.
+
+This is advisory information for requested AUR packages, not a revision-bound
+verdict or verification of the dependency closure. The scanner remains
+mandatory for managed builds; direct scanner calls and explicit helper
+binaries do not use the advisory. No AUR source is changed.
 
 ## Optional private update source
 

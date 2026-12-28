@@ -2108,3 +2108,5 @@ c31ccd445cd1e11ab2fe633ca975275e1224159cb35e2736e356f6f23a76140d	.config/awtarch
 # 2026-12-22 #117: GPU thermal management rename; the AI flyout GPU
 # button opens the same general-purpose thermal feature.
 1b836f812574c58010f9899e96cdb97ef894f4adddc28996637ced8b2b4166c8	.config/quickshell/awtarchy/AiMenu.qml
+12fd36a6e2a7e126a91619e2067165fe349dbea1443a7494770a795ccb79dd4b	.config/awtarchy/scripts/awtwall.sh
+2fe116557ccf56c5ce7dcc8240480e0109acbaef63e7decbb59103c8b5579419	.config/awtarchy/scripts/theme_engine.py
