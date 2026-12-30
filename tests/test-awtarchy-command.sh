@@ -130,7 +130,7 @@ grep -Fq 'UPDATER_BRANCH="main"' "$LAUNCHER_SOURCE" \
   || fail "maintenance command does not pin updater refreshes to main"
 grep -Fq 'commits/${UPDATER_BRANCH}' "$LAUNCHER_SOURCE" \
   || fail "maintenance command does not resolve the main updater head"
-grep -Fq 'archive/${commit}.tar.gz' "$LAUNCHER_SOURCE" \
+grep -Fq 'private_source github-archive "$commit" "$archive"' "$LAUNCHER_SOURCE" \
   || fail "maintenance command does not pin updater downloads to an exact main commit"
 grep -Fq 'refresh_menu_updater_if_available()' "$LAUNCHER_SOURCE" \
   || fail "bare maintenance menu has no main-head refresh check"
@@ -160,6 +160,7 @@ PY
 release_root="${TMP}/awtarchy-${TEST_RELEASE_COMMIT}"
 mkdir -p "$release_root"
 tar --exclude='.git' -C "$ROOT" -cf - . | tar -C "$release_root" -xf -
+cp "$ROOT/tests/fixture-github-source.py" "$release_root/local/share/awtarchy/awtarchy-source.py"
 tar -czf "${TMP}/release.tar.gz" -C "$TMP" "$(basename "$release_root")"
 STABLE_INSTALLER="${release_root}/awtarchy-install.sh"
 
@@ -167,6 +168,7 @@ main_parent="${TMP}/main-archive"
 main_root="${main_parent}/awtarchy-${TEST_MAIN_COMMIT}"
 mkdir -p "$main_root"
 tar --exclude='.git' -C "$ROOT" -cf - . | tar -C "$main_root" -xf -
+cp "$ROOT/tests/fixture-github-source.py" "$main_root/local/share/awtarchy/awtarchy-source.py"
 tar -czf "${TMP}/main.tar.gz" -C "$main_parent" "$(basename "$main_root")"
 
 fakebin="${TMP}/fakebin"
@@ -322,6 +324,7 @@ home="${TMP}/home"
 mkdir -p "$home/.local/bin" "$home/.local/share/awtarchy" "$home/.local/state/awtarchy"
 cp "$LAUNCHER_SOURCE" "$home/.local/bin/awtarchy"
 cp "$RUNTIME_SOURCE" "$home/.local/share/awtarchy/awtarchy-runtime.sh"
+cp "$ROOT/tests/fixture-github-source.py" "$home/.local/share/awtarchy/awtarchy-source.py"
 chmod 0755 "$home/.local/bin/awtarchy" "$home/.local/share/awtarchy/awtarchy-runtime.sh"
 printf 'tag=v0.0.0\nupdated_at=2000-01-01T00:00:00Z\n' >"$home/.local/state/awtarchy/command-version"
 printf 'tag=v0.0.1\nupdated_at=2000-01-01T00:00:00Z\n' >"$home/.local/state/awtarchy/config-version"
@@ -533,6 +536,7 @@ if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
     "$runtime_dir"
   cp "$LAUNCHER_SOURCE" "$user_home/.local/bin/awtarchy"
   cp "$RUNTIME_SOURCE" "$user_home/.local/share/awtarchy/awtarchy-runtime.sh"
+  cp "$ROOT/tests/fixture-github-source.py" "$user_home/.local/share/awtarchy/awtarchy-source.py"
   chmod 0755 "$user_home/.local/bin/awtarchy" "$user_home/.local/share/awtarchy/awtarchy-runtime.sh"
   printf 'tag=main\nrevision=%s\nupdated_at=2000-01-01T00:00:00Z\n' "$TEST_MAIN_COMMIT" \
     >"$user_home/.local/state/awtarchy/command-version"

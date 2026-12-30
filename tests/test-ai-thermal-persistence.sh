@@ -650,7 +650,8 @@ PY
 setup_case
 stage_helper_path="/usr/local/libexec/awtarchy/thermal-fan-helper"
 stage_journal_dir="/var/lib/awtarchy/thermal-fan"
-stage_expected_rule="thermaltester ALL=(root) NOPASSWD: ${stage_helper_path} write-max *, ${stage_helper_path} restore *, ${stage_helper_path} pending"
+stage_user="$(/usr/bin/id -un)"
+stage_expected_rule="${stage_user} ALL=(root) NOPASSWD: ${stage_helper_path} write-max *, ${stage_helper_path} restore *, ${stage_helper_path} pending"
 
 # The canonical helper source, extracted from the CLI under test.
 run_cli "$WORK/run.sh" -c 'ai_thermal_helper_source' >"$WORK/helper-source.py" \
@@ -731,12 +732,44 @@ case "$cmd" in
   /usr/bin/mktemp)
     pattern="${1:?}"
     mkdir -p -- "$(dirname -- "$SYSROOT$pattern")"
-    : >"$SYSROOT$pattern"
-    printf '%s\n' "$pattern"
+    created="$(mktemp "$SYSROOT$pattern")" || exit 1
+    printf '%s\n' "${created#"$SYSROOT"}"
+    ;;
+  /usr/bin/stat)
+    [[ ${1:-} == -c && ${3:-} == -- ]] || exit 2
+    target="$SYSROOT${4:?}"
+    # Simulate root ownership for files created through the fixture sudo;
+    # permission bits and file existence are still read from disk.
+    mode="$(stat -c %a -- "$target")" || exit 1
+    case "$2" in
+      %u:%a) printf '0:%s\n' "$mode" ;;
+      %u:%g:%a) printf '0:0:%s\n' "$mode" ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  /usr/bin/tee)
+    [[ ${1:-} == -- && ${2:-} == /etc/sudoers.d/.awtarchy-thermal-fan-* ]] || exit 2
+    [[ -f "$SYSROOT$2" && ! -L "$SYSROOT$2" ]] || exit 2
+    tee -- "$SYSROOT$2" || exit 1
+    if [[ -e "$SYSROOT/alter-policy" ]]; then
+      printf '# unexpected fixture bytes\n' >>"$SYSROOT$2"
+    fi
+    ;;
+  /usr/bin/chown)
+    [[ ${1:-} == root:root && ${2:-} == -- ]] || exit 2
+    [[ -f "$SYSROOT${3:?}" ]]
+    ;;
+  /usr/bin/chmod)
+    [[ ${1:-} == 0440 && ${2:-} == -- ]] || exit 2
+    chmod "$1" -- "$SYSROOT${3:?}"
     ;;
   /usr/bin/ln)
+    [[ "${1:-}" == "-T" ]] && shift
     [[ "${1:-}" == "--" ]] && shift
-    ln -- "$SYSROOT${1:?}" "$SYSROOT${2:?}"
+    if [[ ${2:-} == /etc/sudoers.d/awtarchy-thermal-fan-* && -e "$SYSROOT/policy-collision" ]]; then
+      printf 'competing fixture policy\n' >"$SYSROOT$2"
+    fi
+    ln -T -- "$SYSROOT${1:?}" "$SYSROOT${2:?}"
     ;;
   /usr/bin/rm)
     [[ "${1:-}" == "-f" ]] && shift
@@ -754,8 +787,10 @@ case "$cmd" in
     head -n1 -- "$SYSROOT${1:?}"
     ;;
   /usr/sbin/visudo)
-    [[ "${1:-}" == "-cf" ]] || exit 2
-    grep -q . -- "${2:?}"
+    [[ "${1:-}" == "-cf" && ${2:-} == /etc/sudoers.d/.awtarchy-thermal-fan-* ]] || exit 2
+    [[ ! -e "$SYSROOT/reject-policy" ]] || exit 1
+    [[ -f "$SYSROOT$2" && ! -L "$SYSROOT$2" && $(stat -c %a -- "$SYSROOT$2") == 440 ]] || exit 1
+    grep -q . -- "$SYSROOT$2"
     ;;
   *)
     printf 'unexpected fake sudo command: %s\n' "$cmd" >&2
@@ -780,8 +815,7 @@ stage_run() {
     export STAGE_PENDING="$WORK/stage/pending"
     export STAGE_JOURNAL_DIR="$stage_journal_dir"
     run_cli "$WORK/run.sh" -c '
-export USER=thermaltester
-unset SUDO_USER 2>/dev/null || true
+export USER=spoofed-user SUDO_USER=spoofed-sudo-user
 ai_thermal_stage_helper
 ' >"$WORK/out" 2>&1
 }
@@ -792,7 +826,8 @@ stage_reset
 cp -- "$WORK/helper-source.py" "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
 chmod 0755 "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
 printf '%s\n' "$stage_expected_rule" \
-    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
+chmod 0440 "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
 printf '{"schema": 1, "authorized": []}\n' \
     >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
 stage_run || fail "reuse failed: $(cat "$WORK/out")"
@@ -804,6 +839,28 @@ grep -q "Reusing the existing verified thermal fan helper and authorization." "$
 [[ -f "$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json" ]] \
     || fail "reuse deleted the authorization record"
 
+# The successful reuse above ran with conflicting USER and SUDO_USER hints.
+# The real account must also govern revocation; a different fixture policy
+# must never be selected by environment variables.
+spoof_policy="$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-spoofed-sudo-user"
+printf 'unrelated fixture policy\n' >"$spoof_policy"
+run_cli "$WORK/run.sh" -c '
+export USER=spoofed-user SUDO_USER=spoofed-sudo-user
+ai_thermal_unstage_helper
+' >"$WORK/out" 2>&1 || fail "policy revocation failed: $(cat "$WORK/out")"
+[[ ! -e "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}" ]] || fail "real-user policy remained after revocation"
+[[ $(cat "$spoof_policy") == 'unrelated fixture policy' ]] || fail "spoofed-user policy changed"
+
+# A direct thermal helper invocation must ignore untrusted module search
+# paths. Invalid arguments test startup without touching any system device.
+mkdir -p "$WORK/module-shadow"
+printf '%s\n' 'raise RuntimeError("unexpected user module imported")' >"$WORK/module-shadow/re.py"
+chmod 0700 "$WORK/helper-source.py"
+if PYTHONPATH="$WORK/module-shadow" "$WORK/helper-source.py" >"$WORK/out" 2>&1; then
+    fail "invalid helper arguments accepted"
+fi
+grep -Fq 'invalid fan helper arguments' "$WORK/out" || fail "thermal helper startup affected by PYTHONPATH"
+
 # 10b. Settled journal with stale helper content and a mismatched rule:
 # rebuild inside the same transaction and end with verified artifacts.
 stage_reset
@@ -812,7 +869,7 @@ printf '%s\n# stale fixture content\n' \
     >"$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
 chmod 0755 "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
 printf 'someone ALL=(root) NOPASSWD: /bin/sh\n' \
-    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
 printf '{"schema": 1, "authorized": []}\n' \
     >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
 stage_run || fail "rebuild failed: $(cat "$WORK/out")"
@@ -821,10 +878,50 @@ grep -q "does not match this Awtarchy version; rebuilding it." "$WORK/out" \
 grep -q "revoke-authorization" "$WORK/stage/sudo.log" || fail "rebuild did not revoke first"
 stage_new_hash="$(sha256sum -- "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper" | awk '{print $1}')"
 [[ $stage_new_hash == "$stage_source_hash" ]] || fail "rebuilt helper content does not match the validated source"
-[[ "$(cat "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester")" == "$stage_expected_rule" ]] \
-    || fail "rebuilt rule does not match: $(cat "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester")"
+[[ "$(cat "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}")" == "$stage_expected_rule" ]] \
+    || fail "rebuilt rule does not match: $(cat "$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}")"
 grep -q "Trusted thermal fan helper installed and authorized for fan writes only." "$WORK/out" \
     || fail "rebuild success message missing: $(cat "$WORK/out")"
+
+# Verify the exact staged root-policy path is validated and linked into place,
+# never copied from a writable user temporary path after validation.
+policy="$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
+[[ $(stat -c %a -- "$policy") == 440 ]] || fail "installed policy must be read-only"
+grep -Fq "sudo /usr/bin/mktemp /etc/sudoers.d/.awtarchy-thermal-fan-${stage_user}." "$WORK/stage/sudo.log" || fail "policy was not created by root"
+grep -Fq "sudo /usr/sbin/visudo -cf /etc/sudoers.d/.awtarchy-thermal-fan-${stage_user}." "$WORK/stage/sudo.log" || fail "validation did not use root staging"
+grep -F "sudo /usr/bin/ln -T -- /etc/sudoers.d/.awtarchy-thermal-fan-${stage_user}." "$WORK/stage/sudo.log" | grep -Fq " /etc/sudoers.d/awtarchy-thermal-fan-${stage_user}" || fail "validated policy was not published atomically"
+[[ -z $(find "$WORK/stage/sysroot/etc/sudoers.d" -maxdepth 1 -name '.awtarchy-thermal-fan-*' -print) ]] || fail "policy staging leaked after success"
+
+# An unsafe policy directory or failed visudo must not install either artifact.
+stage_reset
+chmod 0777 "$WORK/stage/sysroot/etc/sudoers.d"
+stage_run && fail "unsafe policy directory accepted"
+[[ ! -e "$WORK/stage/sysroot$stage_helper_path" && ! -e "$policy" ]] || fail "unsafe directory activated artifacts"
+stage_reset
+printf 'unrelated fixture file\n' >"$WORK/stage/sysroot/other-policy"
+ln -s "$WORK/stage/sysroot/other-policy" "$policy"
+stage_run && fail "symlinked policy accepted"
+[[ -L "$policy" && $(cat "$policy") == 'unrelated fixture file' ]] || fail "symlinked policy changed"
+[[ ! -e "$WORK/stage/sysroot$stage_helper_path" ]] || fail "symlinked policy activated a helper"
+stage_reset
+touch "$WORK/stage/sysroot/alter-policy"
+stage_run && fail "modified staged policy accepted"
+[[ ! -e "$WORK/stage/sysroot$stage_helper_path" && ! -e "$policy" ]] || fail "modified policy activated artifacts"
+[[ -z $(find "$WORK/stage/sysroot/etc/sudoers.d" -maxdepth 1 -name '.awtarchy-thermal-fan-*' -print) ]] || fail "modified policy staging leaked"
+stage_reset
+touch "$WORK/stage/sysroot/reject-policy"
+stage_run && fail "invalid policy was accepted"
+[[ ! -e "$WORK/stage/sysroot$stage_helper_path" && ! -e "$policy" ]] || fail "invalid policy activated artifacts"
+[[ -z $(find "$WORK/stage/sysroot/etc/sudoers.d" -maxdepth 1 -name '.awtarchy-thermal-fan-*' -print) ]] || fail "invalid policy staging leaked"
+
+# If another administrator creates a policy before publication, the atomic
+# no-clobber operation must refuse it and not delete the competing policy.
+stage_reset
+touch "$WORK/stage/sysroot/policy-collision"
+stage_run && fail "competing policy was overwritten"
+[[ $(cat "$policy") == 'competing fixture policy' ]] || fail "competing policy removed or replaced"
+[[ ! -e "$WORK/stage/sysroot$stage_helper_path" ]] || fail "policy collision left staged helper active"
+[[ -z $(find "$WORK/stage/sysroot/etc/sudoers.d" -maxdepth 1 -name '.awtarchy-thermal-fan-*' -print) ]] || fail "policy collision staging leaked"
 
 # 10c. Pending recovery journal: fail closed, keep the authorization record,
 # and give an actionable message instead of the opaque historical error.
@@ -832,7 +929,7 @@ stage_reset
 cp -- "$WORK/helper-source.py" "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
 chmod 0755 "$WORK/stage/sysroot/usr/local/libexec/awtarchy/thermal-fan-helper"
 printf '%s\n' "$stage_expected_rule" \
-    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
 printf '{"schema": 1, "authorized": [{"pci": "0000:03:00.0", "channels": [1]}]}\n' \
     >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
 touch "$WORK/stage/pending"
@@ -852,7 +949,7 @@ stage_reset
 printf '{"schema": 1, "authorized": []}\n' \
     >"$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json"
 printf '%s\n' "$stage_expected_rule" \
-    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+    >"$WORK/stage/sysroot/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
 stage_run && fail "partial artifacts did not block the enable"
 grep -q "installation is incomplete" "$WORK/out" || fail "partial message missing: $(cat "$WORK/out")"
 [[ -f "$WORK/stage/sysroot/var/lib/awtarchy/thermal-fan/authorization.json" ]] \
@@ -869,7 +966,7 @@ stage_reset
 cp -- "$WORK/helper-source.py" "$STAGE_SYSROOT$stage_helper_path"
 printf '# stale helper\n' >>"$STAGE_SYSROOT$stage_helper_path"
 chmod 0755 "$STAGE_SYSROOT$stage_helper_path"
-printf '%s\n' "$stage_expected_rule" >"$STAGE_SYSROOT/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+printf '%s\n' "$stage_expected_rule" >"$STAGE_SYSROOT/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
 printf '{"schema": 1, "authorized": [{"pci": "0000:03:00.0", "channels": [1]}]}\n' >"$STAGE_SYSROOT$stage_journal_dir/authorization.json"
 mkdir -p "$WORK/hwmon/hwmon3" "$WORK/pci/0000:03:00.0" "$WORK/state/awtarchy/ai-thermal"
 ln -s "$WORK/pci/0000:03:00.0" "$WORK/hwmon/hwmon3/device"
@@ -889,7 +986,7 @@ export AWTARCHY_THERMAL_HWMON_ROOT="$WORK/hwmon"
 export AWTARCHY_THERMAL_FAN_HELPER="$STAGE_SYSROOT$stage_helper_path"
 # Expand fixture variables in the run_cli child shell, not here.
 # shellcheck disable=SC2016
-repair_cli='export USER=thermaltester; unset SUDO_USER; STATE_HOME="$AWTARCHY_TEST_STATE"; TARGET_HOME="$AWTARCHY_TEST_HOME"; ai_thermal_launcher() { printf "%s\n" "$AWTARCHY_TEST_CLI"; }; ai_thermal_python() { ai_thermal_python_real "$@"; };'
+repair_cli='export USER=spoofed-user SUDO_USER=spoofed-sudo-user; STATE_HOME="$AWTARCHY_TEST_STATE"; TARGET_HOME="$AWTARCHY_TEST_HOME"; ai_thermal_launcher() { printf "%s\n" "$AWTARCHY_TEST_CLI"; }; ai_thermal_python() { ai_thermal_python_real "$@"; };'
 run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python enable --gpus 0000:03:00.0; ai_thermal_python workload-mode set any; ai_thermal_python policy set warn_offset 30; ai_thermal_install_persistent_monitor" >"$WORK/out" 2>&1 || fail "repair fixture setup failed: $(cat "$WORK/out")"
 repair_config="$WORK/state/awtarchy/ai-thermal/thermal-protection.json"
 cp "$repair_config" "$WORK/config-before.json"
@@ -990,7 +1087,7 @@ grep -Eq '^(start|restart) awtarchy-ai-thermal.service$' "$WORK/fixture/events" 
 rm -f "$STAGE_PENDING"
 
 # Recovery after the original failed re-enable left no helper/rule/authorization.
-rm -f "$STAGE_SYSROOT$stage_helper_path" "$STAGE_SYSROOT$stage_journal_dir/authorization.json" "$STAGE_SYSROOT/etc/sudoers.d/awtarchy-thermal-fan-thermaltester"
+rm -f "$STAGE_SYSROOT$stage_helper_path" "$STAGE_SYSROOT$stage_journal_dir/authorization.json" "$STAGE_SYSROOT/etc/sudoers.d/awtarchy-thermal-fan-${stage_user}"
 run_cli "$WORK/run.sh" -c "$repair_cli ai_thermal_python repair-status" >"$WORK/out" 2>&1 || fail "missing-helper check failed"
 [[ $(cat "$WORK/out") == "Helper missing" ]] || fail "missing helper not detected: $(cat "$WORK/out")"
 run_cli_tty "$repair_cli ai_thermal_enable --repair" >"$WORK/out" 2>&1 || fail "missing-helper repair failed: $(cat "$WORK/out")"

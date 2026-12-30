@@ -36,8 +36,8 @@ bash -n "$INSTALLER"
 bash -n "$LAUNCHER"
 bash -n "$READY_SOUND"
 
-[[ $(head -n1 "$USB_HELPER") == '#!/usr/bin/bash' ]] \
-  || fail 'passwordless USB helper does not use a fixed root-owned Bash interpreter'
+[[ $(head -n1 "$USB_HELPER") == '#!/usr/bin/bash -p' ]] \
+  || fail 'passwordless USB helper does not use the fixed root-owned Bash interpreter with isolated startup'
 
 # The managed Hyprland script remains the user-facing command, but elevation
 # must terminate at a fixed root-owned executable rather than this user-owned
@@ -187,6 +187,10 @@ chmod 0755 \
 printf '%s\n' \
   'awtarchytest ALL=(root) NOPASSWD: /home/awtarchytest/.config/hypr/scripts/usb_refresh_fixer.sh' \
   >"$system_root/etc/sudoers.d/usb_refresh_fixer-awtarchytest"
+# The isolated system root models real trusted ancestors. An existing sudoers
+# directory must retain its mode instead of being silently reset by install -d.
+sudo /usr/bin/chown root:root "$system_root" "$system_root/etc" "$system_root/etc/sudoers.d"
+sudo /usr/bin/chmod 0750 "$system_root/etc/sudoers.d"
 
 cat >"$fakebin/getent" <<EOF_GETENT
 #!/usr/bin/env bash
@@ -273,8 +277,10 @@ cmp -s "$USB_HELPER" "$installed_helper" \
   || fail 'privileged USB helper ownership or mode is unsafe'
 [[ $(stat -c '%U:%G:%a' "$installed_scxctl") == root:root:755 ]] \
   || fail 'privileged scxctl helper ownership or mode is unsafe'
-[[ $(stat -c '%U:%G:%a' "$installed_rule") == root:root:440 ]] \
+[[ $(sudo /usr/bin/stat -c '%U:%G:%a' "$installed_rule") == root:root:440 ]] \
   || fail 'USB sudoers policy ownership or mode is unsafe'
+[[ $(sudo /usr/bin/stat -c '%U:%G:%a' "$system_root/etc/sudoers.d") == root:root:750 ]] \
+  || fail 'installer changed trusted sudoers directory ownership or mode'
 for allowed in \
   'usb-refresh-fixer refresh *' \
   'usb-refresh-fixer refresh-audio *' \
@@ -290,7 +296,7 @@ done
   'awtarchytest ALL=(root) NOPASSWD: /usr/local/libexec/awtarchy/usb-refresh-fixer' \
   "$installed_rule" \
   || fail 'USB sudoers policy still authorizes every helper operation'
-[[ ! -e $system_root/etc/sudoers.d/usb_refresh_fixer-awtarchytest ]] \
+sudo /usr/bin/test ! -e "$system_root/etc/sudoers.d/usb_refresh_fixer-awtarchytest" \
   || fail 'installer did not remove the legacy user-script sudoers policy'
 
 printf 'PASS: USB refresh privilege and config security regressions\n'

@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 
 
+TITLE_FREE_FROM = (4, 8, 6)
+
 REQUIRED_HEADINGS = (
     "## Install and update",
 )
@@ -54,28 +56,47 @@ def validate(
     title_prefix = f"Awtarchy {version}"
     first_line = body.partition("\n")[0]
 
-    if release_title is not None:
-        if (release_title != title_prefix
-                and not release_title.startswith((title_prefix + " ", title_prefix + ": "))):
-            fail(
-                f"release title must be {title_prefix!r} or begin with "
-                f"{(title_prefix + ' ')!r} or {(title_prefix + ': ')!r}"
-            )
-        expected_heading = f"# {release_title}"
-        if first_line != expected_heading:
-            fail(f"release must start with {expected_heading!r}")
-    else:
-        expected_heading = f"# {title_prefix}"
-        if first_line != expected_heading and not first_line.startswith(
-                (expected_heading + " ", expected_heading + ": ")):
-            fail(
-                f"release must start with {expected_heading!r} or a themed "
-                f"suffix such as {expected_heading + ' Yazi'!r}"
-            )
+    if release_title is not None and (
+        release_title != title_prefix
+        and not release_title.startswith((title_prefix + " ", title_prefix + ": "))
+    ):
+        fail(
+            f"release title must be {title_prefix!r} or begin with "
+            f"{(title_prefix + ' ')!r} or {(title_prefix + ': ')!r}"
+        )
 
-    title_end = len(first_line) + 1
+    # Published releases before v4.8.6 may retain their original H1. New
+    # releases use the platform's title metadata, not a second body heading.
+    version_parts = tuple(int(part) for part in version[1:].split("."))
+    legacy_heading = version_parts < TITLE_FREE_FROM and first_line.startswith("# ")
+    if legacy_heading:
+        if release_title is not None:
+            expected_heading = f"# {release_title}"
+            if first_line != expected_heading:
+                fail(f"historical release must start with {expected_heading!r}")
+        else:
+            expected_heading = f"# {title_prefix}"
+            if first_line != expected_heading and not first_line.startswith(
+                (expected_heading + " ", expected_heading + ": ")
+            ):
+                fail(f"historical release must start with {expected_heading!r} or a themed suffix")
+        overview_start = len(first_line) + 1
+    else:
+        if release_title is None:
+            fail("title-free release notes require the actual release title via --title")
+        if body.lstrip().startswith("#"):
+            fail("release body must begin with an overview, not a title or heading")
+        for line in body.splitlines():
+            heading = re.match(r"^ {0,3}(#{1,6})(?:[ \t]+|$)", line)
+            plain = re.sub(r"^ {0,3}#{1,6}[ \t]+", "", line).strip().strip("*_").strip()
+            if (heading and len(heading.group(1)) == 1
+                    or plain in (title_prefix, release_title)
+                    or (heading and plain.startswith((title_prefix + " ", title_prefix + ": ")))):
+                fail("release title belongs only in metadata; omit it and H1 headings from the body")
+        overview_start = 0
+
     install_update_pos = body.find("## Install and update")
-    if install_update_pos < 0 or not body[title_end:install_update_pos].strip():
+    if install_update_pos < 0 or not body[overview_start:install_update_pos].strip():
         fail("release overview is missing before Install and update")
 
     positions: list[int] = []

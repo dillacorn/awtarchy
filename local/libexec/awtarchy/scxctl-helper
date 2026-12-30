@@ -1,4 +1,4 @@
-#!/usr/bin/bash
+#!/usr/bin/bash -p
 set -Eeuo pipefail
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin
@@ -370,7 +370,7 @@ raise SystemExit(2)
 PY
 )"
 
-  "$PYTHON" -c "$python_code" "$operation" "$HYPRPM" "$HYPRCTL" "$HYPRBARS_PLUGIN" "$HYPRBARS_REPO"
+  "$PYTHON" -I -B -c "$python_code" "$operation" "$HYPRPM" "$HYPRCTL" "$HYPRBARS_PLUGIN" "$HYPRBARS_REPO"
 }
 
 hyprbars_status() {

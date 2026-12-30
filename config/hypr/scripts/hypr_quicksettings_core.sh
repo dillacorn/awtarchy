@@ -416,6 +416,7 @@ sudoers_included() {
 ensure_scxctl_nopasswd_rule() {
   local auth_mode="${1:-tty}" force_repair="${2:-0}"
   local user sudoers_name sudoers_target tmpfile
+  local sudoers_dir="/etc/sudoers.d" metadata dir_mode rule expected_hash staged_hash
 
   case "$auth_mode" in
     tty|stdin) ;;
@@ -440,13 +441,13 @@ ensure_scxctl_nopasswd_rule() {
     return 1
   fi
 
-  user="$(id -un)"
+  user="$(/usr/bin/id -un)"
   [[ "$user" =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || {
     MSG='sched-ext: unsafe username for sudoers policy'
     return 1
   }
   sudoers_name="90-hypr-quicksettings-scxctl-${user}"
-  sudoers_target="/etc/sudoers.d/${sudoers_name}"
+  sudoers_target="${sudoers_dir}/${sudoers_name}"
 
   case "$auth_mode" in
     tty)
@@ -474,29 +475,67 @@ ensure_scxctl_nopasswd_rule() {
     return 1
   fi
 
-  tmpfile="$(sudo mktemp "/etc/sudoers.d/.${sudoers_name}.XXXXXX")" || {
+  # The policy is privileged data. Ensure the directory cannot be replaced or
+  # written by a desktop user before staging and validating an exact root file.
+  if sudo -n /usr/bin/test -L "$sudoers_dir" || ! sudo -n /usr/bin/test -d "$sudoers_dir"; then
+    MSG='sched-ext: unsafe sudoers directory'
+    return 1
+  fi
+  metadata="$(sudo -n /usr/bin/stat -c '%u:%g:%a' -- "$sudoers_dir")" || metadata=""
+  dir_mode="${metadata##*:}"
+  if [[ ! $metadata =~ ^0:0:[0-7]{3,4}$ ]] || (( (8#$dir_mode & 8#022) != 0 )); then
+    MSG='sched-ext: unsafe sudoers directory permissions'
+    return 1
+  fi
+  if sudo -n /usr/bin/test -L "$sudoers_target"; then
+    MSG='sched-ext: refusing a symbolic-link sudoers policy'
+    return 1
+  fi
+  # Explicit authenticated repair may replace a stale, regular root-owned
+  # policy. Never adopt or overwrite an untrusted policy file.
+  if sudo -n /usr/bin/test -e "$sudoers_target"; then
+    metadata="$(sudo -n /usr/bin/stat -c '%u:%g:%a' -- "$sudoers_target")" || metadata=""
+    if ! sudo -n /usr/bin/test -f "$sudoers_target" || [[ $metadata != 0:0:440 ]]; then
+      MSG='sched-ext: refusing an unsafe existing sudoers policy'
+      return 1
+    fi
+  fi
+
+  rule="$(printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$SCXCTL_HELPER")"
+  expected_hash="$(printf '%s\n' "$rule" | /usr/bin/sha256sum)" || {
+    MSG='sched-ext: failed to hash expected sudoers rule'
+    return 1
+  }
+  tmpfile="$(sudo -n /usr/bin/mktemp "${sudoers_dir}/.${sudoers_name}.XXXXXX")" || {
     MSG='sched-ext: failed to create root-owned sudoers staging file'
     return 1
   }
-  if ! printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$SCXCTL_HELPER" \
-      | sudo tee "$tmpfile" >/dev/null \
-      || ! sudo chown root:root "$tmpfile" \
-      || ! sudo chmod 0440 "$tmpfile";
+  if ! printf '%s\n' "$rule" | sudo -n /usr/bin/tee -- "$tmpfile" >/dev/null \
+      || ! sudo -n /usr/bin/chown root:root -- "$tmpfile" \
+      || ! sudo -n /usr/bin/chmod 0440 -- "$tmpfile";
   then
-    sudo rm -f -- "$tmpfile" || true
+    sudo -n /usr/bin/rm -f -- "$tmpfile" || true
     MSG='sched-ext: failed to stage sudoers rule'
     return 1
   fi
-
-  if ! sudo visudo -c -f "$tmpfile" >/dev/null 2>&1; then
-    sudo rm -f -- "$tmpfile" || true
+  metadata="$(sudo -n /usr/bin/stat -c '%u:%g:%a' -- "$tmpfile")" || metadata=""
+  staged_hash="$(sudo -n /usr/bin/sha256sum -- "$tmpfile")" || staged_hash=""
+  if [[ $metadata != 0:0:440 || ${expected_hash%% *} != "${staged_hash%% *}" ]] ||
+     ! sudo -n /usr/sbin/visudo -c -f "$tmpfile" >/dev/null 2>&1; then
+    sudo -n /usr/bin/rm -f -- "$tmpfile" || true
     MSG='sched-ext: sudoers validation failed'
     return 1
   fi
 
-  if ! sudo mv -Tf -- "$tmpfile" "$sudoers_target"; then
-    sudo rm -f -- "$tmpfile" || true
+  if ! sudo -n /usr/bin/mv -Tf -- "$tmpfile" "$sudoers_target"; then
+    sudo -n /usr/bin/rm -f -- "$tmpfile" || true
     MSG='sched-ext: failed to install sudoers rule'
+    return 1
+  fi
+  metadata="$(sudo -n /usr/bin/stat -c '%u:%g:%a' -- "$sudoers_target")" || metadata=""
+  staged_hash="$(sudo -n /usr/bin/sha256sum -- "$sudoers_target")" || staged_hash=""
+  if [[ $metadata != 0:0:440 || ${expected_hash%% *} != "${staged_hash%% *}" ]]; then
+    MSG='sched-ext: installed sudoers policy could not be verified'
     return 1
   fi
 

@@ -1,4 +1,4 @@
-#!/usr/bin/bash
+#!/usr/bin/bash -p
 set -euo pipefail
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin

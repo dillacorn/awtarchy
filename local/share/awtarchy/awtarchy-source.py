@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in Awtarchy source transport and per-user provider selection."""
 # AWTARCHY_PERSISTENT_SOURCE_V1
+# AWTARCHY_VERIFIED_PUBLIC_SOURCE_V1
 import argparse
 import base64
 import contextlib
@@ -156,18 +157,19 @@ class GiteaSource:
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null",
                    GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/bin/false",
                    GIT_ALLOW_PROTOCOL="https", LC_ALL="C")
+        settings = {"http.followRedirects": "false", "http.sslVerify": "true",
+                    "credential.helper": "", "http.lowSpeedLimit": "1024",
+                    "http.lowSpeedTime": "30", "fetch.fsckObjects": "true",
+                    "transfer.fsckObjects": "true", "core.hooksPath": "/dev/null"}
         if authenticated:
             # Secret is scoped to this subprocess environment, not argv,
             # Git remotes, config files or diagnostic output.
             auth = base64.b64encode(f"{self.username}:{self.token}".encode()).decode()
-            settings = {"http.extraHeader": "Authorization: Basic " + auth,
-                        "http.followRedirects": "false", "http.sslVerify": "true",
-                        "credential.helper": "", "http.lowSpeedLimit": "1024",
-                        "http.lowSpeedTime": "30"}
-            env["GIT_CONFIG_COUNT"] = str(len(settings))
-            for i, (key, value) in enumerate(settings.items()):
-                env[f"GIT_CONFIG_KEY_{i}"] = key
-                env[f"GIT_CONFIG_VALUE_{i}"] = value
+            settings["http.extraHeader"] = "Authorization: Basic " + auth
+        env["GIT_CONFIG_COUNT"] = str(len(settings))
+        for i, (key, value) in enumerate(settings.items()):
+            env[f"GIT_CONFIG_KEY_{i}"] = key
+            env[f"GIT_CONFIG_VALUE_{i}"] = value
         result = subprocess.run([GIT, "-C", str(cwd), *args], env=env,
                                 stdout=output if output is not None else subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, timeout=timeout, check=False)
@@ -219,7 +221,7 @@ class GiteaSource:
         # tags and verifying the advertised peeled SHA for annotated tags.
         expected = refs.get(ref + "^{}", refs[ref])
         with tempfile.TemporaryDirectory(prefix="awtarchy-tag-") as temp:
-            self.git(temp, "init", "--bare", "-q")
+            self.git(temp, "init", "--bare", "--template=", "-q")
             self.git(temp, "fetch", "--no-tags", "--depth=1", self.remote, ref,
                      authenticated=True)
             actual = self.git(temp, "rev-parse", "FETCH_HEAD^{commit}").strip()
@@ -229,7 +231,7 @@ class GiteaSource:
 
     def fetch_commit(self, temp, commit, shallow):
         validate_sha(commit)
-        self.git(temp, "init", "--bare", "-q")
+        self.git(temp, "init", "--bare", "--template=", "-q")
         args = ["fetch", "--no-tags"]
         if shallow:
             args.append("--depth=1")
@@ -271,6 +273,18 @@ class GiteaSource:
         if not isinstance(data, dict) or data.get("type") != "file":
             raise SourceError("Expected regular repository file")
         validate_sha(data.get("sha"))
+
+
+class GitHubSource(GiteaSource):
+    """Public source transport: same Git-object verification, no credentials."""
+
+    def __init__(self):
+        self.remote = f"https://github.com/{REPOSITORY}.git"
+
+    def git(self, cwd, *args, authenticated=False, output=None, timeout=300):
+        # The inherited exact-commit fetch requests authentication for Forgejo.
+        # GitHub is public and must never receive private-provider credentials.
+        return super().git(cwd, *args, authenticated=False, output=output, timeout=timeout)
 
 
 @contextlib.contextmanager
@@ -340,6 +354,7 @@ def main():
     for name, params in {
         "branch-head": ("branch",), "release-commit": ("tag",),
         "ancestor": ("commit", "head"), "archive": ("commit", "destination"),
+        "github-archive": ("commit", "destination"),
         "has-file": ("commit", "path"), "api": ("path",),
     }.items():
         command = commands.add_parser(name)
@@ -354,6 +369,9 @@ def main():
         args.provider = "gitea"
     if os.geteuid() == 0:
         raise SourceError("Private source access must run as the desktop user")
+    if args.action == "github-archive":
+        GitHubSource().archive(args.commit, args.destination)
+        return
     path = source_path()
     configured = path.exists() or path.is_symlink()
     selection = selection_path()

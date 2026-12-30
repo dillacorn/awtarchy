@@ -42,6 +42,10 @@ text = text.replace('USER_CONFIG="/etc/tlp.conf"', f'USER_CONFIG="{sys.argv[5]}"
 text = text.replace("(( EUID == 0 )) || fail 'must run as root'", ': # test copy: root check bypassed')
 text = text.replace('[[ "$dir_owner" == 0 && "$dir_mode" =~ ^[0-7]{3,4}$ ]]',
                     f'[[ "$dir_owner" == {sys.argv[6]} && "$dir_mode" =~ ^[0-7]{{3,4}}$ ]]')
+# Pass only the named simulation controls through the real clean-env wrapper.
+old_env = '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root "$@"'
+assert text.count(old_env) == 1
+text = text.replace(old_env, '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root AWTARCHY_TEST_LOG="${AWTARCHY_TEST_LOG:-}" AWTARCHY_FAIL_FULLCHARGE_BAT0="${AWTARCHY_FAIL_FULLCHARGE_BAT0:-0}" "$@"')
 path.write_text(text)
 PY
 
@@ -100,6 +104,18 @@ grep -Fxq 'fullcharge BAT0' "$LOG" || fail 'multi-battery recovery did not attem
 grep -Fxq 'fullcharge BAT1' "$LOG" || fail 'multi-battery recovery stopped before BAT1 after BAT0 failed'
 [[ "$(grep -Fc 'fullcharge' "$LOG")" -eq 2 ]] \
   || fail 'multi-battery recovery issued an unexpected number of fullcharge operations'
+
+# Reject an option-shaped battery name without suppressing the valid pack.
+cat >"$FAKE_BIN/tlp-stat" <<'FAKE_UNSAFE_STAT'
+#!/usr/bin/env bash
+printf '%s\n' '+++ Battery Status: --unexpected' '+++ Battery Status: BAT1'
+FAKE_UNSAFE_STAT
+chmod 0755 "$FAKE_BIN/tlp-stat"
+: >"$LOG"
+if AWTARCHY_TEST_LOG="$LOG" battery_fullcharge_all; then
+  fail 'unsafe battery identifier was treated as a successful restore'
+fi
+[[ $(cat -- "$LOG") == 'fullcharge BAT1' ]] || fail 'unsafe battery identifier reached TLP or valid battery was skipped'
 
 # Divergent live percentage limits remain per-battery facts, never a fabricated
 # singular target.

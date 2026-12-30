@@ -295,7 +295,7 @@ install_system_launcher() {
   fi
 
   if [[ -e $destination || -L $destination ]]; then
-    if ! grep -Fq "$marker" "$destination" 2>/dev/null; then
+    if [[ ! -f $destination || -L $destination ]] || ! grep -Fq "$marker" "$destination" 2>/dev/null; then
       printf 'WARNING: Refusing to replace an existing non-Awtarchy command: %s\n' \
         "$destination" >&2
       printf 'Ensure %s is included in PATH.\n' "${TARGET_HOME}/.local/bin" >&2
@@ -303,10 +303,17 @@ install_system_launcher() {
     fi
   fi
 
-  install -d -m 0755 "$SYSTEM_BIN_DIR"
+  if [[ $EUID -eq 0 && -z ${AWTARCHY_SYSTEM_BIN_DIR:-} ]]; then
+    ensure_trusted_installer_directory "$SYSTEM_BIN_DIR" 0755 || {
+      printf 'ERROR: System command directory is not trusted.\n' >&2
+      return 1
+    }
+  else
+    install -d -m 0755 "$SYSTEM_BIN_DIR"
+  fi
   temporary="$(mktemp "${SYSTEM_BIN_DIR}/.awtarchy.tmp.XXXXXX")"
   cat >"$temporary" <<'EOF_SHIM'
-#!/usr/bin/env bash
+#!/usr/bin/bash -p
 # Awtarchy user-local command shim
 
 set -Eeuo pipefail
@@ -318,7 +325,8 @@ if [[ ${EUID} -eq 0 ]]; then
   uid=""
   target_home=""
 
-  [[ -n $target_user && $target_user != root ]] || {
+  [[ $target_user =~ ^[A-Za-z_][A-Za-z0-9_.-]*[$]?$ && $target_user != root &&
+     ${SUDO_UID:-} =~ ^[0-9]+$ ]] || {
     printf 'ERROR: Refusing to run a user-local Awtarchy command as root.\n' >&2
     exit 1
   }
@@ -328,6 +336,7 @@ if [[ ${EUID} -eq 0 ]]; then
     && $account =~ ^[A-Za-z_][A-Za-z0-9_.-]*\$?$ \
     && $uid =~ ^[0-9]+$ \
     && $uid -ne 0 \
+    && $uid == "${SUDO_UID:-}" \
     && $target_home == /* \
     && $target_home != / \
     && -d $target_home ]] || {
@@ -366,13 +375,67 @@ EOF_SHIM
   mv -Tf -- "$temporary" "$destination"
 }
 
+# Walk existing parents before provisioning any privileged path. An existing
+# directory's ownership/mode is a trust decision, not something to silently
+# repair with install -d. Only the explicitly isolated /tmp CI root is exempt
+# from checking ancestors outside that test tree.
+ensure_trusted_installer_directory() {
+  local directory="$1" create_mode="$2" parent metadata mode
+
+  [[ $directory == /* ]] || return 1
+  if [[ $directory != / && $directory != "${AWTARCHY_TEST_SYSTEM_ROOT:-}" ]]; then
+    parent="${directory%/*}"
+    ensure_trusted_installer_directory "${parent:-/}" 0755 || return 1
+  fi
+  [[ ! -L $directory ]] || return 1
+  if [[ ! -e $directory ]]; then
+    /usr/bin/install -d -m "$create_mode" -o root -g root -- "$directory" || return 1
+  fi
+  [[ -d $directory && ! -L $directory ]] || return 1
+  metadata="$(/usr/bin/stat -c '%u:%g:%a' -- "$directory")" || return 1
+  mode="${metadata##*:}"
+  [[ $metadata =~ ^0:0:[0-7]{3,4}$ ]] && (( (8#$mode & 8#022) == 0 ))
+}
+
+# The installer and updater both verify bytes after copying to root-owned
+# storage. Do not syntax-check mutable source and then trust a separate copy.
+install_trusted_helper() {
+  local source="$1" destination="$2" interpreter="$3"
+  local temporary expected actual metadata
+  [[ -f $source && ! -L $source ]] || return 1
+  expected="$(/usr/bin/sha256sum -- "$source")" || return 1
+  temporary="$(/usr/bin/mktemp "${destination%/*}/.${destination##*/}.XXXXXX")" || return 1
+  if ! /usr/bin/install -m 0600 -o root -g root -- "$source" "$temporary" ||
+     ! actual="$(/usr/bin/sha256sum -- "$temporary")" ||
+     [[ ${actual%% *} != "${expected%% *}" ]] ||
+     [[ $(/usr/bin/stat -c '%u:%g:%a' -- "$temporary") != 0:0:600 ]] ||
+     [[ $(/usr/bin/head -n1 -- "$temporary") != "$interpreter" ]]; then
+    /usr/bin/rm -f -- "$temporary"
+    return 1
+  fi
+  if [[ $interpreter == '#!/usr/bin/bash -p' ]]; then
+    /usr/bin/bash -p -n "$temporary" || { /usr/bin/rm -f -- "$temporary"; return 1; }
+  else
+    /usr/bin/python3 -I -B -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$temporary" ||
+      { /usr/bin/rm -f -- "$temporary"; return 1; }
+  fi
+  if ! /usr/bin/chmod 0755 -- "$temporary" ||
+     ! /usr/bin/mv -Tf -- "$temporary" "$destination"; then
+    /usr/bin/rm -f -- "$temporary"
+    return 1
+  fi
+  actual="$(/usr/bin/sha256sum -- "$destination")" || return 1
+  metadata="$(/usr/bin/stat -c '%u:%g:%a' -- "$destination")" || return 1
+  [[ ! -L $destination && $metadata == 0:0:755 && ${actual%% *} == "${expected%% *}" ]]
+}
+
 install_usb_refresh_helper() {
   local destination="${SYSTEM_LIBEXEC_DIR}/usb-refresh-fixer"
   local wireguard_destination="${SYSTEM_LIBEXEC_DIR}/wireguard-helper"
   local scxctl_destination="${SYSTEM_LIBEXEC_DIR}/scxctl-helper"
   local sudoers_file="${SUDOERS_DIR}/awtarchy-usb-refresh-${TARGET_USER}"
   local legacy_sudoers_file="${SUDOERS_DIR}/usb_refresh_fixer-${TARGET_USER}"
-  local temporary="" rule=""
+  local temporary="" rule="" metadata="" expected_hash="" installed_hash=""
   local helper_command="/usr/local/libexec/awtarchy/usb-refresh-fixer"
 
   [[ $TARGET_USER != root ]] || return 0
@@ -388,6 +451,10 @@ install_usb_refresh_helper() {
     printf 'ERROR: Missing or unsafe USB refresh helper source: %s\n' "$USB_HELPER_SOURCE" >&2
     exit 1
   }
+  [[ $(head -n1 -- "$USB_HELPER_SOURCE") == '#!/usr/bin/bash -p' ]] || {
+    printf 'ERROR: USB refresh helper must use isolated /usr/bin/bash startup.\n' >&2
+    exit 1
+  }
   bash -n "$USB_HELPER_SOURCE" || {
     printf 'ERROR: USB refresh helper failed Bash syntax validation.\n' >&2
     exit 1
@@ -396,7 +463,7 @@ install_usb_refresh_helper() {
     printf 'ERROR: Missing or unsafe WireGuard helper source: %s\n' "$WIREGUARD_HELPER_SOURCE" >&2
     exit 1
   }
-  python3 - "$WIREGUARD_HELPER_SOURCE" <<'PY' || {
+  /usr/bin/python3 -I -B - "$WIREGUARD_HELPER_SOURCE" <<'PY' || {
 from pathlib import Path
 import sys
 compile(Path(sys.argv[1]).read_text(encoding="utf-8"), sys.argv[1], "exec")
@@ -408,8 +475,8 @@ PY
     printf 'ERROR: Missing or unsafe scxctl helper source: %s\n' "$SCXCTL_HELPER_SOURCE" >&2
     exit 1
   }
-  [[ $(head -n1 -- "$SCXCTL_HELPER_SOURCE") == '#!/usr/bin/bash' ]] || {
-    printf 'ERROR: scxctl helper must use the fixed /usr/bin/bash interpreter.\n' >&2
+  [[ $(head -n1 -- "$SCXCTL_HELPER_SOURCE") == '#!/usr/bin/bash -p' ]] || {
+    printf 'ERROR: scxctl helper must use isolated /usr/bin/bash startup.\n' >&2
     exit 1
   }
   bash -n "$SCXCTL_HELPER_SOURCE" || {
@@ -417,33 +484,54 @@ PY
     exit 1
   }
 
-  install -d -m 0755 -o root -g root "$SYSTEM_LIBEXEC_DIR" "$SUDOERS_DIR"
-  [[ ! -L $SYSTEM_LIBEXEC_DIR && ! -L $SUDOERS_DIR ]] || {
-    printf 'ERROR: USB refresh system directories must not be symbolic links.\n' >&2
+  if ! ensure_trusted_installer_directory "$SUDOERS_DIR" 0750 ||
+     ! ensure_trusted_installer_directory "$SYSTEM_LIBEXEC_DIR" 0755; then
+    printf 'ERROR: USB refresh system directories must be trusted root-owned directories.\n' >&2
     exit 1
-  }
-  temporary="$(mktemp "${SYSTEM_LIBEXEC_DIR}/.usb-refresh-fixer.XXXXXX")"
-  install -m 0755 -o root -g root "$USB_HELPER_SOURCE" "$temporary"
-  mv -Tf -- "$temporary" "$destination"
-  temporary="$(mktemp "${SYSTEM_LIBEXEC_DIR}/.wireguard-helper.XXXXXX")"
-  install -m 0755 -o root -g root "$WIREGUARD_HELPER_SOURCE" "$temporary"
-  mv -Tf -- "$temporary" "$wireguard_destination"
-  temporary="$(mktemp "${SYSTEM_LIBEXEC_DIR}/.scxctl-helper.XXXXXX")"
-  install -m 0755 -o root -g root "$SCXCTL_HELPER_SOURCE" "$temporary"
-  mv -Tf -- "$temporary" "$scxctl_destination"
+  fi
+  if [[ -L $sudoers_file ]] ||
+     { [[ -e $sudoers_file ]] &&
+       { [[ ! -f $sudoers_file ]] || [[ $(/usr/bin/stat -c '%u:%g:%a' -- "$sudoers_file") != 0:0:440 ]]; }; }; then
+    printf 'ERROR: Refusing an unsafe existing USB refresh sudoers policy.\n' >&2
+    exit 1
+  fi
+  if ! install_trusted_helper "$USB_HELPER_SOURCE" "$destination" '#!/usr/bin/bash -p' ||
+     ! install_trusted_helper "$WIREGUARD_HELPER_SOURCE" "$wireguard_destination" '#!/usr/bin/python3 -I' ||
+     ! install_trusted_helper "$SCXCTL_HELPER_SOURCE" "$scxctl_destination" '#!/usr/bin/bash -p'; then
+    printf 'ERROR: Privileged helper activation could not be verified.\n' >&2
+    return 1
+  fi
 
   rule="${TARGET_USER} ALL=(root) NOPASSWD: ${helper_command} refresh *, ${helper_command} refresh-audio *, ${helper_command} refresh-audio-default *, ${helper_command} audio-default *, ${helper_command} refresh-all"
-  temporary="$(mktemp "${SUDOERS_DIR}/.awtarchy-usb-refresh.XXXXXX")"
-  printf '%s\n' "$rule" >"$temporary"
-  chmod 0440 "$temporary"
-  chown root:root "$temporary"
-  visudo -cf "$temporary" >/dev/null || {
-    rm -f -- "$temporary"
-    printf 'ERROR: Generated USB refresh sudoers policy is invalid.\n' >&2
+  expected_hash="$(printf '%s\n' "$rule" | /usr/bin/sha256sum)"
+  temporary="$(/usr/bin/mktemp "${SUDOERS_DIR}/.awtarchy-usb-refresh.XXXXXX")"
+  if ! printf '%s\n' "$rule" >"$temporary" ||
+     ! /usr/bin/chmod 0440 -- "$temporary" ||
+     ! /usr/bin/chown root:root -- "$temporary"; then
+    /usr/bin/rm -f -- "$temporary"
+    printf 'ERROR: Could not stage the USB refresh sudoers policy.\n' >&2
     exit 1
-  }
-  mv -Tf -- "$temporary" "$sudoers_file"
-  rm -f -- "$legacy_sudoers_file"
+  fi
+  metadata="$(/usr/bin/stat -c '%u:%g:%a' -- "$temporary")" || metadata=""
+  installed_hash="$(/usr/bin/sha256sum -- "$temporary")" || installed_hash=""
+  if [[ $metadata != 0:0:440 || ${expected_hash%% *} != "${installed_hash%% *}" ]] ||
+     ! visudo -cf "$temporary" >/dev/null; then
+    /usr/bin/rm -f -- "$temporary"
+    printf 'ERROR: Generated USB refresh sudoers policy is invalid or unverified.\n' >&2
+    exit 1
+  fi
+  if ! /usr/bin/mv -Tf -- "$temporary" "$sudoers_file"; then
+    /usr/bin/rm -f -- "$temporary"
+    printf 'ERROR: Could not install the USB refresh sudoers policy.\n' >&2
+    exit 1
+  fi
+  metadata="$(/usr/bin/stat -c '%u:%g:%a' -- "$sudoers_file")" || metadata=""
+  installed_hash="$(/usr/bin/sha256sum -- "$sudoers_file")" || installed_hash=""
+  if [[ $metadata != 0:0:440 || ${expected_hash%% *} != "${installed_hash%% *}" ]]; then
+    printf 'ERROR: Installed USB refresh sudoers policy could not be verified.\n' >&2
+    exit 1
+  fi
+  /usr/bin/rm -f -- "$legacy_sudoers_file"
 }
 
 repair_target_ownership() {

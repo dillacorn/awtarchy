@@ -1,4 +1,4 @@
-#!/usr/bin/bash
+#!/usr/bin/bash -p
 set -euo pipefail
 
 [[ $# -eq 0 ]] || {
@@ -12,6 +12,6 @@ set -euo pipefail
 }
 
 exec /usr/bin/env -i \
-  PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin \
+  PATH=/usr/bin:/usr/sbin \
   LC_ALL=C \
   /usr/bin/tlp-stat -b

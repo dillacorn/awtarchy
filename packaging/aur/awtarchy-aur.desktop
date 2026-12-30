@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Awtarchy (AUR)
+Comment=Awtarchy management, AUR security and desktop setup
+Exec=/usr/bin/awtarchy-aur
+Icon=utilities-terminal
+Terminal=true
+Categories=System;

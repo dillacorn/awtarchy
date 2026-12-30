@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/bash -p
 # github.com/dillacorn/awtarchy
 # Installed Awtarchy maintenance command and self-updater.
 
@@ -94,6 +94,7 @@ require_gitea_capability() {
 
 # AWTARCHY_EXPLICIT_GITEA_V2
 # AWTARCHY_PERSISTENT_SOURCE_V1
+# AWTARCHY_VERIFIED_PUBLIC_SOURCE_V1
 # AWTARCHY_VAUR_HELPER_V1
 
 private_source() {
@@ -102,7 +103,7 @@ private_source() {
     printf 'ERROR: Private source helper missing or unsafe; refresh from a trusted checkout.\n' >&2
     return 1
   }
-  HOME="$TARGET_HOME" python3 "$helper" "$@"
+  HOME="$TARGET_HOME" /usr/bin/python3 -I -B "$helper" "$@"
 }
 
 root_free_mib() {
@@ -156,16 +157,20 @@ drop_launcher_privileges() {
   local -a passwd_fields=()
 
   [[ ${EUID} -ne 0 ]] && return 0
-  [[ -n $target_user && $target_user != root ]] || return 0
+  # Maintenance is never a root session. Only preserve the legacy sudo
+  # invocation compatibility when the invoking account and UID agree.
+  [[ $target_user =~ ^[A-Za-z_][A-Za-z0-9_.-]*[$]?$ && $target_user != root &&
+     ${SUDO_UID:-} =~ ^[0-9]+$ ]] \
+    || die "Run Awtarchy as your desktop user, not directly as root."
 
   passwd_entry="$(/usr/bin/getent passwd "$target_user" || true)"
   IFS=: read -r -a passwd_fields <<<"$passwd_entry"
   account="${passwd_fields[0]:-}"
   uid="${passwd_fields[2]:-}"
   home="${passwd_fields[5]:-}"
-  [[ $account == "$target_user" && $uid =~ ^[0-9]+$ && $uid -ne 0 ]] \
+  [[ $account == "$target_user" && $uid =~ ^[0-9]+$ && $uid -ne 0 && $uid == "${SUDO_UID:-}" ]] \
     || die "Could not validate the invoking user before dropping privileges."
-  [[ $home == /* && -d $home ]] \
+  [[ $home == /* && $home != / && -d $home ]] \
     || die "Could not validate the invoking user's home directory."
   launcher_path="$(/usr/bin/readlink -f -- "$0")"
   [[ -n $launcher_path && -f $launcher_path ]] \
@@ -816,35 +821,61 @@ download_source_archive() {
   if private_source_enabled; then
     private_source archive "$commit" "$archive"
   else
-    curl "${CURL_ARGS[@]}" -o "$archive" \
-      "https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/${commit}.tar.gz"
+    private_source github-archive "$commit" "$archive"
   fi
 }
 
 archive_topdir() {
-  python3 - "$1" <<'PY'
+  /usr/bin/python3 -I -B - "$1" "${2:-}" <<'PY'
+from pathlib import PurePosixPath
 import sys
 import tarfile
-from pathlib import PurePosixPath
 
-with tarfile.open(sys.argv[1], "r:gz") as archive:
-    members = archive.getmembers()
-    if not members:
-        raise SystemExit(1)
-    top = ""
-    for member in members:
-        path = PurePosixPath(member.name)
-        if path.is_absolute() or ".." in path.parts:
-            raise SystemExit("unsafe archive path")
-        if not (member.isfile() or member.isdir()):
-            raise SystemExit("unsupported archive entry")
-        if path.parts and not top:
-            top = path.parts[0]
-        elif path.parts and path.parts[0] != top:
-            raise SystemExit("archive has multiple top-level paths")
-    if not top:
-        raise SystemExit(1)
-    print(top)
+# Keep limits and member/path verification aligned across the independently
+# executable updater and maintenance runtime. Stop at the first invalid
+# member instead of collecting an unbounded getmembers() list.
+MAX_MEMBERS = 100000
+MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024
+expected = sys.argv[2]
+top = ""
+seen = set()
+count = 0
+unpacked = 0
+try:
+    with tarfile.open(sys.argv[1], "r:gz") as archive:
+        for member in archive:
+            count += 1
+            if count > MAX_MEMBERS:
+                raise SystemExit("archive exceeds member limit")
+            name = member.name.rstrip("/")
+            if not name or any(ord(c) < 32 or ord(c) == 127 or c == "\\" for c in name):
+                raise SystemExit("unsafe archive path")
+            path = PurePosixPath(name)
+            if path.is_absolute() or any(part in {"", ".", ".."} for part in name.split("/")):
+                raise SystemExit("unsafe archive path")
+            if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE) or member.sparse:
+                raise SystemExit("unsupported archive entry")
+            if member.size < 0:
+                raise SystemExit("unsafe archive member size")
+            normalized = path.as_posix()
+            if normalized in seen:
+                raise SystemExit("duplicate archive entry")
+            seen.add(normalized)
+            unpacked += member.size
+            if unpacked > MAX_UNPACKED_BYTES:
+                raise SystemExit("archive exceeds unpacked size limit")
+            if not top:
+                top = path.parts[0]
+            elif path.parts[0] != top:
+                raise SystemExit("archive has multiple top-level paths")
+except (OSError, tarfile.TarError):
+    raise SystemExit(1)
+
+if not count or not top:
+    raise SystemExit(1)
+if expected and top != expected:
+    raise SystemExit("archive root does not match immutable revision")
+print(top)
 PY
 }
 
@@ -984,8 +1015,14 @@ self_update() {
     rm -rf -- "$tmp"
     die "Selected main predates persistent source selection. Choose GitHub explicitly to install older public code, or use a compatible revision."
   fi
+  if grep -Fxq -- '# AWTARCHY_VERIFIED_PUBLIC_SOURCE_V1' "$new_launcher" &&
+     { [[ ! -f $new_source_helper || -L $new_source_helper ]] ||
+       ! grep -Fxq -- '# AWTARCHY_VERIFIED_PUBLIC_SOURCE_V1' "$new_source_helper"; }; then
+    rm -rf -- "$tmp"
+    die "Downloaded updater is missing its verified public source transport; installed updater preserved."
+  fi
   if [[ -f "$new_source_helper" && ! -L "$new_source_helper" ]]; then
-    python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$new_source_helper" || {
+    /usr/bin/python3 -I -B -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$new_source_helper" || {
       rm -rf -- "$tmp"
       die "Downloaded update-source helper failed validation."
     }
@@ -995,7 +1032,7 @@ self_update() {
   fi
   local new_vaur_helper="$repo_dir/local/share/awtarchy/awtarchy-vaur.py"
   if [[ -f "$new_vaur_helper" && ! -L "$new_vaur_helper" && -s "$new_vaur_helper" ]]; then
-    python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$new_vaur_helper" || {
+    /usr/bin/python3 -I -B -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$new_vaur_helper" || {
       rm -rf -- "$tmp"
       die "Downloaded VAUR advisory helper failed validation."
     }
@@ -1506,6 +1543,7 @@ reconcile_quickshell_ui_after_update() {
   fi
 }
 
+# BEGIN STANDALONE MENU RENDERER
 clear_screen() {
   if have clear; then
     clear >/dev/tty 2>/dev/null || clear
@@ -1822,6 +1860,7 @@ pause_menu() {
   printf '\nPress any key to continue...' >/dev/tty
   read_key >/dev/null || true
 }
+# END STANDALONE MENU RENDERER
 
 nvidia_pci_hardware_present() {
   have lspci || return 2
@@ -4611,7 +4650,7 @@ compositor_menu() {
     options+=("Back")
     actions+=("back")
 
-    title="Compositor Management
+    title="Desktop Manager
 
 Hyprland: $hyprland_state
 Sway:     $sway_state
@@ -7316,8 +7355,20 @@ ai_thermal_repair_selected() {
   return "$rc"
 }
 
+ai_thermal_policy_user() {
+  # These are desktop-user operations. Derive the sudoers subject from the
+  # effective OS account, never from mutable USER or SUDO_USER session hints.
+  local user
+  (( EUID != 0 )) || return 1
+  user="$(/usr/bin/id -un)" || return 1
+  [[ $user != root && $user =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || return 1
+  printf '%s\n' "$user"
+}
+
 ai_thermal_disable_locked() {
   ai_confirm "Disable GPU thermal protection? Any active fan intervention will be restored to its original settings." || return 0
+  local disable_user pending journal_pending
+  disable_user="$(ai_thermal_policy_user)" || { log "Could not verify the thermal fan policy user."; return 1; }
   # Stop and remove the managed persistent unit first (it restores owned fan
   # settings on SIGTERM), then clean up any retired transient unit. Both steps
   # only ever touch Awtarchy-owned units with the verified identity/content.
@@ -7330,7 +7381,6 @@ ai_thermal_disable_locked() {
   # journal: an unresolved record or a pending journal entry keeps the
   # authorization so a retry can finish. The recovery journal is preserved
   # either way unless empty.
-  local disable_user="${SUDO_USER:-${USER:-$(id -un)}}" pending journal_pending
   local policy_file="/etc/sudoers.d/awtarchy-thermal-fan-${disable_user}"
   local helper_command="/usr/local/libexec/awtarchy/thermal-fan-helper"
   if [[ -e $policy_file ]]; then
@@ -7996,7 +8046,7 @@ ai_thermal_helper_source() {
   # behavior is identical for every invocation. amdgpu pwm*_enable semantics:
   # 0 = no control, 1 = manual PWM, 2 = automatic.
   cat <<'AWTARCHY_THERMAL_HELPER_PY'
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 """Root-owned Awtarchy thermal fan helper (issue #72).
 
 Installed at enable time to /usr/local/libexec/awtarchy/thermal-fan-helper
@@ -8988,8 +9038,7 @@ ai_thermal_unstage_helper() {
   local user helper_command="/usr/local/libexec/awtarchy/thermal-fan-helper"
   local sudoers_dir="/etc/sudoers.d" journal_dir="/var/lib/awtarchy/thermal-fan"
   local policy_file rc=0
-  user="${SUDO_USER:-${USER:-$(id -un)}}"
-  [[ $user =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || return 1
+  user="$(ai_thermal_policy_user)" || { log "Could not verify the thermal fan policy user."; return 1; }
   policy_file="${sudoers_dir}/awtarchy-thermal-fan-${user}"
   # Do not remove the executable or sudoers rule unless the helper itself
   # confirmed recovery and revoked authorization under the journal lock.
@@ -9022,9 +9071,9 @@ ai_thermal_stage_helper() {
   local helper_dir="/usr/local/libexec/awtarchy" sudoers_dir="/etc/sudoers.d"
   local journal_parent="/var/lib/awtarchy" journal_dir="/var/lib/awtarchy/thermal-fan"
   local policy_file rule temporary staged source_hash staged_hash first_line rc=0 probe
-  user="${SUDO_USER:-${USER:-$(id -un)}}"
-  [[ $user =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || {
-    log "Refusing unsafe target username for the thermal fan policy: ${user}"
+  local policy_dir_metadata policy_staged policy_metadata policy_hash staged_policy_hash
+  user="$(ai_thermal_policy_user)" || {
+    log "Could not verify the thermal fan policy user."
     return 1
   }
   policy_file="${sudoers_dir}/awtarchy-thermal-fan-${user}"
@@ -9048,6 +9097,18 @@ ai_thermal_stage_helper() {
     log "Missing sudoers directory: ${sudoers_dir}"
     return 1
   }
+  # The invoking user may not be able to inspect entries under sudoers.d.
+  # Recheck the final directory entry through the authenticated boundary.
+  if sudo /usr/bin/test -L "$sudoers_dir" || sudo /usr/bin/test -L "$policy_file"; then
+    log "Refusing a symbolic-link sudoers directory or policy."
+    return 1
+  fi
+  policy_dir_metadata="$(sudo /usr/bin/stat -c '%u:%a' -- "$sudoers_dir")" || return 1
+  if [[ ! $policy_dir_metadata =~ ^0:([0-7]{3,4})$ ]] ||
+     (( (8#${BASH_REMATCH[1]} & 8#022) != 0 )); then
+    log "Refusing an untrusted sudoers directory."
+    return 1
+  fi
   # Extract and validate the helper source first: the existing-artifact check
   # below needs the validated source hash to decide between reuse and rebuild.
   temporary="$(mktemp)" || return 1
@@ -9121,7 +9182,8 @@ else:
     expected_rule="${user} ALL=(root) NOPASSWD: ${helper_command} write-max *, ${helper_command} restore *, ${helper_command} pending"
     if $have_policy; then
       current_rule="$(sudo /usr/bin/cat -- "$policy_file" 2>/dev/null)" || current_rule=""
-      [[ $current_rule == "$expected_rule" ]] || reuse=false
+      policy_metadata="$(sudo /usr/bin/stat -c '%u:%g:%a' -- "$policy_file" 2>/dev/null)" || policy_metadata=""
+      [[ $current_rule == "$expected_rule" && $policy_metadata == 0:0:440 ]] || reuse=false
     else
       reuse=false
     fi
@@ -9181,14 +9243,14 @@ else:
     return 1
   fi
   staged_hash="$(sudo /usr/bin/sha256sum -- "$staged" | awk '{print $1}')" || staged_hash=""
+  rm -f -- "$temporary"
   if [[ $staged_hash != "$source_hash" ]]; then
     sudo /usr/bin/rm -f -- "$staged"
-    rm -f -- "$temporary"
     log "Staged thermal fan helper did not match the validated source."
     return 1
   fi
   first_line="$(sudo /usr/bin/head -n1 -- "$staged" 2>/dev/null || true)"
-  if [[ $first_line != '#!/usr/bin/python3' ]]; then
+  if [[ $first_line != '#!/usr/bin/python3 -I' ]]; then
     sudo /usr/bin/rm -f -- "$staged"
     rm -f -- "$temporary"
     log "Staged thermal fan helper has an unsafe interpreter."
@@ -9208,33 +9270,58 @@ else:
   # transaction's sudo authentication), so no passwordless release reset
   # survives the enable.
   rule="${user} ALL=(root) NOPASSWD: ${helper_command} write-max *, ${helper_command} restore *, ${helper_command} pending"
-  temporary="$(mktemp)" || {
+  # Stage the policy in the trusted sudoers directory from the outset.
+  # A user-writable temporary path must never be validated and then copied
+  # as root: those would be two separate reads of mutable bytes. The dotted
+  # staging filename is ignored by sudoers includedir, and only the root-owned
+  # inode validated by visudo is published at the final name.
+  policy_staged="$(sudo /usr/bin/mktemp "${sudoers_dir}/.awtarchy-thermal-fan-${user}.XXXXXX")" || {
     sudo /usr/bin/rm -f -- "$staged"
     return 1
   }
-  printf '%s\n' "$rule" > "$temporary"
-  if ! sudo /usr/sbin/visudo -cf "$temporary"; then
-    rm -f -- "$temporary"
+  if ! printf '%s\n' "$rule" | sudo /usr/bin/tee -- "$policy_staged" >/dev/null ||
+     ! sudo /usr/bin/chown root:root -- "$policy_staged" ||
+     ! sudo /usr/bin/chmod 0440 -- "$policy_staged"; then
+    sudo /usr/bin/rm -f -- "$policy_staged"
     sudo /usr/bin/rm -f -- "$staged"
-    log "Generated thermal fan sudoers policy is invalid; nothing was changed."
+    log "Could not prepare the root-owned thermal fan sudoers policy."
     return 1
   fi
-  # From here the helper is activated, then the sudoers rule is installed, then
-  # a functional probe runs. Any failure rolls back exactly what was staged.
-  if ! sudo /usr/bin/ln -- "$staged" "$helper_command"; then
+  policy_metadata="$(sudo /usr/bin/stat -c '%u:%g:%a' -- "$policy_staged")" || policy_metadata=""
+  policy_hash="$(printf '%s\n' "$rule" | /usr/bin/sha256sum)" || policy_hash=""
+  staged_policy_hash="$(sudo /usr/bin/sha256sum -- "$policy_staged")" || staged_policy_hash=""
+  if [[ $policy_metadata != 0:0:440 || -z $policy_hash ||
+        ${policy_hash%% *} != "${staged_policy_hash%% *}" ]] ||
+     ! sudo /usr/sbin/visudo -cf "$policy_staged"; then
+    sudo /usr/bin/rm -f -- "$policy_staged"
     sudo /usr/bin/rm -f -- "$staged"
-    rm -f -- "$temporary"
+    log "Generated thermal fan sudoers policy is invalid or unverified; no new authorization was installed."
+    return 1
+  fi
+  # Activate the helper, then publish the exact verified policy inode with
+  # an atomic no-clobber hard link. Never replace a competing policy.
+  if ! sudo /usr/bin/ln -T -- "$staged" "$helper_command"; then
+    sudo /usr/bin/rm -f -- "$staged"
+    sudo /usr/bin/rm -f -- "$policy_staged"
     log "Could not activate the thermal fan helper."
     return 1
   fi
   sudo /usr/bin/rm -f -- "$staged"
-  if ! sudo /usr/bin/install -m 0440 -o root -g root "$temporary" "$policy_file"; then
-    rm -f -- "$temporary"
-    ai_thermal_unstage_helper
-    log "Could not install the thermal fan sudoers policy; the staged helper was removed."
+  if ! sudo /usr/bin/ln -T -- "$policy_staged" "$policy_file"; then
+    sudo /usr/bin/rm -f -- "$policy_staged"
+    sudo /usr/bin/rm -f -- "$helper_command"
+    log "Could not publish the thermal fan sudoers policy without replacing an existing file."
     return 1
   fi
-  rm -f -- "$temporary"
+  policy_metadata="$(sudo /usr/bin/stat -c '%u:%g:%a' -- "$policy_file")" || policy_metadata=""
+  staged_policy_hash="$(sudo /usr/bin/sha256sum -- "$policy_file")" || staged_policy_hash=""
+  if [[ $policy_metadata != 0:0:440 || ${policy_hash%% *} != "${staged_policy_hash%% *}" ]]; then
+    sudo /usr/bin/rm -f -- "$policy_staged"
+    ai_thermal_unstage_helper
+    log "Installed thermal fan sudoers policy could not be verified."
+    return 1
+  fi
+  sudo /usr/bin/rm -f -- "$policy_staged"
   # Functional probe: the rule authorizes a safely invalid argument shape, so
   # this proves non-interactive authorization without touching any fan.
   probe="$(sudo -n -- "$helper_command" write-max awtarchy-probe 2>&1)" || rc=$?
@@ -17402,12 +17489,12 @@ aur_security_vaur() {
     log "VAUR advisory helper unavailable. Refresh the Awtarchy updater from your selected source (Forgejo for private testing)."
     return 1
   }
-  /usr/bin/python3 "$helper" "$@"
+  /usr/bin/python3 -I -B "$helper" "$@"
 }
 
 aur_security_status() {
   local scanner_version rc=0 marker="${TARGET_HOME:-$HOME}/.local/state/awtarchy/vaur-advisory.enabled"
-  if ! type -P aur-scan >/dev/null 2>&1 || ! scanner_version="$(command aur-scan --version 2>/dev/null)"; then
+  if [[ ! -x /usr/bin/aur-scan ]] || ! scanner_version="$(/usr/bin/aur-scan --version 2>/dev/null)"; then
     printf 'Local aur-scanner: unavailable\n'
     rc=1
   else
@@ -17436,7 +17523,7 @@ aur_security_menu() {
       "Back" || return 0
     [[ "$choice" != 5 ]] || return 0
     clear_screen
-    if [[ "$choice" =~ ^[012]$ ]] && ! type -P aur-scan >/dev/null 2>&1; then
+    if [[ "$choice" =~ ^[012]$ ]] && [[ ! -x /usr/bin/aur-scan ]]; then
       log "aur-scan is unavailable. Repair aur-scanner before installing AUR packages."
       pause_menu
       continue
@@ -17450,17 +17537,17 @@ aur_security_menu() {
           if [[ "$choice" == 4 ]]; then
             aur_security_vaur report "$package" || true
           else
-            command aur-scan check "$package" || log "Package check did not complete successfully."
+            /usr/bin/aur-scan check "$package" || log "Package check did not complete successfully."
           fi
         else
           log "Enter an exact AUR package name."
         fi
         ;;
       1)
-        command aur-scan system --rescan || log "AUR audit reported findings or did not complete."
+        /usr/bin/aur-scan system --rescan || log "AUR audit reported findings or did not complete."
         ;;
       2)
-        command aur-scan -h || log "aur-scanner help is unavailable."
+        /usr/bin/aur-scan -h || log "aur-scanner help is unavailable."
         ;;
       3)
         if [[ -e "$marker" || -L "$marker" ]]; then
@@ -17480,13 +17567,9 @@ aur_security_menu() {
 }
 
 
-maintenance_menu() {
-  [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] || die "The Awtarchy menu requires an interactive terminal."
-
-  local choice rc update_rc source_rc
-  compositor_offer_once
-  while true; do
-    menu_choose choice maintenance "Awtarchy Management (SUPER+SHIFT+A)" 0 --groups "0:Updates and maintenance|6:Utilities|10:Management" \
+# BEGIN STANDALONE MENU CATALOG
+maintenance_menu_labels() {
+  printf '%s\n' \
       "Refresh Awtarchy updater from main" \
       "Update configs (choose preserve or clean-slate)" \
       "Reset configs (clean-slate managed files)" \
@@ -17497,15 +17580,233 @@ maintenance_menu() {
       "Sunshine autostart" \
       "Clean Awtarchy backup files" \
       "Version information" \
-      "Manage compositors" \
+      "Desktop Manager" \
       "AI Management" \
       "GPU thermal management" \
       "Kernel Management" \
       "Libinput / Maccel Manager" \
-      "$(source_menu_label)" \
-      "Management on login: $(management_autostart_state)" \
+      "$1" \
+      "$2" \
       "AUR Security" \
-      "Exit" || exit 0
+      "Exit"
+}
+# END STANDALONE MENU CATALOG
+
+# BEGIN STANDALONE MENU SHORTCUT
+# Read-only, bounded queries; a missing or unrecognized binding is not an error.
+# Both installation methods use the same title resolver.
+management_menu_title() {
+  local shortcut="" desktop="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-}}"
+  case ":${desktop,,}:" in
+    *:umbriel:*|*:hyprland:*)
+      shortcut="$(/usr/bin/python3 -I - "${1:-$HOME}" "$desktop" 2>/dev/null <<'PY_MANAGEMENT_SHORTCUT'
+import ctypes
+import functools
+import json
+import re
+import shlex
+import subprocess
+import sys
+
+MODIFIERS = {"SUPER": "SUPER", "LOGO": "SUPER", "WIN": "SUPER",
+             "SHIFT": "SHIFT", "ALT": "ALT", "CTRL": "CTRL", "CONTROL": "CTRL"}
+MOD_ORDER = ("SUPER", "CTRL", "ALT", "SHIFT")
+KEY_ALIASES = {"ESC": "ESCAPE", "ENTER": "RETURN", "PRIOR": "PAGE_UP",
+               "NEXT": "PAGE_DOWN", "PAGEUP": "PAGE_UP", "PAGEDOWN": "PAGE_DOWN"}
+
+
+# The supported compositors use XKB keysyms. Normalize aliases with the same
+# library where available, including function, punctuation and media keys.
+try:
+    xkb = ctypes.CDLL("libxkbcommon.so.0")
+    xkb.xkb_keysym_from_name.argtypes = (ctypes.c_char_p, ctypes.c_int)
+    xkb.xkb_keysym_from_name.restype = ctypes.c_uint32
+    xkb.xkb_keysym_to_lower.argtypes = (ctypes.c_uint32,)
+    xkb.xkb_keysym_to_lower.restype = ctypes.c_uint32
+    xkb.xkb_keysym_get_name.argtypes = (ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t)
+    xkb.xkb_keysym_get_name.restype = ctypes.c_int
+except (OSError, AttributeError):
+    xkb = None
+
+
+@functools.lru_cache(maxsize=512)
+def key_label(key):
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", key):
+        return None
+    if xkb is not None:
+        sym = xkb.xkb_keysym_from_name(key.encode("ascii"), 1)  # case-insensitive
+        buffer = ctypes.create_string_buffer(128)
+        if not sym or xkb.xkb_keysym_get_name(xkb.xkb_keysym_to_lower(sym), buffer, len(buffer)) <= 0:
+            return None
+        key = buffer.value.decode("ascii").upper()
+        return KEY_ALIASES.get(key, key) if re.fullmatch(r"[A-Z0-9_]{1,64}", key) else None
+    key = KEY_ALIASES.get(key.upper(), key.upper())
+    if re.fullmatch(r"[A-Z0-9]|F(?:[1-9]|[12][0-9]|3[0-5])|ESCAPE|RETURN|"
+                    r"SPACE|TAB|HOME|END|PAGE_UP|PAGE_DOWN|BACKSPACE|DELETE|"
+                    r"INSERT|PRINT|PAUSE|LEFT|RIGHT|UP|DOWN|KP_[0-9]", key):
+        return key
+    return None
+
+
+def chord_label(chord, mod=None):
+    parts = [part.strip().upper() for part in chord.split("+")]
+    key = key_label(parts[-1])
+    if key is None:
+        return None
+    modifiers = [mod if part == "MOD" else MODIFIERS.get(part) for part in parts[:-1]]
+    if None in modifiers:
+        return None
+    return "+".join([m for m in MOD_ORDER if m in modifiers] + [key])
+
+
+def launches_management(command, home):
+    # Recognize direct commands and common terminal launchers. Never execute,
+    # expand, source or infer the behavior of arbitrary scripts or shell chains.
+    if not isinstance(command, str) or re.search(r"[;&|<>\r\n`]|\$\(", command):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if not words:
+        return False
+    terminal = words[0].removeprefix("/usr/bin/")
+    if terminal in {"foot", "footclient", "kitty", "alacritty", "konsole", "xterm", "wezterm"}:
+        words = words[1:]
+        if terminal == "wezterm":
+            if not words or words.pop(0) != "start":
+                return False
+        separator = False
+        while words and words[0].startswith("-"):
+            option = words.pop(0)
+            if option in {"-e", "--"}:
+                separator = True
+                break
+            if option in {"--app-id", "--title", "--class", "-a", "-T"} and words:
+                words.pop(0)
+            elif not option.startswith(("--app-id=", "--title=", "--class=")):
+                return False
+        if terminal in {"alacritty", "konsole", "xterm"} and not separator:
+            return False
+    if not words:
+        return False
+    command, *args = words
+    package = {prefix + "awtarchy-aur" for prefix in ("", "/usr/bin/", "/usr/sbin/", "/bin/")}
+    standard = {prefix + "awtarchy" for prefix in ("", "/usr/bin/", "/usr/sbin/", "/bin/",
+                "/usr/local/bin/", "~/.local/bin/", "$HOME/.local/bin/",
+                "${HOME}/.local/bin/", home + "/.local/bin/")}
+    if command in package:
+        return args in ([], ["package-menu"])
+    if command in standard:
+        return args in ([], ["launch"], ["package-menu"])
+    return command in {"gtk-launch", "/usr/bin/gtk-launch"} and args in (
+        ["awtarchy-aur"], ["awtarchy-aur.desktop"])
+
+
+def hints(candidates):
+    # A conflicting normalized chord is ambiguous; distinct valid shortcuts
+    # are not. Show at most two to keep the heading compact.
+    matches = sorted(label for label, actions in candidates.items() if actions == [True])
+    return " / ".join(matches[:2]) or None
+
+
+def find_shortcut(bindings, mode, mod, home):
+    if not isinstance(bindings, dict) or (mode is not None and
+            (not isinstance(mode, str) or not mode)):
+        return None
+    mod = MODIFIERS.get(str(mod).upper())
+    candidates = {}
+    for key, value in bindings.items():
+        match = re.fullmatch(r"submap\[([^\]]+)\],?\s*(.*)", key)
+        if match:
+            if match[1] != mode:
+                continue
+            key = match[2]
+        elif mode is not None:
+            continue
+        label = chord_label(key, mod)
+        if label is None:
+            continue
+        actions = [value.get("action"), value.get("release")] if isinstance(value, dict) else [value]
+        matched = False
+        for action in actions:
+            if isinstance(action, str):
+                spawn = re.fullmatch(r"spawn(?:-floating)?\s+(.+)", action.strip())
+                matched |= bool(spawn and launches_management(spawn[1], home))
+        candidates.setdefault(label, []).append(matched)
+    return hints(candidates)
+
+
+def find_hyprland_shortcut(bindings, mode, home):
+    if not isinstance(bindings, list) or not isinstance(mode, str) or not mode:
+        return None
+    candidates = {}
+    for bind in bindings:
+        submap = bind["submap"] or "default"
+        if submap != mode and bind.get("submap_universal") not in (True, "true"):
+            continue
+        mask = bind["modmask"]
+        if (type(mask) is not int or mask < 0 or mask & ~77 or bind.get("keycode")
+                or bind.get("mouse") or bind.get("catch_all")):
+            continue
+        modifiers = [name for bit, name in ((64, "SUPER"), (4, "CTRL"), (8, "ALT"), (1, "SHIFT"))
+                     if mask & bit]
+        label = chord_label("+".join(modifiers + [bind["key"]]))
+        if label:
+            candidates.setdefault(label, []).append(
+                bind["dispatcher"] == "exec" and launches_management(bind.get("arg"), home))
+    return hints(candidates)
+
+
+def query(*args):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=0.75, check=True)
+    return json.loads(result.stdout)
+
+
+def detect(home, desktop="umbriel"):
+    try:
+        selected = set(desktop.casefold().split(":")) & {"umbriel", "hyprland"}
+        if selected == {"umbriel"}:
+            cli = "/usr/bin/umbriel"
+            mode = query(cli, "submap", "--json")
+            # config get is supported by Umbriel 1.1.0 as well as newer
+            # versions. It returns the effective loaded value, including
+            # includes and runtime overrides, as {"value": ..., "override": ...}.
+            bindings = query(cli, "config", "get", "keybinds", "--json")["value"]
+            mod = query(cli, "config", "get", "general.mod_key", "--json")["value"]
+            if mode == query(cli, "submap", "--json"):
+                return find_shortcut(bindings, mode, mod, home)
+        elif selected == {"hyprland"}:
+            cli = "/usr/bin/hyprctl"
+            mode = query(cli, "-j", "submap")
+            bindings = query(cli, "-j", "binds")
+            if mode == query(cli, "-j", "submap"):
+                return find_hyprland_shortcut(bindings, mode, home)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+if __name__ == "__main__":
+    print(detect(sys.argv[1], sys.argv[2]) or "")
+PY_MANAGEMENT_SHORTCUT
+)" || shortcut=""
+      ;;
+  esac
+  printf 'Awtarchy Management%s' "${shortcut:+ ($shortcut)}"
+}
+# END STANDALONE MENU SHORTCUT
+
+maintenance_menu() {
+  [[ -t 0 && -t 1 && -r /dev/tty && -w /dev/tty ]] || die "The Awtarchy menu requires an interactive terminal."
+
+  local choice rc update_rc source_rc
+  local -a labels=()
+  compositor_offer_once
+  while true; do
+    mapfile -t labels < <(maintenance_menu_labels "$(source_menu_label)" "Management on login: $(management_autostart_state)")
+    menu_choose choice maintenance "$(management_menu_title "$TARGET_HOME")" 0 --groups "0:Updates and maintenance|6:Utilities|10:Management" \
+      "${labels[@]}" || exit 0
 
     case "$choice" in
       0)
@@ -17650,7 +17951,8 @@ Usage:
   awtarchy git review --branch <branch> [--commit <40-character-sha>]
   awtarchy git update --branch <branch> [--commit <40-character-sha>] [update options]
   awtarchy git reset --branch <branch> [--commit <40-character-sha>] [update options]
-  awtarchy compositor [status]
+  awtarchy desktop [status]
+  awtarchy compositor [status]  # compatibility alias
   awtarchy ai [menu]
   awtarchy ai setup
   awtarchy ai launchers sync
@@ -17681,11 +17983,12 @@ Usage:
   awtarchy forgejo update|reset|review [--tag <tag>] [update options]
   awtarchy forgejo git review|update|reset --branch <branch> [--commit <40-character-sha>] [update options]
   awtarchy forgejo self-update
-  awtarchy forgejo version|check-update|packages|compositor
+  awtarchy forgejo version|check-update|packages|desktop|compositor
   awtarchy help
 
-SUPER+SHIFT+A (VM mode: SUPER+ALT+SHIFT+A) opens Awtarchy Management
-in a new Foot terminal. Quick Settings and the app launcher use the same
+The default SUPER+SHIFT+A (VM mode: SUPER+ALT+SHIFT+A) shortcut opens
+Awtarchy Management in a new Foot terminal; custom bindings may differ.
+Quick Settings and the app launcher use the same
 launch-only action. Close each window normally; the shortcut never closes
 an active maintenance process. Management opens at login by default.
 Use the Management on login menu row or awtarchy autostart disable to opt out.
@@ -17741,12 +18044,12 @@ main() {
     provider="$SOURCE_OVERRIDE"
     shift
     case "${1:-}" in
-      update|reset|review|git|self-update|version|check-update|packages|compositor|nvidia-rollback|update-reset-backup) ;;
-      *) die "Usage: awtarchy ${provider/gitea/forgejo} {update|reset|review|git|self-update|version|check-update|packages|compositor|nvidia-rollback|update-reset-backup} [options]" ;;
+      update|reset|review|git|self-update|version|check-update|packages|desktop|compositor|nvidia-rollback|update-reset-backup) ;;
+      *) die "Usage: awtarchy ${provider/gitea/forgejo} {update|reset|review|git|self-update|version|check-update|packages|desktop|compositor|nvidia-rollback|update-reset-backup} [options]" ;;
     esac
   else
     case "${1:-}" in
-      ""|update|reset|review|git|self-update|version|check-update|packages|compositor|nvidia-rollback|update-reset-backup)
+      ""|update|reset|review|git|self-update|version|check-update|packages|desktop|compositor|nvidia-rollback|update-reset-backup)
         provider="$(selected_update_provider)" || die "Cannot read saved update source. Use awtarchy source status to inspect it." ;;
     esac
   fi
@@ -17762,7 +18065,7 @@ main() {
     fi
   else
     case "${1:-}" in
-      update|reset|review|git|self-update|packages|compositor|update-reset-backup)
+      update|reset|review|git|self-update|packages|desktop|compositor|update-reset-backup)
         printf 'Update source: GitHub\n' ;;
     esac
   fi
@@ -17917,14 +18220,14 @@ main() {
         die "Usage: awtarchy kernels [status]; installs require the interactive menu."
       fi
       ;;
-    compositor)
+    desktop|compositor)
       shift
       if (( $# == 0 )); then
         compositor_menu
       elif (( $# == 1 )) && [[ "$1" == status ]]; then
         run_compositor_manager status plan no
       else
-        die "Usage: awtarchy compositor [status]; the interactive menu handles changes."
+        die "Usage: awtarchy desktop [status]; the interactive menu handles changes."
       fi
       ;;
     mic-suppression)

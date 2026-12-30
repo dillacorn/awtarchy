@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import tarfile
 import tempfile
 
@@ -29,6 +30,7 @@ with tempfile.TemporaryDirectory(prefix="awtarchy-release-source-") as work:
     # simulates the unprivileged caller; the production guard is unchanged.
     assert source.count("[[ $EUID -ne 0 ]]") == 1
     wrapper.write_text(source.replace("[[ $EUID -ne 0 ]]", "[[ 1000 -ne 0 ]]"))
+    shutil.copyfile(ROOT / "tests/fixture-github-source.py", folder / "awtarchy-source.py")
     core = folder / "awtarchy-compositor-core.sh"
     core.write_text(
         '#!/usr/bin/env bash\nset -euo pipefail\n'

@@ -39,6 +39,10 @@ s = s.replace('USER_CONFIG="/etc/tlp.conf"', f'USER_CONFIG="{sys.argv[5]}"')
 s = s.replace("(( EUID == 0 )) || fail 'must run as root'", ': # test copy: root check bypassed')
 s = s.replace('[[ "$dir_owner" == 0 && "$dir_mode" =~ ^[0-7]{3,4}$ ]]',
               f'[[ "$dir_owner" == {sys.argv[6]} && "$dir_mode" =~ ^[0-7]{{3,4}}$ ]]')
+# Pass only the named simulation controls through the real clean-env wrapper.
+old_env = '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root "$@"'
+assert s.count(old_env) == 1
+s = s.replace(old_env, '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root AWTARCHY_TEST_STATE="${AWTARCHY_TEST_STATE:-}" AWTARCHY_TEST_CONFIG="${AWTARCHY_TEST_CONFIG:-}" "$@"')
 p.write_text(s)
 PY
 chmod 0755 "$TEST_HELPER"

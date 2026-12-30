@@ -50,7 +50,7 @@ mkdir -p -- "$FAKE_BIN" "$CONF_DIR"
 : >"$USER_CONF"
 : >"$LOG"
 
-python3 - "$TEST_HELPER" "$FAKE_BIN/tlp" "$FAKE_BIN/tlp-stat" "$CONF_DIR" "$USER_CONF" <<'PY'
+python3 - "$TEST_HELPER" "$FAKE_BIN/tlp" "$FAKE_BIN/tlp-stat" "$CONF_DIR" "$USER_CONF" "$(id -u)" <<'PY'
 from pathlib import Path
 import sys
 path = Path(sys.argv[1])
@@ -60,6 +60,15 @@ text = text.replace('TLP_STAT="/usr/bin/tlp-stat"', f'TLP_STAT="{sys.argv[3]}"')
 text = text.replace('CONFIG_DIR="/etc/tlp.d"', f'CONFIG_DIR="{sys.argv[4]}"')
 text = text.replace('USER_CONFIG="/etc/tlp.conf"', f'USER_CONFIG="{sys.argv[5]}"')
 text = text.replace("(( EUID == 0 )) || fail 'must run as root'", ': # test copy: root check bypassed')
+for owner in ('dir_owner', 'file_owner'):
+    old_owner = f'"${owner}" == 0'
+    assert text.count(old_owner) == 1
+    text = text.replace(old_owner, f'"${owner}" == {sys.argv[6]}')
+
+# Pass only the named simulation controls through the real clean-env wrapper.
+old_env = '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root "$@"'
+assert text.count(old_env) == 1
+text = text.replace(old_env, '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root AWTARCHY_TEST_REPORT="${AWTARCHY_TEST_REPORT:-}" AWTARCHY_TEST_LOG="${AWTARCHY_TEST_LOG:-}" AWTARCHY_TEST_FAIL_NEXT="${AWTARCHY_TEST_FAIL_NEXT:-}" "$@"')
 path.write_text(text, encoding="utf-8")
 PY
 

@@ -37,6 +37,10 @@ text = text.replace('TLP="/usr/bin/tlp"', f'TLP="{sys.argv[2]}"')
 text = text.replace('TLP_STAT="/usr/bin/tlp-stat"', f'TLP_STAT="{sys.argv[3]}"')
 text = text.replace('CONFIG_DIR="/etc/tlp.d"', f'CONFIG_DIR="{sys.argv[4]}"')
 text = text.replace('USER_CONFIG="/etc/tlp.conf"', f'USER_CONFIG="{sys.argv[5]}"')
+# Pass only the named simulation controls through the real clean-env wrapper.
+old_env = '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root "$@"'
+assert text.count(old_env) == 1
+text = text.replace(old_env, '/usr/bin/env -i PATH=/usr/bin:/usr/sbin LC_ALL=C HOME=/root AWTARCHY_TEST_STATE="${AWTARCHY_TEST_STATE:-}" AWTARCHY_TEST_CONFIG="${AWTARCHY_TEST_CONFIG:-}" AWTARCHY_TEST_READBACK="${AWTARCHY_TEST_READBACK:-yes}" AWTARCHY_STALE_ROLLBACK="${AWTARCHY_STALE_ROLLBACK:-0}" "$@"')
 path.write_text(text)
 PY
 source "$TEST_HELPER"

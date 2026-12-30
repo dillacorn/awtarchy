@@ -100,6 +100,61 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(config["credential.helper"], "")
         self.assertTrue(config["http.extraHeader"].startswith("Authorization: Basic "))
 
+    def test_public_transport_never_authenticates(self):
+        source = SOURCE.GitHubSource()
+        self.assertEqual(source.remote, "https://github.com/dillacorn/awtarchy.git")
+        with patch.dict(os.environ, {"GIT_SSL_NO_VERIFY": "1", "GIT_CONFIG_COUNT": "99",
+                                     "GIT_TRACE": "1"}):
+            with patch.object(SOURCE.subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, b"", b"")
+                source.git("/tmp", "fetch", source.remote, SHA, authenticated=True)
+        env = run.call_args.kwargs["env"]
+        config = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+                  for i in range(int(env["GIT_CONFIG_COUNT"]))}
+        self.assertNotIn("http.extraHeader", config)
+        self.assertEqual(config["fetch.fsckObjects"], "true")
+        self.assertEqual(config["http.lowSpeedLimit"], "1024")
+        self.assertEqual(config["http.lowSpeedTime"], "30")
+        self.assertEqual(config["http.sslVerify"], "true")
+        self.assertEqual(config["http.followRedirects"], "false")
+        self.assertNotIn("GIT_SSL_NO_VERIFY", env)
+
+    def test_public_exact_commit_and_failed_activation(self):
+        source = SOURCE.GitHubSource()
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / "repo"
+            repo.mkdir()
+            def git(*args):
+                return subprocess.check_output(["/usr/bin/git", "-C", str(repo), *args],
+                                               text=True, stderr=subprocess.DEVNULL).strip()
+            git("init", "-q")
+            git("config", "user.name", "test")
+            git("config", "user.email", "test@example.test")
+            (repo / "file.txt").write_text("verified content")
+            git("add", "file.txt")
+            git("commit", "-qm", "fixture")
+            revision = git("rev-parse", "HEAD")
+            real_git = source.git
+            def transport(cwd, *args, **kwargs):
+                if args[0] == "fetch":
+                    # Replace only the network hop. Git still resolves/archives
+                    # an actual commit and the production SHA check runs.
+                    return subprocess.check_output(["/usr/bin/git", "-C", str(cwd),
+                                                    "fetch", "--no-tags", str(repo), revision],
+                                                   stderr=subprocess.DEVNULL).decode()
+                return real_git(cwd, *args, **kwargs)
+            destination = Path(temp) / "source.tar.gz"
+            with patch.object(source, "git", side_effect=transport):
+                source.archive(revision, destination)
+                with tarfile.open(destination, "r:gz") as archive:
+                    self.assertEqual(archive.extractfile(f"awtarchy-{revision}/file.txt").read(),
+                                     b"verified content")
+                before = destination.read_bytes()
+                with self.assertRaises(SOURCE.SourceError):
+                    source.archive(SHA, destination)
+                self.assertEqual(destination.read_bytes(), before)
+                self.assertFalse(list(destination.parent.glob(".awtarchy-archive-*")))
+
     def test_archive_uses_verified_git_object(self):
         source = SOURCE.GiteaSource(SETTINGS)
         with tempfile.TemporaryDirectory() as temp:

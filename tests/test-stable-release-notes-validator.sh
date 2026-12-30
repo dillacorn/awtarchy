@@ -13,8 +13,8 @@ fail() {
 
 run_validator() {
   python3 "$VALIDATOR" \
-    --version v3.5.6 \
-    --title "Awtarchy v3.5.6 Yazi" \
+    --version v4.8.6 \
+    --title "Awtarchy v4.8.6 Yazi" \
     --notes "$1" \
     --previous "$2"
 }
@@ -42,8 +42,6 @@ _Placeholder for possible tested post-release patches to v3.5.5._
 EOF
 
 cat >"${TMP_DIR}/valid.md" <<'EOF'
-# Awtarchy v3.5.6 Yazi
-
 New stable release with release-specific changes and canonical documentation links.
 
 ## Install and update
@@ -61,17 +59,43 @@ EOF
 run_validator "${TMP_DIR}/valid.md" "${TMP_DIR}/previous.md" >/dev/null \
   || fail "canonical-guide stable release notes were rejected"
 
-sed '1s/v3\.5\.6 Yazi/v3.5.6: Yazi/' "${TMP_DIR}/valid.md" >"${TMP_DIR}/colon-title.md"
-python3 "$VALIDATOR" --version v3.5.6 --title "Awtarchy v3.5.6: Yazi" \
-  --notes "${TMP_DIR}/colon-title.md" --previous "${TMP_DIR}/previous.md" >/dev/null \
-  || fail "valid colon-separated stable release title was rejected"
-python3 "$VALIDATOR" --version v3.5.6 \
-  --notes "${TMP_DIR}/colon-title.md" --previous "${TMP_DIR}/previous.md" >/dev/null \
-  || fail "valid colon-separated release heading without --title was rejected"
+python3 "$VALIDATOR" --version v4.8.6 --title "Awtarchy v4.8.6: Yazi" \
+  --notes "${TMP_DIR}/valid.md" --previous "${TMP_DIR}/previous.md" >/dev/null \
+  || fail "valid colon-separated release metadata title was rejected"
 
-sed '1s/Yazi/Quickshell/' "${TMP_DIR}/valid.md" >"${TMP_DIR}/wrong-title.md"
-if run_validator "${TMP_DIR}/wrong-title.md" "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
-  fail "release body title that does not match the supplied release title was accepted"
+if python3 "$VALIDATOR" --version v4.8.6 \
+    --notes "${TMP_DIR}/valid.md" --previous "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
+  fail "title-free stable release without metadata title was accepted"
+fi
+
+if python3 "$VALIDATOR" --version v4.8.6 --title "Awtarchy v4.8.5: Yazi" \
+    --notes "${TMP_DIR}/valid.md" --previous "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
+  fail "incorrect version in release metadata title was accepted"
+fi
+
+for repeated_title in '# Awtarchy v4.8.6 Yazi' '## Awtarchy v4.8.6 Yazi' 'Awtarchy v4.8.6 Yazi'; do
+  { printf '%s\n\n' "$repeated_title"; cat "${TMP_DIR}/valid.md"; } >"${TMP_DIR}/duplicate-title.md"
+  if run_validator "${TMP_DIR}/duplicate-title.md" "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
+    fail "duplicate release title in body was accepted: $repeated_title"
+  fi
+done
+
+sed '1,2d' "${TMP_DIR}/valid.md" >"${TMP_DIR}/missing-overview.md"
+if run_validator "${TMP_DIR}/missing-overview.md" "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
+  fail "release without a direct overview was accepted"
+fi
+
+# Previously published H1-style bodies can still be verified unchanged.
+{ printf '# Awtarchy v3.5.6: Yazi\n\n'; cat "${TMP_DIR}/valid.md"; } >"${TMP_DIR}/historical-title.md"
+python3 "$VALIDATOR" --version v3.5.6 --title "Awtarchy v3.5.6: Yazi" \
+  --notes "${TMP_DIR}/historical-title.md" --previous "${TMP_DIR}/previous.md" >/dev/null \
+  || fail "historical release body with matching title was rejected"
+python3 "$VALIDATOR" --version v3.5.6 \
+  --notes "${TMP_DIR}/historical-title.md" --previous "${TMP_DIR}/previous.md" >/dev/null \
+  || fail "historical release heading without --title was rejected"
+if python3 "$VALIDATOR" --version v3.5.6 --title "Awtarchy v3.5.6: Quickshell" \
+    --notes "${TMP_DIR}/historical-title.md" --previous "${TMP_DIR}/previous.md" >/dev/null 2>&1; then
+  fail "historical body title mismatch was accepted"
 fi
 
 sed '/INSTALL\.md/d' "${TMP_DIR}/valid.md" >"${TMP_DIR}/missing-install-link.md"
@@ -124,4 +148,4 @@ python3 "$VALIDATOR" \
   --previous "$ROOT_DIR/tests/fixtures/release-notes/v4.3.9.md" >/dev/null \
   || fail "v4.4.0 release notes do not satisfy the stable-release contract"
 
-printf '%s\n' 'PASS: stable release notes validator accepts user-facing notes without Validation, preserves historical compatibility, and enforces canonical guide links'
+printf '%s\n' 'PASS: new release notes omit duplicate titles; historical notes, versioned metadata and canonical guide links are validated'

@@ -113,7 +113,7 @@ sed \
   "$existing_bin/awtarchy" >"$shim_fixture"
 chmod 0755 "$shim_fixture"
 cat >"$shim_fakebin/getent" <<EOF_GETENT
-#!/usr/bin/env bash
+#!/usr/bin/bash -p
 set -euo pipefail
 if [[ \${1:-} == passwd && \${2:-} == awtarchytest ]]; then
   printf '%s:x:1000:1000:Awtarchy test:%s:/bin/bash\n' awtarchytest '$shim_user_home'
@@ -122,7 +122,7 @@ fi
 exit 2
 EOF_GETENT
 cat >"$shim_fakebin/runuser" <<'EOF_RUNUSER'
-#!/usr/bin/env bash
+#!/usr/bin/bash -p
 set -euo pipefail
 printf '%s\n' "$@" >"${AWTARCHY_TEST_RUNUSER_LOG:?}"
 EOF_RUNUSER
@@ -134,10 +134,13 @@ chmod 0755 \
   "$shim_fakebin/getent" \
   "$shim_fakebin/runuser" \
   "$shim_user_home/.local/bin/awtarchy"
+printf 'printf unsafe >"%s"\n' "$TMP/shim-startup-ran" >"$TMP/shim-bash-env"
 env \
   HOME="$shim_user_home" \
   USER=root \
   SUDO_USER=awtarchytest \
+  SUDO_UID=1000 \
+  BASH_ENV="$TMP/shim-bash-env" \
   AWTARCHY_TEST_EUID=0 \
   AWTARCHY_TEST_RUNUSER_LOG="$shim_runuser_log" \
   "$shim_fixture" version
@@ -151,6 +154,14 @@ grep -Fxq -- "$shim_user_home/.local/bin/awtarchy" "$shim_runuser_log" \
   || fail 'root-owned system shim did not pass the validated user launcher to runuser'
 grep -Fxq -- 'version' "$shim_runuser_log" \
   || fail 'root-owned system shim did not preserve launcher arguments'
+[[ ! -e "$TMP/shim-startup-ran" ]] || fail 'system shim ran untrusted Bash startup before dropping privileges'
+rm -f -- "$shim_runuser_log"
+if env HOME="$shim_user_home" USER=root SUDO_USER=awtarchytest SUDO_UID=2000 \
+  AWTARCHY_TEST_EUID=0 AWTARCHY_TEST_RUNUSER_LOG="$shim_runuser_log" \
+  "$shim_fixture" version >"$TMP/shim-refusal.out" 2>&1; then
+  fail 'system shim accepted conflicting sudo account and UID'
+fi
+[[ ! -e $shim_runuser_log && ! -e $shim_root_marker ]] || fail 'mismatched sudo identity reached user code'
 
 if [[ ${EUID} -eq 0 ]]; then
   set +e

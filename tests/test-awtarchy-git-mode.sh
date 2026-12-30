@@ -49,6 +49,7 @@ mkdir -p -- \
   "$home/.local/state/awtarchy"
 
 cp -- "$LAUNCHER" "$home/.local/bin/awtarchy"
+cp "$ROOT/tests/fixture-github-source.py" "$home/.local/share/awtarchy/awtarchy-source.py"
 chmod 0755 "$home/.local/bin/awtarchy"
 
 cat >"$home/.local/share/awtarchy/awtarchy-runtime.sh" <<'EOF_RUNTIME'
@@ -221,7 +222,14 @@ EOF_GIT
 chmod 0755 "${fakebin}/git"
 
 common_env=(
+  # All state belongs to this fixture, even on a desktop or a CI worker
+  # exporting its own XDG locations.
   "HOME=$home"
+  "XDG_DATA_HOME=$home/.local/share"
+  "XDG_STATE_HOME=$home/.local/state"
+  "XDG_CONFIG_HOME=$home/.config"
+  "XDG_CACHE_HOME=$home/.cache"
+  "XDG_RUNTIME_DIR=$home/.local/run"
   "USER=$(id -un)"
   "LOGNAME=$(id -un)"
   "PATH=${fakebin}:$PATH"

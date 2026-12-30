@@ -89,6 +89,28 @@ verdict or verification of the dependency closure. The scanner remains
 mandatory for managed builds; direct scanner calls and explicit helper
 binaries do not use the advisory. No AUR source is changed.
 
+## Optional AUR application
+
+Starting with v4.8.6, Awtarchy supports an optional AUR package for use on
+Arch-based systems. Once the [AUR listing](https://aur.archlinux.org/packages?K=awtarchy)
+is available, use `aur-scan install awtarchy` if aur-scanner is installed,
+or use the usual AUR helper commands:
+
+```bash
+yay -S awtarchy
+# or
+paru -S awtarchy
+```
+
+Outside Awtarchy's managed Bash shell, ordinary yay and paru commands are
+not automatically scanned; review the build recipe before installing.
+Run `awtarchy` to open the familiar management menu. The explicit package
+command `awtarchy-aur` also opens the existing full Awtarchy management menu
+when that installation is verified. Without it, AUR Security and read-only Desktop
+Manager remain available. The package does not apply dotfiles or replace the
+full overlay installer. See [INSTALL.md](INSTALL.md) and
+[docs/AUR_PACKAGING.md](docs/AUR_PACKAGING.md).
+
 ## Optional private update source
 
 GitHub is the default. A trusted private Forgejo repository is optional. See [UPDATING.md](UPDATING.md) for configuration, read-only tokens, provider selection, compatibility and recovery. Private-source failures never fall back to GitHub; stable updates require published releases.

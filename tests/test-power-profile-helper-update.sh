@@ -38,22 +38,26 @@ require_literal "$RECONCILER" 'POWER_PROFILE_HELPER_DESTINATION="/usr/local/libe
   'power reconciler does not target the fixed root-owned write-helper path'
 require_absent "$RECONCILER" 'AWTARCHY_POWER_PROFILE_HELPER_SOURCE' \
   'power reconciler allows an environment override of privileged helper source'
-require_literal "$RECONCILER" '/usr/bin/bash -n "$POWER_PROFILE_HELPER_SOURCE"' \
-  'power reconciler does not syntax-check the write helper'
-require_literal "$RECONCILER" 'install -m 0755 -o root -g root "$POWER_PROFILE_HELPER_SOURCE" "$temporary"' \
-  'power reconciler does not root-own the staged write helper'
-require_literal "$RECONCILER" 'sha256sum "$POWER_PROFILE_HELPER_SOURCE"' \
-  'power reconciler does not hash the write-helper source'
-require_literal "$RECONCILER" 'sha256sum "$temporary"' \
-  'power reconciler does not verify the staged write-helper hash'
-require_literal "$RECONCILER" 'mv -Tf -- "$temporary" "$POWER_PROFILE_HELPER_DESTINATION"' \
+require_literal "$RECONCILER" 'install_power_helper "$POWER_PROFILE_HELPER_SOURCE" "$POWER_PROFILE_HELPER_DESTINATION"' \
+  'power reconciler does not stage the fixed helper'
+require_literal "$RECONCILER" 'trusted_power_directory "${destination%/*}" yes' \
+  'power reconciler does not check trusted ancestor directories'
+require_literal "$RECONCILER" 'run_root /usr/bin/bash -p -n "$temporary"' \
+  'power reconciler does not syntax-check the exact staged bytes'
+require_literal "$RECONCILER" 'power_helper_matches "$temporary" "$expected" 600' \
+  'power reconciler does not verify root-owned private staging'
+require_literal "$RECONCILER" '/usr/bin/sha256sum -- "$source"' \
+  'power reconciler does not hash the source before staging'
+require_literal "$RECONCILER" 'power_helper_matches "$temporary" "$expected" 755' \
+  'power reconciler does not verify staged bytes and final mode'
+require_literal "$RECONCILER" 'mv -Tf -- "$temporary" "$destination"' \
   'power reconciler does not atomically activate the write helper'
 require_absent "$RECONCILER" 'NOPASSWD: /usr/local/libexec/awtarchy/power-profile-helper' \
   'power reconciler grants passwordless write-helper access'
 
 # Current TLP battery reports may require root. Keep that read path narrow and
 # separate from the authenticated write helper.
-require_literal "$STATUS_HELPER" '#!/usr/bin/bash' \
+require_literal "$STATUS_HELPER" '#!/usr/bin/bash -p' \
   'Battery Care status helper does not use the fixed Bash interpreter'
 require_literal "$STATUS_HELPER" '[[ $# -eq 0 ]]' \
   'Battery Care status helper accepts an argument surface'

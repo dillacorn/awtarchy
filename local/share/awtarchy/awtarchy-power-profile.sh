@@ -81,127 +81,87 @@ forget_managed() {
   rm -f -- "$tmp"
 }
 
-power_profile_helper_is_current() {
-  local owner mode destination_dir dir_owner dir_mode
-  destination_dir="$(dirname -- "$POWER_PROFILE_HELPER_DESTINATION")"
+trusted_power_directory() {
+  local directory="$1" create="${2:-no}" parent metadata mode
+  [[ $directory == /* ]] || return 1
+  if [[ $directory != / ]]; then
+    parent="${directory%/*}"
+    trusted_power_directory "${parent:-/}" "$create" || return 1
+  fi
+  run_root /usr/bin/test ! -L "$directory" || return 1
+  if ! run_root /usr/bin/test -e "$directory"; then
+    [[ $create == yes ]] || return 1
+    run_root /usr/bin/install -d -m 0755 -o root -g root -- "$directory" || return 1
+  fi
+  run_root /usr/bin/test -d "$directory" && run_root /usr/bin/test ! -L "$directory" || return 1
+  metadata="$(run_root /usr/bin/stat -c '%u:%g:%a' -- "$directory")" || return 1
+  mode="${metadata##*:}"
+  [[ $metadata =~ ^0:0:[0-7]{3,4}$ ]] && (( (8#$mode & 8#022) == 0 ))
+}
 
-  [[ -f $POWER_PROFILE_HELPER_SOURCE && ! -L $POWER_PROFILE_HELPER_SOURCE ]] || return 1
-  [[ -d $destination_dir && ! -L $destination_dir ]] || return 1
-  [[ -f $POWER_PROFILE_HELPER_DESTINATION && ! -L $POWER_PROFILE_HELPER_DESTINATION \
-    && -x $POWER_PROFILE_HELPER_DESTINATION ]] || return 1
+power_helper_matches() {
+  local destination="$1" expected="$2" mode="$3" actual metadata
+  run_root /usr/bin/test -f "$destination" && run_root /usr/bin/test ! -L "$destination" || return 1
+  metadata="$(run_root /usr/bin/stat -c '%u:%g:%a' -- "$destination")" || return 1
+  [[ $metadata == "0:0:$mode" ]] || return 1
+  actual="$(run_root /usr/bin/sha256sum -- "$destination")" || return 1
+  [[ ${actual%% *} == "$expected" ]]
+}
 
-  dir_owner="$(/usr/bin/stat -c %u -- "$destination_dir" 2>/dev/null)" || return 1
-  dir_mode="$(/usr/bin/stat -c %a -- "$destination_dir" 2>/dev/null)" || return 1
-  [[ $dir_owner == 0 && $dir_mode =~ ^[0-7]{3,4}$ ]] || return 1
-  (( (8#$dir_mode & 8#022) == 0 )) || return 1
-
-  owner="$(/usr/bin/stat -c %u -- "$POWER_PROFILE_HELPER_DESTINATION" 2>/dev/null)" || return 1
-  mode="$(/usr/bin/stat -c %a -- "$POWER_PROFILE_HELPER_DESTINATION" 2>/dev/null)" || return 1
-  [[ $owner == 0 && $mode =~ ^[0-7]{3,4}$ ]] || return 1
-  (( (8#$mode & 8#022) == 0 )) || return 1
-  /usr/bin/cmp -s -- "$POWER_PROFILE_HELPER_SOURCE" "$POWER_PROFILE_HELPER_DESTINATION"
+install_power_helper() {
+  local source="$1" destination="$2" temporary expected
+  [[ -f $source && ! -L $source ]] || die "Missing trusted power helper: $source"
+  trusted_power_directory "${destination%/*}" yes ||
+    die "Unsafe power helper directory: ${destination%/*}"
+  expected="$(/usr/bin/sha256sum -- "$source")"
+  expected="${expected%% *}"
+  power_helper_matches "$destination" "$expected" 755 && return 0
+  if run_root /usr/bin/test -e "$destination" || run_root /usr/bin/test -L "$destination"; then
+    if ! run_root /usr/bin/test -f "$destination" || ! run_root /usr/bin/test ! -L "$destination"; then
+      die "Unsafe existing power helper: $destination"
+    fi
+  fi
+  temporary="$(run_root /usr/bin/mktemp "${destination%/*}/.${destination##*/}.XXXXXX")"
+  if ! /usr/bin/cat -- "$source" | run_root /usr/bin/tee -- "$temporary" >/dev/null ||
+     ! power_helper_matches "$temporary" "$expected" 600 ||
+     [[ $(run_root /usr/bin/head -n1 -- "$temporary") != '#!/usr/bin/bash -p' ]] ||
+     ! run_root /usr/bin/bash -p -n "$temporary" ||
+     ! run_root /usr/bin/chmod 0755 -- "$temporary" ||
+     ! power_helper_matches "$temporary" "$expected" 755 ||
+     ! run_root /usr/bin/mv -Tf -- "$temporary" "$destination"; then
+    run_root /usr/bin/rm -f -- "$temporary"
+    die "Could not verify and activate trusted power helper: $destination"
+  fi
+  power_helper_matches "$destination" "$expected" 755 ||
+    die "Trusted power helper verification failed: $destination"
 }
 
 install_power_profile_helper() {
-  local destination_dir temporary source_hash installed_hash
-  destination_dir="$(dirname -- "$POWER_PROFILE_HELPER_DESTINATION")"
-
-  [[ -f $POWER_PROFILE_HELPER_SOURCE && ! -L $POWER_PROFILE_HELPER_SOURCE ]] \
-    || die "Trusted Power Mode helper source is missing: $POWER_PROFILE_HELPER_SOURCE"
-  [[ $(/usr/bin/head -n1 -- "$POWER_PROFILE_HELPER_SOURCE") == '#!/usr/bin/bash' ]] \
-    || die "Trusted Power Mode helper must use /usr/bin/bash."
-  /usr/bin/bash -n "$POWER_PROFILE_HELPER_SOURCE" \
-    || die "Trusted Power Mode helper failed Bash syntax validation."
-
-  power_profile_helper_is_current && return 0
-  [[ ! -L $destination_dir ]] \
-    || die "Refusing symlinked Power Mode helper directory: $destination_dir"
-
-  run_root /usr/bin/install -d -m 0755 -o root -g root "$destination_dir"
-  temporary="${POWER_PROFILE_HELPER_DESTINATION}.tmp.$$"
-  run_root /usr/bin/rm -f -- "$temporary"
-  run_root /usr/bin/install -m 0755 -o root -g root "$POWER_PROFILE_HELPER_SOURCE" "$temporary"
-
-  source_hash="$(/usr/bin/sha256sum "$POWER_PROFILE_HELPER_SOURCE" | /usr/bin/awk '{print $1}')"
-  installed_hash="$(/usr/bin/sha256sum "$temporary" | /usr/bin/awk '{print $1}')"
-  if [[ $source_hash != "$installed_hash" ]]; then
-    run_root /usr/bin/rm -f -- "$temporary"
-    die "Trusted Power Mode helper staging hash mismatch."
-  fi
-
-  run_root /usr/bin/mv -Tf -- "$temporary" "$POWER_PROFILE_HELPER_DESTINATION"
-  power_profile_helper_is_current \
-    || die "Trusted Power Mode helper verification failed after install."
-}
-
-battery_status_helper_is_current() {
-  local owner mode destination_dir dir_owner dir_mode
-  destination_dir="$(dirname -- "$BATTERY_STATUS_HELPER_DESTINATION")"
-
-  [[ -f $BATTERY_STATUS_HELPER_SOURCE && ! -L $BATTERY_STATUS_HELPER_SOURCE ]] || return 1
-  [[ -d $destination_dir && ! -L $destination_dir ]] || return 1
-  [[ -f $BATTERY_STATUS_HELPER_DESTINATION && ! -L $BATTERY_STATUS_HELPER_DESTINATION \
-    && -x $BATTERY_STATUS_HELPER_DESTINATION ]] || return 1
-
-  dir_owner="$(/usr/bin/stat -c %u -- "$destination_dir" 2>/dev/null)" || return 1
-  dir_mode="$(/usr/bin/stat -c %a -- "$destination_dir" 2>/dev/null)" || return 1
-  [[ $dir_owner == 0 && $dir_mode =~ ^[0-7]{3,4}$ ]] || return 1
-  (( (8#$dir_mode & 8#022) == 0 )) || return 1
-
-  owner="$(/usr/bin/stat -c %u -- "$BATTERY_STATUS_HELPER_DESTINATION" 2>/dev/null)" || return 1
-  mode="$(/usr/bin/stat -c %a -- "$BATTERY_STATUS_HELPER_DESTINATION" 2>/dev/null)" || return 1
-  [[ $owner == 0 && $mode == 755 ]] || return 1
-  /usr/bin/cmp -s -- "$BATTERY_STATUS_HELPER_SOURCE" "$BATTERY_STATUS_HELPER_DESTINATION"
+  install_power_helper "$POWER_PROFILE_HELPER_SOURCE" "$POWER_PROFILE_HELPER_DESTINATION"
 }
 
 install_battery_status_helper() {
-  local destination_dir temporary source_hash installed_hash
-  destination_dir="$(dirname -- "$BATTERY_STATUS_HELPER_DESTINATION")"
-
-  [[ -f $BATTERY_STATUS_HELPER_SOURCE && ! -L $BATTERY_STATUS_HELPER_SOURCE ]] \
-    || die "Battery status helper source is missing: $BATTERY_STATUS_HELPER_SOURCE"
-  [[ $(/usr/bin/head -n1 -- "$BATTERY_STATUS_HELPER_SOURCE") == '#!/usr/bin/bash' ]] \
-    || die "Battery status helper must use /usr/bin/bash."
-  /usr/bin/bash -n "$BATTERY_STATUS_HELPER_SOURCE" \
-    || die "Battery status helper failed Bash syntax validation."
-
-  battery_status_helper_is_current && return 0
-  [[ ! -L $destination_dir ]] \
-    || die "Refusing symlinked battery status helper directory: $destination_dir"
-
-  run_root /usr/bin/install -d -m 0755 -o root -g root "$destination_dir"
-  temporary="${BATTERY_STATUS_HELPER_DESTINATION}.tmp.$$"
-  run_root /usr/bin/rm -f -- "$temporary"
-  run_root /usr/bin/install -m 0755 -o root -g root "$BATTERY_STATUS_HELPER_SOURCE" "$temporary"
-
-  source_hash="$(/usr/bin/sha256sum "$BATTERY_STATUS_HELPER_SOURCE" | /usr/bin/awk '{print $1}')"
-  installed_hash="$(/usr/bin/sha256sum "$temporary" | /usr/bin/awk '{print $1}')"
-  if [[ $source_hash != "$installed_hash" ]]; then
-    run_root /usr/bin/rm -f -- "$temporary"
-    die "Battery status helper staging hash mismatch."
-  fi
-
-  run_root /usr/bin/mv -Tf -- "$temporary" "$BATTERY_STATUS_HELPER_DESTINATION"
-  battery_status_helper_is_current \
-    || die "Battery status helper verification failed after install."
+  install_power_helper "$BATTERY_STATUS_HELPER_SOURCE" "$BATTERY_STATUS_HELPER_DESTINATION"
 }
 
 battery_status_policy_user() {
-  local candidate="" passwd_entry="" account="" uid=""
+  local candidate="" passwd_entry="" account="" uid="" invoking_uid=""
 
   if [[ ${EUID} -eq 0 ]]; then
-    candidate="${SUDO_USER:-${AWTARCHY_TARGET_USER:-}}"
+    candidate="${SUDO_USER:-}"
+    invoking_uid="${SUDO_UID:-}"
   else
     candidate="$(/usr/bin/id -un 2>/dev/null || true)"
+    invoking_uid="$(/usr/bin/id -u 2>/dev/null || true)"
   fi
 
   [[ -n $candidate && $candidate != root \
-    && $candidate =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] \
+    && $candidate =~ ^[a-z_][a-z0-9_-]*[$]?$ && $invoking_uid =~ ^[0-9]+$ ]] \
     || die "Could not validate a non-root user for the Battery Care status policy."
 
   passwd_entry="$(/usr/bin/getent passwd "$candidate" 2>/dev/null || true)"
   IFS=: read -r account _ uid _ _ _ _ <<<"$passwd_entry"
-  [[ $account == "$candidate" && $uid =~ ^[0-9]+$ && $uid -ne 0 ]] \
+  [[ $account == "$candidate" && $uid =~ ^[0-9]+$ && $uid -ne 0 && $uid == "$invoking_uid" ]] \
     || die "Could not validate the Battery Care status policy account: $candidate"
 
   printf '%s\n' "$candidate"
@@ -212,75 +172,79 @@ battery_status_policy_content() {
   run_root /usr/bin/cat -- "$policy_file"
 }
 
-battery_status_policy_is_current() {
-  local user="$1" policy_file owner mode dir_owner dir_mode expected_rule expected_content content
-  policy_file="${SUDOERS_DIR}/awtarchy-battery-status-${user}"
-  expected_rule="${user} ALL=(root) NOPASSWD: ${BATTERY_STATUS_HELPER_DESTINATION} \"\""
-  expected_content="${BATTERY_STATUS_POLICY_MARKER}"$'\n'"${expected_rule}"
+battery_status_policy_directory_safe() {
+  trusted_power_directory "$SUDOERS_DIR"
+}
 
-  [[ -d $SUDOERS_DIR && ! -L $SUDOERS_DIR ]] || return 1
-  dir_owner="$(/usr/bin/stat -c %u -- "$SUDOERS_DIR" 2>/dev/null)" || return 1
-  dir_mode="$(/usr/bin/stat -c %a -- "$SUDOERS_DIR" 2>/dev/null)" || return 1
-  [[ $dir_owner == 0 && $dir_mode =~ ^[0-7]{3,4}$ ]] || return 1
-  (( (8#$dir_mode & 8#022) == 0 )) || return 1
-
-  run_root /usr/bin/test -f "$policy_file" || return 1
-  if run_root /usr/bin/test -L "$policy_file"; then
+battery_status_policy_file_safe() {
+  local path="$1" metadata
+  run_root /usr/bin/test -f "$path" || return 1
+  if run_root /usr/bin/test -L "$path"; then
     return 1
   fi
-  owner="$(run_root /usr/bin/stat -c %u -- "$policy_file")" || return 1
-  mode="$(run_root /usr/bin/stat -c %a -- "$policy_file")" || return 1
-  [[ $owner == 0 && $mode == 440 ]] || return 1
-  content="$(battery_status_policy_content "$policy_file" 2>/dev/null)" || return 1
-  [[ $content == "$expected_content" ]] || return 1
+  metadata="$(run_root /usr/bin/stat -c '%u:%g:%a' -- "$path")" || return 1
+  [[ $metadata == 0:0:440 ]]
+}
+
+battery_status_policy_expected() {
+  local user="$1"
+  printf '%s\n' "$BATTERY_STATUS_POLICY_MARKER" \
+    "${user} ALL=(root) NOPASSWD: ${BATTERY_STATUS_HELPER_DESTINATION} \"\""
+}
+
+battery_status_policy_hash_matches() {
+  local path="$1" expected="$2" actual
+  actual="$(run_root /usr/bin/sha256sum -- "$path")" || return 1
+  [[ ${actual%% *} == "$expected" ]]
+}
+
+battery_status_policy_is_current() {
+  local user="$1" policy_file expected_hash
+  policy_file="${SUDOERS_DIR}/awtarchy-battery-status-${user}"
+  battery_status_policy_directory_safe || return 1
+  battery_status_policy_file_safe "$policy_file" || return 1
+  expected_hash="$(battery_status_policy_expected "$user" | /usr/bin/sha256sum)" || return 1
+  expected_hash="${expected_hash%% *}"
+  battery_status_policy_hash_matches "$policy_file" "$expected_hash" || return 1
   run_root /usr/sbin/visudo -cf "$policy_file" >/dev/null 2>&1
 }
 
 install_battery_status_policy() {
-  local user policy_file expected_rule temporary dir_owner dir_mode content
+  local user policy_file temporary content expected_hash
   user="$(battery_status_policy_user)"
   policy_file="${SUDOERS_DIR}/awtarchy-battery-status-${user}"
-  expected_rule="${user} ALL=(root) NOPASSWD: ${BATTERY_STATUS_HELPER_DESTINATION} \"\""
 
-  [[ -d $SUDOERS_DIR && ! -L $SUDOERS_DIR ]] \
+  battery_status_policy_directory_safe \
     || die "Unsafe or missing sudoers directory: $SUDOERS_DIR"
-  dir_owner="$(/usr/bin/stat -c %u -- "$SUDOERS_DIR" 2>/dev/null)" \
-    || die "Cannot inspect sudoers directory ownership."
-  dir_mode="$(/usr/bin/stat -c %a -- "$SUDOERS_DIR" 2>/dev/null)" \
-    || die "Cannot inspect sudoers directory permissions."
-  [[ $dir_owner == 0 && $dir_mode =~ ^[0-7]{3,4}$ ]] \
-    || die "Unsafe sudoers directory ownership: $SUDOERS_DIR"
-  (( (8#$dir_mode & 8#022) == 0 )) \
-    || die "Sudoers directory is group/world writable: $SUDOERS_DIR"
-
   battery_status_policy_is_current "$user" && return 0
 
   if run_root /usr/bin/test -e "$policy_file" || run_root /usr/bin/test -L "$policy_file"; then
-    run_root /usr/bin/test -f "$policy_file" \
+    battery_status_policy_file_safe "$policy_file" \
       || die "Refusing unsafe Battery Care sudoers policy: $policy_file"
-    if run_root /usr/bin/test -L "$policy_file"; then
-      die "Refusing unsafe Battery Care sudoers policy: $policy_file"
-    fi
     content="$(battery_status_policy_content "$policy_file")" \
       || die "Cannot read existing Battery Care sudoers policy: $policy_file"
     [[ ${content%%$'\n'*} == "$BATTERY_STATUS_POLICY_MARKER" ]] \
       || die "Refusing to replace non-Awtarchy sudoers policy: $policy_file"
   fi
 
+  expected_hash="$(battery_status_policy_expected "$user" | /usr/bin/sha256sum)"
+  expected_hash="${expected_hash%% *}"
   temporary="$(run_root /usr/bin/mktemp "${SUDOERS_DIR}/.awtarchy-battery-status.XXXXXX")"
-  {
-    printf '%s\n' "$BATTERY_STATUS_POLICY_MARKER"
-    printf '%s\n' "$expected_rule"
-  } | run_root /usr/bin/tee -- "$temporary" >/dev/null
-  run_root /usr/bin/chmod 0440 "$temporary"
-  run_root /usr/bin/chown root:root "$temporary"
-
-  if ! run_root /usr/sbin/visudo -cf "$temporary" >/dev/null; then
+  if ! battery_status_policy_expected "$user" | run_root /usr/bin/tee -- "$temporary" >/dev/null \
+    || ! run_root /usr/bin/chown root:root "$temporary" \
+    || ! run_root /usr/bin/chmod 0440 "$temporary" \
+    || ! battery_status_policy_file_safe "$temporary" \
+    || ! battery_status_policy_hash_matches "$temporary" "$expected_hash" \
+    || ! run_root /usr/sbin/visudo -cf "$temporary" >/dev/null \
+    || ! battery_status_policy_hash_matches "$temporary" "$expected_hash"; then
     run_root /usr/bin/rm -f -- "$temporary"
-    die "Generated Battery Care status sudoers policy is invalid."
+    die "Generated Battery Care status sudoers policy is invalid or unverified."
   fi
 
-  run_root /usr/bin/mv -Tf -- "$temporary" "$policy_file"
+  if ! run_root /usr/bin/mv -Tf -- "$temporary" "$policy_file"; then
+    run_root /usr/bin/rm -f -- "$temporary"
+    die "Could not publish the Battery Care status sudoers policy."
+  fi
   battery_status_policy_is_current "$user" \
     || die "Battery Care status sudoers policy verification failed after install."
 }

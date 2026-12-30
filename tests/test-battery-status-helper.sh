@@ -13,7 +13,7 @@ fail() {
 }
 
 [[ -f "$HELPER" ]] || fail 'battery status helper is missing'
-grep -Fq '#!/usr/bin/bash' "$HELPER" || fail 'helper interpreter is not fixed'
+grep -Fxq '#!/usr/bin/bash -p' "$HELPER" || fail 'helper interpreter is not isolated'
 grep -Fq '[[ $# -eq 0 ]]' "$HELPER" || fail 'helper does not reject arguments'
 grep -Fq '(( EUID == 0 ))' "$HELPER" || fail 'helper is not root-only'
 grep -Fq '/usr/bin/env -i' "$HELPER" || fail 'helper does not sanitize its environment'
@@ -65,14 +65,14 @@ fi
 # Privileged helper sources are regular repository files and are installed as
 # executable root-owned copies by the reconciler. Exercise the source through
 # its fixed interpreter rather than depending on repository file mode.
-if /usr/bin/bash "$HELPER" unexpected >"$TMP/arg.out" 2>"$TMP/arg.err"; then
+if /usr/bin/bash -p "$HELPER" unexpected >"$TMP/arg.out" 2>"$TMP/arg.err"; then
   fail 'helper accepted an argument'
 fi
 grep -Fq 'no arguments are accepted' "$TMP/arg.err" \
   || fail 'argument rejection did not fail for the intended reason'
 
 if (( EUID != 0 )); then
-  if /usr/bin/bash "$HELPER" >"$TMP/root.out" 2>"$TMP/root.err"; then
+  if /usr/bin/bash -p "$HELPER" >"$TMP/root.out" 2>"$TMP/root.err"; then
     fail 'helper executed without root privileges'
   fi
   grep -Fq 'root privileges are required' "$TMP/root.err" \
@@ -103,6 +103,15 @@ PY
 command -v sudo >/dev/null 2>&1 || fail 'sudo is required for the root helper behavior test'
 sudo -n true >/dev/null 2>&1 || fail 'passwordless/noninteractive sudo is required for the root helper behavior test'
 
+# The root-side sudo identity must be internally consistent; arbitrary target
+# environment settings are not a substitute for the invoking UID.
+if sudo -n /usr/bin/env SUDO_USER="$expected_user" SUDO_UID=0 \
+    /usr/bin/bash -p -c 'source "$1"; battery_status_policy_user' _ "$TMP/reconciler-policy-user" \
+    >/dev/null 2>&1; then
+  fail 'root policy installation trusted mismatched sudo identity'
+fi
+
+
 # /etc/sudoers.d is commonly root-owned 0750. The reconciler must inspect
 # policy entries through root rather than relying on the desktop user being able
 # to traverse the directory. This reproduces the real Arch failure where the
@@ -126,6 +135,13 @@ if text.count(old_dir) != 1:
 if text.count(old_main) != 1:
     raise SystemExit('expected exactly one reconciler main invocation')
 text = text.replace(old_dir, f'SUDOERS_DIR="{sudoers_dir}"', 1)
+# The fixture sudoers directory itself is root-owned; its temporary parent
+# intentionally belongs to the test user. Stop only the copied ancestry walk
+# at that isolated fixture root.
+walk = 'if [[ $directory != / ]]; then'
+if text.count(walk) != 1:
+    raise SystemExit('expected exactly one trusted directory walk')
+text = text.replace(walk, 'if [[ $directory != "$SUDOERS_DIR" ]]; then', 1)
 text = text.replace(old_main, ': # test copy: do not run reconciler main', 1)
 path.write_text(text)
 PY
@@ -159,7 +175,7 @@ set +e
 # The redirects intentionally belong to this unprivileged test shell. Only the
 # helper process needs elevation; the captured files stay user-owned under TMP.
 # shellcheck disable=SC2024
-sudo -n /usr/bin/env ATTACK=present /usr/bin/bash "$TMP/helper-under-test" >"$TMP/report.out" 2>"$TMP/report.err"
+sudo -n /usr/bin/env ATTACK=present /usr/bin/bash -p "$TMP/helper-under-test" >"$TMP/report.out" 2>"$TMP/report.err"
 rc=$?
 set -e
 [[ $rc -eq 23 ]] || fail "helper did not preserve tlp-stat exit status (got $rc)"

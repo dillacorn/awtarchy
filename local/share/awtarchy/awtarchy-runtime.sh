@@ -2882,7 +2882,7 @@ ensure_aur_scanner() {
 install_vaur_advisory_gate() {
   local marker="$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled"
   [[ -e "$marker" || -L "$marker" ]] || return 0
-  run_as_target /usr/bin/python3 "$REPO_DIR/local/share/awtarchy/awtarchy-vaur.py" gate "$@"
+  run_as_target /usr/bin/python3 -I -B "$REPO_DIR/local/share/awtarchy/awtarchy-vaur.py" gate "$@"
 }
 
 install_aur_with_scanner() {
@@ -4885,7 +4885,7 @@ run_install() {
         ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" &&
         ! -e "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" &&
         ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" ]]; then
-    run_as_target /usr/bin/python3 "$vaur_helper" "$vaur_offer" || {
+    run_as_target /usr/bin/python3 -I -B "$vaur_helper" "$vaur_offer" || {
       local offer_rc=$?
       (( offer_rc != 130 )) || return 130
       warn "VAUR preference could not be recorded. Local aur-scanner remains mandatory."
@@ -6518,7 +6518,7 @@ private_source() {
     printf 'ERROR: Missing or unsafe private update-source helper.\n' >&2
     return 1
   }
-  HOME="$HOME_DIR" python3 "$helper" "$@"
+  HOME="$HOME_DIR" /usr/bin/python3 -I -B "$helper" "$@"
 }
 
 curl_headers() {
@@ -6726,58 +6726,63 @@ download_testing_commit_tarball() {
     return $?
   fi
 
-  curl "${CURL_ARGS[@]}" \
-    --progress-bar \
-    --connect-timeout 10 \
-    --max-time "$max_time" \
-    --retry 1 \
-    --speed-limit 1024 \
-    --speed-time 30 \
-    -o "$out" \
-    "https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/${commit}.tar.gz"
+  # Git verifies the exact selected commit and produces the archive locally.
+  # Preserve the caller's existing timeout for the entire transport.
+  [[ $max_time =~ ^[0-9]+$ ]] || return 2
+  local helper
+  helper="$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-source.py"
+  [[ $EUID -ne 0 && -f $helper && ! -L $helper && -O $helper ]] || return 1
+  HOME="$HOME_DIR" /usr/bin/timeout "$max_time" /usr/bin/python3 -I -B "$helper" github-archive "$commit" "$out"
 }
 validate_source_archive() {
   local archive="$1" expected_top="${2:-}"
-  python3 - "$archive" "$expected_top" <<'PY'
+  /usr/bin/python3 -I -B - "$archive" "$expected_top" <<'PY'
 from pathlib import PurePosixPath
 import sys
 import tarfile
 
+# Keep limits and member/path verification aligned across the independently
+# executable updater and maintenance runtime. Stop at the first invalid
+# member instead of collecting an unbounded getmembers() list.
 MAX_MEMBERS = 100000
 MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024
-
-try:
-    with tarfile.open(sys.argv[1], "r:gz") as archive:
-        members = archive.getmembers()
-except (OSError, tarfile.TarError):
-    raise SystemExit(1)
-
-if not members or len(members) > MAX_MEMBERS:
-    raise SystemExit(1)
 expected = sys.argv[2]
 top = ""
 seen = set()
+count = 0
 unpacked = 0
-for member in members:
-    name = member.name.rstrip("/")
-    if not name or any(c in name for c in "\n\r\t\0\\"):
-        raise SystemExit("unsafe archive path")
-    path = PurePosixPath(name)
-    if path.is_absolute() or any(part in {"", ".", ".."} for part in name.split("/")):
-        raise SystemExit("unsafe archive path")
-    if not (member.isfile() or member.isdir()):
-        raise SystemExit("unsupported archive entry")
-    normalized = path.as_posix()
-    if normalized in seen:
-        raise SystemExit("duplicate archive entry")
-    seen.add(normalized)
-    unpacked += member.size
-    if unpacked > MAX_UNPACKED_BYTES:
-        raise SystemExit("archive exceeds unpacked size limit")
-    if not top:
-        top = path.parts[0]
-    elif path.parts[0] != top:
-        raise SystemExit("archive has multiple top-level paths")
+try:
+    with tarfile.open(sys.argv[1], "r:gz") as archive:
+        for member in archive:
+            count += 1
+            if count > MAX_MEMBERS:
+                raise SystemExit("archive exceeds member limit")
+            name = member.name.rstrip("/")
+            if not name or any(ord(c) < 32 or ord(c) == 127 or c == "\\" for c in name):
+                raise SystemExit("unsafe archive path")
+            path = PurePosixPath(name)
+            if path.is_absolute() or any(part in {"", ".", ".."} for part in name.split("/")):
+                raise SystemExit("unsafe archive path")
+            if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE) or member.sparse:
+                raise SystemExit("unsupported archive entry")
+            if member.size < 0:
+                raise SystemExit("unsafe archive member size")
+            normalized = path.as_posix()
+            if normalized in seen:
+                raise SystemExit("duplicate archive entry")
+            seen.add(normalized)
+            unpacked += member.size
+            if unpacked > MAX_UNPACKED_BYTES:
+                raise SystemExit("archive exceeds unpacked size limit")
+            if not top:
+                top = path.parts[0]
+            elif path.parts[0] != top:
+                raise SystemExit("archive has multiple top-level paths")
+except (OSError, tarfile.TarError):
+    raise SystemExit(1)
+
+if not count or not top:
+    raise SystemExit(1)
 if expected and top != expected:
     raise SystemExit("archive root does not match immutable revision")
 print(top)
@@ -10439,7 +10444,7 @@ ensure_awtwall_version_for_target() {
          [[ ${vaur_awtwall_checked:-0} != 1 ]]; then
         local -a vaur_flags=()
         if (( ${ASSUME_YES:-0} )); then vaur_flags+=(--noninteractive); fi
-        run_target /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" awtwall ||
+        run_target /usr/bin/python3 -I -B "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" awtwall ||
           die "Required Awtwall update deferred by VAUR advisory; no managed configs changed."
       fi
       log "Updating Awtwall through aur-scanner before managed configuration..."
@@ -10515,7 +10520,7 @@ ensure_yazi_ripdrag_dependency_for_target() {
      [[ ${vaur_ripdrag_checked:-0} != 1 ]]; then
     local -a vaur_flags=()
     if (( ${ASSUME_YES:-0} )); then vaur_flags+=(--noninteractive); fi
-    run_target /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" ripdrag ||
+    run_target /usr/bin/python3 -I -B "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" ripdrag ||
       die "Required ripdrag installation deferred by VAUR advisory; no managed configs changed."
   fi
   log "Installing required Yazi outbound-drag dependency: ripdrag"
@@ -10639,87 +10644,148 @@ PY_UPDATE_PLAN
   fi
 }
 
-scxctl_update_helper_is_current() {
-  local source="$1"
-  local destination="/usr/local/libexec/awtarchy/scxctl-helper"
-  local owner="" mode=""
+# Existing root-owned directories are trust boundaries, not paths to repair
+# with chmod/chown. Check every parent before creating or replacing a file.
+trusted_update_system_directory() {
+  local directory="$1" create_mode="${2:-0755}" parent metadata mode
+  [[ $directory == /* ]] || return 1
+  if [[ $directory != / ]]; then
+    parent="${directory%/*}"
+    trusted_update_system_directory "${parent:-/}" || return 1
+  fi
+  sudo /usr/bin/test ! -L "$directory" || return 1
+  if ! sudo /usr/bin/test -e "$directory"; then
+    sudo /usr/bin/install -d -m "$create_mode" -o root -g root -- "$directory" || return 1
+  fi
+  sudo /usr/bin/test -d "$directory" && sudo /usr/bin/test ! -L "$directory" || return 1
+  metadata="$(sudo /usr/bin/stat -c '%u:%g:%a' -- "$directory")" || return 1
+  mode="${metadata##*:}"
+  [[ $metadata =~ ^0:0:[0-7]{3,4}$ ]] && (( (8#$mode & 8#022) == 0 ))
+}
 
-  [[ -f "$source" && ! -L "$source" ]] || return 1
-  [[ -f "$destination" && ! -L "$destination" && -x "$destination" ]] || return 1
-  owner="$(/usr/bin/stat -c %u -- "$destination" 2>/dev/null)" || return 1
-  mode="$(/usr/bin/stat -c %a -- "$destination" 2>/dev/null)" || return 1
-  [[ "$owner" == 0 && "$mode" =~ ^[0-7]{3,4}$ ]] || return 1
-  (( (8#$mode & 8#022) == 0 )) || return 1
-  /usr/bin/cmp -s -- "$source" "$destination"
+update_system_file_matches() {
+  local destination="$1" expected="$2" mode="$3" actual metadata
+  sudo /usr/bin/test -f "$destination" && sudo /usr/bin/test ! -L "$destination" || return 1
+  metadata="$(sudo /usr/bin/stat -c '%u:%g:%a' -- "$destination")" || return 1
+  [[ $metadata == "0:0:$mode" ]] || return 1
+  actual="$(sudo /usr/bin/sha256sum -- "$destination")" || return 1
+  [[ ${actual%% *} == "$expected" ]]
+}
+
+# Read candidate bytes as the desktop user. Root stages only into its own
+# directory/file; the checked bytes cannot be swapped before atomic activation.
+activate_update_system_file() {
+  local source="$1" destination="$2" kind="$3" mode="$4"
+  local directory="${destination%/*}" temporary expected actual metadata
+  [[ -f $source && ! -L $source ]] || return 1
+  trusted_update_system_directory "$directory" || return 1
+  expected="$(/usr/bin/sha256sum -- "$source")" || return 1
+  expected="${expected%% *}"
+  update_system_file_matches "$destination" "$expected" "$mode" && return 0
+  if sudo /usr/bin/test -e "$destination" || sudo /usr/bin/test -L "$destination"; then
+    sudo /usr/bin/test -f "$destination" && sudo /usr/bin/test ! -L "$destination" || return 1
+    metadata="$(sudo /usr/bin/stat -c '%u:%g:%a' -- "$destination")" || return 1
+    [[ $metadata =~ ^0:0:([0-7]{3,4})$ ]] && (( (8#${BASH_REMATCH[1]} & 8#022) == 0 )) || return 1
+  fi
+  temporary="$(sudo /usr/bin/mktemp "${directory}/.${destination##*/}.XXXXXX")" || return 1
+  if ! /usr/bin/cat -- "$source" | sudo /usr/bin/tee "$temporary" >/dev/null ||
+     ! update_system_file_matches "$temporary" "$expected" 600; then
+    sudo /usr/bin/rm -f -- "$temporary"
+    return 1
+  fi
+  case "$kind" in
+    bash)
+      actual="$(sudo /usr/bin/head -n1 -- "$temporary")" || actual=""
+      [[ $actual == '#!/usr/bin/bash -p' ]] &&
+        sudo /usr/bin/bash -p -n "$temporary" || {
+          sudo /usr/bin/rm -f -- "$temporary"; return 1;
+        }
+      ;;
+    python)
+      actual="$(sudo /usr/bin/head -n1 -- "$temporary")" || actual=""
+      [[ $actual == '#!/usr/bin/python3 -I' ]] &&
+        sudo /usr/bin/python3 -I -B -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$temporary" || {
+          sudo /usr/bin/rm -f -- "$temporary"; return 1;
+        }
+      ;;
+    sudoers)
+      sudo /usr/bin/visudo -cf "$temporary" >/dev/null || {
+        sudo /usr/bin/rm -f -- "$temporary"; return 1;
+      }
+      ;;
+    *) sudo /usr/bin/rm -f -- "$temporary"; return 1 ;;
+  esac
+  if ! sudo /usr/bin/chmod "$mode" -- "$temporary" ||
+     ! update_system_file_matches "$temporary" "$expected" "$mode" ||
+     ! sudo /usr/bin/mv -Tf -- "$temporary" "$destination"; then
+    sudo /usr/bin/rm -f -- "$temporary"
+    return 1
+  fi
+  update_system_file_matches "$destination" "$expected" "$mode"
 }
 
 repair_scxctl_update_helper() {
   local repo_dir="$1"
   local source="${repo_dir}/local/libexec/awtarchy/scxctl-helper"
   local destination="/usr/local/libexec/awtarchy/scxctl-helper"
-  local destination_dir="${destination%/*}"
-  local temporary="" source_hash="" installed_hash="" first_line=""
-
-  [[ -f "$source" && ! -L "$source" ]] \
-    || die "Release is missing the trusted sched-ext helper: ${source}"
-  first_line="$(/usr/bin/head -n1 -- "$source" 2>/dev/null || true)"
-  [[ "$first_line" == '#!/usr/bin/bash' ]] \
-    || die "Release sched-ext helper does not use the fixed /usr/bin/bash interpreter."
-  /usr/bin/bash -n "$source" \
-    || die "Release sched-ext helper failed Bash syntax validation."
-
-  scxctl_update_helper_is_current "$source" && return 0
-
-  have sudo || die "sudo is required to install the trusted sched-ext helper."
-  source_hash="$(/usr/bin/sha256sum "$source" | /usr/bin/awk '{print $1}')"
-  [[ "$source_hash" =~ ^[0-9a-f]{64}$ ]] \
-    || die "Could not hash the release sched-ext helper."
-
-  log "Installing trusted sched-ext helper..."
-  sudo -v || die "sudo authentication failed; no managed configs were changed."
-  if sudo /usr/bin/test -L "$destination_dir"; then
-    die "Refusing symbolic-link sched-ext helper directory: ${destination_dir}"
+  [[ -f $source && ! -L $source ]] || die "Release is missing the trusted sched-ext helper."
+  # Explicit historical rollback must not reinstall a less-isolated helper.
+  if [[ $(/usr/bin/head -n1 -- "$source") == '#!/usr/bin/bash' ]]; then
+    warn "Retaining the installed sched-ext helper for the historical release."
+    return 0
   fi
-  sudo /usr/bin/install -d -m 0755 -o root -g root "$destination_dir" \
-    || die "Could not create the sched-ext helper directory."
-  sudo /usr/bin/test ! -L "$destination_dir" \
-    || die "Refusing symbolic-link sched-ext helper directory: ${destination_dir}"
+  activate_update_system_file "$source" "$destination" bash 755 ||
+    die "Trusted sched-ext helper activation failed."
+}
 
-  temporary="$(sudo /usr/bin/mktemp "${destination_dir}/.scxctl-helper.XXXXXX")" \
-    || die "Could not create a temporary sched-ext helper."
-  if ! sudo /usr/bin/install -m 0755 -o root -g root "$source" "$temporary"; then
-    sudo /usr/bin/rm -f -- "$temporary" || true
-    die "Could not stage the sched-ext helper."
+repair_update_privileged_helpers() {
+  local repo_dir="$1" directory=/usr/local/libexec/awtarchy
+  local source="$repo_dir/config/hypr/scripts/usb_refresh_fixer.sh"
+  local wireguard="$repo_dir/local/libexec/awtarchy/wireguard-helper"
+  local shim=/usr/local/bin/awtarchy shim_source="$TMPD/system-command-shim"
+  local policy="$TMPD/usb-refresh-sudoers" policy_dir=/etc/sudoers.d legacy
+  local command="$directory/usb-refresh-fixer" username
+  # Older targets lack the isolated helper contract. Do not downgrade the
+  # system integration when the user explicitly selects a historical release.
+  if [[ ! -f $source || -L $source || $(/usr/bin/head -n1 -- "$source") != '#!/usr/bin/bash -p' ||
+        ! -f $wireguard || -L $wireguard || $(/usr/bin/head -n1 -- "$wireguard") != '#!/usr/bin/python3 -I' ]]; then
+    if [[ -f $repo_dir/awtarchy-install.sh ]] &&
+       /usr/bin/grep -Fq 'install_trusted_helper()' "$repo_dir/awtarchy-install.sh"; then
+      die "Release privileged helper sources are missing or unsafe."
+    fi
+    warn "Retaining installed privileged helpers for the historical release."
+    return 0
   fi
-
-  installed_hash="$(sudo /usr/bin/sha256sum "$temporary" | /usr/bin/awk '{print $1}')" \
-    || {
-      sudo /usr/bin/rm -f -- "$temporary" || true
-      die "Could not verify the staged sched-ext helper."
-    }
-  if [[ "$installed_hash" != "$source_hash" ]]; then
-    sudo /usr/bin/rm -f -- "$temporary" || true
-    die "Staged sched-ext helper did not match the release source."
+  username="$(/usr/bin/id -un)" || die "Could not identify the desktop user."
+  [[ $username =~ ^[a-z_][a-z0-9_-]*[$]?$ && $username != root ]] ||
+    die "Unsafe username for USB refresh policy."
+  legacy="$policy_dir/usb_refresh_fixer-$username"
+  trusted_update_system_directory "$policy_dir" 0750 ||
+    die "USB refresh policy directory is not trusted."
+  # Refuse unexpected objects at the legacy managed policy path.
+  if sudo /usr/bin/test -e "$legacy" || sudo /usr/bin/test -L "$legacy"; then
+    sudo /usr/bin/test -f "$legacy" && sudo /usr/bin/test ! -L "$legacy" &&
+      [[ $(sudo /usr/bin/stat -c '%u:%g:%a' -- "$legacy") == 0:0:440 ]] ||
+      die "Unsafe legacy USB sudoers policy; inspect it before updating."
   fi
-
-  first_line="$(sudo /usr/bin/head -n1 -- "$temporary" 2>/dev/null || true)"
-  if [[ "$first_line" != '#!/usr/bin/bash' ]]; then
-    sudo /usr/bin/rm -f -- "$temporary" || true
-    die "Staged sched-ext helper has an unsafe interpreter."
+  activate_update_system_file "$source" "$command" bash 755 ||
+    die "Trusted USB refresh helper activation failed."
+  activate_update_system_file "$wireguard" "$directory/wireguard-helper" python 755 ||
+    die "Trusted WireGuard helper activation failed."
+  printf '%s\n' "$username ALL=(root) NOPASSWD: $command refresh *, $command refresh-audio *, $command refresh-audio-default *, $command audio-default *, $command refresh-all" >"$policy"
+  activate_update_system_file "$policy" "$policy_dir/awtarchy-usb-refresh-$username" sudoers 440 ||
+    die "USB refresh policy activation failed."
+  sudo /usr/bin/rm -f -- "$legacy" || die "Could not retire the legacy USB policy."
+  # Update only the recognized overlay shim. Never replace a package-owned
+  # or otherwise unrelated command, and do not create a shim if absent.
+  if [[ -f $shim && ! -L $shim && $(/usr/bin/stat -c '%u:%g:%a' -- "$shim") == 0:0:755 ]] &&
+     /usr/bin/grep -Fxq '# Awtarchy user-local command shim' "$shim"; then
+    /usr/bin/awk '/^  cat >"\$temporary" <<.EOF_SHIM.$/{body=1;next} /^EOF_SHIM$/{if(body) complete=1;body=0} body{print} END{if(!complete) exit 1}' \
+      "$repo_dir/awtarchy-install.sh" >"$shim_source" ||
+      die "Could not extract the verified command shim."
+    activate_update_system_file "$shim_source" "$shim" bash 755 ||
+      die "Trusted command shim activation failed."
   fi
-  if ! sudo /usr/bin/bash -n "$temporary"; then
-    sudo /usr/bin/rm -f -- "$temporary" || true
-    die "Staged sched-ext helper failed Bash syntax validation."
-  fi
-
-  sudo /usr/bin/mv -Tf -- "$temporary" "$destination" \
-    || {
-      sudo /usr/bin/rm -f -- "$temporary" || true
-      die "Could not activate the sched-ext helper."
-    }
-  scxctl_update_helper_is_current "$source" \
-    || die "Trusted sched-ext helper verification failed after installation."
-  log "Trusted sched-ext helper installed."
 }
 
 # Check Hyprland without changing the host's pacman sync databases.
@@ -11853,7 +11919,7 @@ main() {
         ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.enabled" &&
         ! -e "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" &&
         ! -L "$HOME_DIR/.local/state/awtarchy/vaur-advisory.disabled" ]]; then
-    run_target /usr/bin/python3 "$vaur_helper" offer-existing || {
+    run_target /usr/bin/python3 -I -B "$vaur_helper" offer-existing || {
       local offer_rc=$?
       (( offer_rc != 130 )) || return 130
       warn "VAUR preference could not be recorded. Local aur-scanner remains mandatory."
@@ -11900,7 +11966,7 @@ main() {
     if (( ${#vaur_required[@]} )); then
       local -a vaur_flags=()
       if (( ASSUME_YES )); then vaur_flags+=(--noninteractive); fi
-      run_target /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" "${vaur_required[@]}" ||
+      run_target /usr/bin/python3 -I -B "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" "${vaur_required[@]}" ||
         die "Required AUR dependency group deferred by VAUR advisory; no managed configs changed."
     fi
   fi
@@ -11979,6 +12045,7 @@ main() {
 
   if [[ ${AWTARCHY_TEST_SKIP_SCXCTL_HELPER_REPAIR:-0} != 1 ]]; then
     repair_scxctl_update_helper "$repo_dir"
+    repair_update_privileged_helpers "$repo_dir"
     if (( IS_LAPTOP_NOW == 1 )); then
       reconcile_power_profile_backend "$repo_dir"
     fi

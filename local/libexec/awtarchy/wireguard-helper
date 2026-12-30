@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 """Root-owned WireGuard profile snapshot helper for Awtarchy."""
 
 from __future__ import annotations
@@ -61,7 +61,9 @@ def read_profile_snapshot(home: str, uid: int, name: str) -> bytes:
         vpn_fd = os.open("vpn", flags | os.O_DIRECTORY, dir_fd=home_fd)
         try:
             _safe_directory(vpn_fd, uid, "VPN directory")
-            profile_fd = os.open(f"{name}.conf", flags, dir_fd=vpn_fd)
+            # The profile is user-controlled and may be a FIFO. Do not wait
+            # for a writer before fstat rejects a non-regular file.
+            profile_fd = os.open(f"{name}.conf", flags | os.O_NONBLOCK, dir_fd=vpn_fd)
             try:
                 info = os.fstat(profile_fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_uid != uid:

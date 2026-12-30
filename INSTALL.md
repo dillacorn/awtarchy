@@ -2,6 +2,24 @@
 
 Awtarchy is an Arch Linux desktop overlay, not a distribution or a base OS installer. **Vanilla Arch Linux (recommended) and CachyOS are supported installation bases.**
 
+## Optional AUR application
+
+If you already use an Arch-based desktop and only want the Awtarchy
+management application, check the [AUR listing](https://aur.archlinux.org/packages?K=awtarchy).
+Once the `awtarchy` package is published, follow the [AUR application
+installation commands](README.md#optional-aur-application). If aur-scanner
+is already installed, use `aur-scan install awtarchy` for a protected install.
+
+Run `awtarchy` to open the menu. If the full overlay is already installed,
+`awtarchy-aur` is the explicit package entry point and automatically opens
+the existing management menu when verified. The package can be removed
+independently and does not apply dotfiles, install desktop profiles or
+replace your current desktop. AUR Security uses optional `aur-scanner` for
+local scans and protected installs. See [docs/AUR_PACKAGING.md](docs/AUR_PACKAGING.md)
+for capabilities and compatibility limits.
+
+For the full desktop overlay, follow the installation procedure below.
+
 ## Install a supported base first
 
 For a new machine:

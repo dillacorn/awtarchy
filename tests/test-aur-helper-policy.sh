@@ -355,10 +355,14 @@ repair_v350_aur_helper_policy_target "$control_target_home" v3.4.7
 cmp -s "${control_target_home}/.bashrc" "$v350_original" \
   || fail 'v3.5.0 AUR helper post-release repair changed another release target'
 
-# Exercise the actual new management-menu status and audit/help callbacks,
-# with no real package manager, network or terminal needed.
+# Exercise the actual management-menu status and audit/help callbacks.
+# Model the trusted installed scanner separately from the shell's PATH scanner,
+# without calling the host package manager or writing to /usr/bin.
 MENU_FIXTURE="$TMP/aur-security-menu.sh"
-python3 - "$ROOT/local/bin/awtarchy" "$MENU_FIXTURE" <<'PY_MENU'
+MENU_SCANNER="$TMP/menu-bin/aur-scan"
+mkdir -p -- "${MENU_SCANNER%/*}"
+cp -- "$FAKEBIN/aur-scan" "$MENU_SCANNER"
+python3 - "$ROOT/local/bin/awtarchy" "$MENU_FIXTURE" "$MENU_SCANNER" <<'PY_MENU'
 from pathlib import Path
 import re, sys
 source = Path(sys.argv[1]).read_text()
@@ -366,7 +370,9 @@ functions = [re.search(rf"(?ms)^{name}\(\) \{{\n.*?^}}", source).group()
              for name in ("aur_security_vaur", "aur_security_status", "aur_security_menu")]
 assert '"AUR Security"' in source and '17)\n        aur_security_menu' in source
 assert 'status) (( $# == 1 ))' in source
-Path(sys.argv[2]).write_text("\n".join(functions) + "\n")
+menu = "\n".join(functions) + "\n"
+assert "/usr/bin/aur-scan" in menu
+Path(sys.argv[2]).write_text(menu.replace("/usr/bin/aur-scan", sys.argv[3]))
 PY_MENU
 # An enabled advisory may defer before any scanner invocation. Its approval
 # never substitutes for the real local scanner.
@@ -415,13 +421,14 @@ run_shell "source '$MENU_FIXTURE'; menu_step=0; menu_choose() { ((menu_step+=1))
   fail "management menu execution failed"
 assert_logged $'aur-scan\tsystem --rescan'
 assert_logged $'aur-scan\t-h'
-mv "$FAKEBIN/aur-scan" "$FAKEBIN/aur-scan.hidden"
+mv "$MENU_SCANNER" "$MENU_SCANNER.hidden"
+[[ -x "$FAKEBIN/aur-scan" ]] || fail "PATH scanner fixture missing"
 : >"$HELPER_LOG"
 if menu_status="$(run_shell "source '$MENU_FIXTURE'; aur_security_status" 2>/dev/null)"; then
   fail "missing scanner reported healthy status"
 fi
 grep -Fq 'Local aur-scanner: unavailable' <<<"$menu_status" || fail "missing scanner not reported"
 [[ ! -s "$HELPER_LOG" ]] || fail "missing scanner status invoked external helper"
-mv "$FAKEBIN/aur-scan.hidden" "$FAKEBIN/aur-scan"
+mv "$MENU_SCANNER.hidden" "$MENU_SCANNER"
 
 printf '%s\n' 'PASS: yay/paru route official transactions and protected AUR builds separately, fail closed, and preserve historical shell policy.'

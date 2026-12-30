@@ -630,6 +630,7 @@ archive_parent="${TMP}/archive"
 archive_root="${archive_parent}/awtarchy-${TEST_COMMIT}"
 mkdir -p "$archive_root"
 tar --exclude=.git -C "$ROOT" -cf - . | tar -C "$archive_root" -xf -
+cp "$ROOT/tests/fixture-github-source.py" "$archive_root/local/share/awtarchy/awtarchy-source.py"
 tar -czf "${TMP}/testing-commit.tar.gz" -C "$archive_parent" "$(basename "$archive_root")"
 
 # Review must treat candidate helper scripts as untrusted data. A testing
@@ -764,6 +765,7 @@ EOF
 
   install -m 0755 "$STABLE_LAUNCHER" "$home/.local/bin/awtarchy"
   install -m 0755 "$RUNTIME" "$home/.local/share/awtarchy/awtarchy-runtime.sh"
+  install -m 0644 "$ROOT/tests/fixture-github-source.py" "$home/.local/share/awtarchy/awtarchy-source.py"
 }
 
 write_old_package_state() {

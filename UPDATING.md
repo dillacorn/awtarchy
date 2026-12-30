@@ -1,6 +1,14 @@
 # Updating Awtarchy
 
-Use the installed `awtarchy` maintenance command for normal updates. Do not reclone the repository or rerun the full installer for routine upgrades.
+For the full desktop overlay, use the installed `awtarchy` maintenance command
+for normal updates. Do not reclone the repository or rerun the full installer
+for routine upgrades.
+
+If you installed the optional AUR package, upgrade its package-owned files
+with your usual full system and AUR upgrade (`yay -Syu` or `paru -Syu`).
+The package does not self-update from Git. The existing user-local overlay
+updater retains its independent GitHub/Forgejo source and normal update
+procedure below, even when both installations coexist.
 
 ## Update to the latest stable release
 
@@ -122,10 +130,14 @@ refresh, update, reset and review retain the normal main/release behavior.
 
 ## Awtarchy Management desktop access
 
-Press `SUPER+SHIFT+A` (VM mode: `SUPER+ALT+SHIFT+A`), use the terminal
-icon in Quick Settings, or select **Awtarchy Management** in the application
-launcher. Each opens a new centered Foot terminal; none toggles an existing
-window closed. Running `awtarchy` in your terminal remains unchanged.
+On the full overlay, the default shortcut is `SUPER+SHIFT+A` (VM mode:
+`SUPER+ALT+SHIFT+A`). Use the terminal icon in Quick Settings or select
+**Awtarchy Management** in the application launcher as alternatives. Each
+opens a new centered Foot terminal; none toggles an existing window closed.
+Running `awtarchy` in your terminal remains unchanged. Both installation
+methods display the recognized active shortcut on Umbriel and identifiable
+Hyprland exec bindings; if a shortcut cannot be verified, the title stays
+plain.
 
 Management opens at login by default. Change **Management on login** in its
 menu, or run `awtarchy autostart disable` / `awtarchy autostart enable`.

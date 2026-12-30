@@ -55,13 +55,17 @@ trap 'rm -rf -- "$tmp"' EXIT
 # AWTARCHY_EXPLICIT_GITEA_V2
 private_helper="$here/awtarchy-source.py"
 private_mode=0
+[[ -f "$private_helper" && ! -L "$private_helper" && -O "$private_helper" ]] || {
+    printf 'Missing or unsafe source helper; run awtarchy self-update.\n' >&2
+    false
+}
 if [[ ${AWTARCHY_REQUIRE_GITEA:-0} == 1 ]]; then
     private_mode=1
     [[ -f "$private_helper" && ! -L "$private_helper" && -O "$private_helper" ]] || {
         printf 'Missing or unsafe private source helper.\n' >&2
         false
     }
-    sha="$(python3 "$private_helper" release-commit "$tag")"
+    sha="$(/usr/bin/python3 -I -B "$private_helper" release-commit "$tag")"
 else
 api='https://api.github.com/repos/dillacorn/awtarchy'
 curl_args=(-fLsS --connect-timeout 8 --max-time 45 --retry 2 --retry-all-errors
@@ -114,11 +118,9 @@ if [[ -n "$recorded_revision" && "$recorded_revision" != "$sha" ]]; then
 fi
 printf 'Using Awtarchy %s at %.12s.\n' "$tag" "$sha"
 if (( private_mode )); then
-    python3 "$private_helper" archive "$sha" "$tmp/source.tar.gz"
+    /usr/bin/python3 -I -B "$private_helper" archive "$sha" "$tmp/source.tar.gz"
 else
-    curl -fLsS --connect-timeout 8 --max-time 300 --retry 2 \
-        --speed-limit 1024 --speed-time 30 \
-        "https://github.com/dillacorn/awtarchy/archive/$sha.tar.gz" -o "$tmp/source.tar.gz"
+    /usr/bin/python3 -I -B "$private_helper" github-archive "$sha" "$tmp/source.tar.gz"
 fi
 python3 - "$tmp/source.tar.gz" "awtarchy-$sha" <<'PY'
 from pathlib import PurePosixPath
