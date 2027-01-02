@@ -57,6 +57,8 @@ stamp() {{ date +%Y%m%d-%H%M%S; }}
 log() {{ :; }}
 warn() {{ :; }}
 die() {{ printf 'ERROR: %s\\n' "$*" >&2; exit 1; }}
+need_cmd() {{ command -v "$1" >/dev/null 2>&1 || die "Missing required command: $1"; }}
+REVIEW_ONLY=0
 getent() {{
   if [[ "${{1:-}}" == passwd && -n "${{2:-}}" ]]; then
     printf 'stub:x:1000:1000:Stub:%s:/bin/bash\\n' "${{STUB_HOME:?}}"
@@ -64,6 +66,7 @@ getent() {{
   fi
   command getent "$@"
 }}
+{extract("acquire_lock")}
 {extract("reconcile_baseline_leftovers")}
 {init}
 init_target_user

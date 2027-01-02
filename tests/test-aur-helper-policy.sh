@@ -190,10 +190,14 @@ for helper in yay paru; do
   ! grep -q '^sudo' "$HELPER_LOG" || fail "AUR-only update changed official packages"
 done
 
-: >"$HELPER_LOG"
-run_shell 'yay' >/dev/null 2>&1 || fail "bare yay update failed"
-assert_logged $'sudo\tpacman -Syu'
-assert_logged $'aur-scan\tinstall awtwall smtty'
+for helper in yay paru; do
+  : >"$HELPER_LOG"
+  run_shell "$helper" >/dev/null 2>&1 || fail "bare $helper update failed"
+  assert_logged $'sudo\tpacman -Syu'
+  assert_logged $'aur-scan\tinstall awtwall smtty'
+  assert_blocked "$helper ''"
+  assert_blocked "$helper '' -S awtwall"
+done
 
 assert_no_build() {
   local cmd="$1"

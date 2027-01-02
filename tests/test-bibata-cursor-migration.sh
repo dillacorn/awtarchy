@@ -204,18 +204,70 @@ exit 91
 EOF_AUR_SCAN
 chmod +x "$fakebin/aur-scan"
 
+# Exercise the runtime handoff, including the updater's --yes setting.
+eval "$(sed -n '/^migrate_cheese_to_snapshot_stage() {/,/^}/p' "$RUNTIME")"
+cp -- "$RECONCILER" "$package_case/reconcile.sh"
+cat >"$package_case/awtarchy-vaur.py" <<'EOF_VAUR'
+import os
+import sys
+with open(os.environ["AWTARCHY_TEST_AUR_LOG"], "a") as log:
+    print(*sys.argv[1:], file=log)
+raise SystemExit(1)
+EOF_VAUR
+
 run_replacement() {
   PATH="$fakebin:/usr/bin:/bin" \
   HOME="$home" \
+  XDG_STATE_HOME="$home/.local/state" \
   USER=tester \
-  AWTARCHY_RUNTIME="$runtime_stub" \
   AWTARCHY_MANAGED_PACKAGES_FILE="$managed" \
   AWTARCHY_TEST_PACKAGE_STATE="$state" \
   AWTARCHY_TEST_AUR_LOG="$aur_log" \
   AWTARCHY_AUR_SCAN_BIN="$fakebin/aur-scan" \
   AWTARCHY_TEST_MODE=1 \
-  "$RECONCILER" --migrate-replacements
+  migrate_cheese_to_snapshot_stage "$package_case/reconcile.sh" "$runtime_stub"
 }
+
+# A default picker entry alone is not a migration. Respect an absent or
+# deliberately removed Bibata package when Comix is not installed.
+: >"$state"
+: >"$managed"
+run_replacement
+[[ ! -s "$state" && ! -s "$managed" && ! -s "$aur_log" ]] \
+  || fail 'migration installed Bibata without an existing Comix installation'
+
+# During installation the regular AUR picker owns the decision to install
+# Bibata. Never retry a declined or failed installation in the migration.
+sed -n '/^  install_aur_repo_apps_stage$/,/^  install_flatpak_apps_stage$/p' "$RUNTIME" |
+  grep -Fq 'AWTARCHY_MIGRATION_INSTALLED_ONLY=1 migrate_cheese_to_snapshot_stage' \
+  || fail 'installer migration must follow the user AUR selection'
+printf '%s\n' xcursor-comix >"$state"
+printf '%s\n' xcursor-comix >"$managed"
+AWTARCHY_MIGRATION_INSTALLED_ONLY=1 run_replacement
+[[ $(cat "$state") == xcursor-comix && ! -s "$aur_log" ]] \
+  || fail 'migration bypassed the installer AUR selection'
+printf '%s\n' bibata-cursor-theme-bin >>"$state"
+AWTARCHY_MIGRATION_INSTALLED_ONLY=1 run_replacement
+[[ $(cat "$state") == bibata-cursor-theme-bin && ! -s "$aur_log" ]] \
+  || fail 'installer did not retire Comix after a successful Bibata selection'
+
+# An unattended update cannot prompt for an advisory override.
+printf '%s\n' xcursor-comix >"$state"
+printf '%s\n' xcursor-comix >"$managed"
+mkdir -p "$home/.local/state/awtarchy"
+: >"$home/.local/state/awtarchy/vaur-advisory.enabled"
+ASSUME_YES=1 run_replacement
+contains "$aur_log" 'gate --noninteractive bibata-cursor-theme-bin' \
+  'automatic migration did not propagate --yes to the VAUR gate'
+not_contains "$aur_log" 'install ' 'deferred advisory allowed a cursor installation'
+[[ $(cat "$state") == xcursor-comix && $(cat "$managed") == xcursor-comix ]] \
+  || fail 'deferred advisory changed installed packages or the ownership ledger'
+: >"$aur_log"
+ASSUME_YES=0 run_replacement
+contains "$aur_log" 'gate bibata-cursor-theme-bin' \
+  'ordinary interactive migration lost the advisory choice'
+rm -f -- "$home/.local/state/awtarchy/vaur-advisory.enabled"
+: >"$aur_log"
 
 run_replacement
 contains "$aur_log" 'install bibata-cursor-theme-bin --noconfirm' \

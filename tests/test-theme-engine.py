@@ -346,7 +346,8 @@ class ThemeEngineTests(unittest.TestCase):
             self.assertEqual(self.library.item(ident)["commit"], latest["commit"])
             self.library.override(ident, {"accent": "#010203"})
             newer = dict(latest, commit="c" * 40)
-            with patch.object(engine, "cached_catalog", return_value=[newer]), \
+            with patch.object(engine, "cached_catalog", return_value=[]), \
+                    patch.object(engine, "github_palette", return_value=newer), \
                     patch.object(engine, "run_local") as run:
                 result = engine.update_catalog(self.library, force=True)
                 self.assertEqual(result["updated"], [])
@@ -876,6 +877,45 @@ class ThemeEngineTests(unittest.TestCase):
             engine.prepare_micro(self.library, ident)
         self.assertEqual(path.read_text(), "user theme\n")
 
+    def test_automatic_updates_follow_installed_source_when_registry_lags(self):
+        ident = engine.community_id(REPO)
+        registry = dict(entry(), id=ident, slug="example")
+        current = dict(entry(), id=ident, commit="b" * 40)
+        self.library.install(current)
+        catalog = {"schema_version": 1, "themes": [dict(registry, repo=REPO)]}
+        with patch.object(engine, "fetch", return_value=json.dumps(catalog).encode()):
+            engine.cached_catalog(True)
+        config, state, backend, target = self.session_fixture()
+        active = state / "active-theme-umbriel"
+        paths = ("umbriel", config, state, backend, active, [target, active])
+        with patch.object(engine, "session_paths", return_value=paths), \
+                patch.object(engine, "fetch", side_effect=AssertionError("registry already cached")), \
+                patch.object(engine, "github_palette", return_value=current) as fetch:
+            result = engine.update_catalog(self.library)
+            self.assertEqual(result, {"updated": [], "available": [], "errors": []})
+            result = engine.update_catalog(self.library)
+            self.assertEqual(result, {"updated": [], "available": [], "errors": []})
+            fetch.assert_called_once_with(REPO)
+            self.assertEqual(self.library.update_plan([registry]), [])
+            self.assertEqual(self.library.item(ident)["commit"], current["commit"])
+            with self.assertRaisesRegex(ValueError, "source"):
+                engine.apply_session(ident, self.library, update_entry=registry, automatic=True)
+        with patch.object(engine, "session_paths", return_value=paths), \
+                patch.object(engine, "cached_catalog", return_value=[registry]), \
+                patch.object(engine, "github_palette", return_value=dict(current, commit="c" * 40)) as fetch:
+            result = engine.update_catalog(self.library, force=True)
+            self.assertEqual(result, {"updated": [ident], "available": [], "errors": []})
+            self.assertNotIn("slug", self.library.item(ident))
+            self.assertEqual(self.library.item(ident)["commit"], "c" * 40)
+            self.library.remove(ident)
+            self.library.install(registry)
+            registry["commit"] = "d" * 40
+            fetch.reset_mock()
+            result = engine.update_catalog(self.library, force=True)
+            self.assertEqual(result, {"updated": [ident], "available": [], "errors": []})
+            fetch.assert_not_called()
+            self.assertEqual(self.library.item(ident)["commit"], "d" * 40)
+
     def test_url_only_checks_are_bounded_and_respect_overrides(self):
         items = []
         for i in range(engine.MAX_URL_CHECKS + 1):
@@ -890,17 +930,17 @@ class ThemeEngineTests(unittest.TestCase):
             return dict(entry(), source=source, id=engine.community_id(source), commit="b"*40)
         now = 200000
         with patch.object(engine, "github_palette", side_effect=fetched) as fetch:
-            fresh, metadata, errors = engine.check_url_sources(self.library, [], root, now)
+            fresh, metadata, errors = engine.check_url_sources(self.library, root, now)
             self.assertEqual(len(fresh), engine.MAX_URL_CHECKS)
             self.assertEqual(len(metadata), engine.MAX_URL_CHECKS)
             self.assertEqual(errors, [])
             plans = self.library.update_plan(fresh)
             self.assertEqual(next(x["policy"] for x in plans if x["id"] == first["id"]), "manual")
-            again, cached, errors = engine.check_url_sources(self.library, [], root, now + 1)
+            again, cached, errors = engine.check_url_sources(self.library, root, now + 1)
             self.assertEqual(again, [])
             self.assertEqual(cached, metadata)
             self.assertEqual(fetch.call_count, engine.MAX_URL_CHECKS)
-            next_batch, _, _ = engine.check_url_sources(self.library, [], root, now + engine.CATALOG_MAX_AGE)
+            next_batch, _, _ = engine.check_url_sources(self.library, root, now + engine.CATALOG_MAX_AGE)
             self.assertEqual(len(next_batch), engine.MAX_URL_CHECKS)
             self.assertIn(next(item["id"] for item in items if item["id"] not in {x["id"] for x in fresh}),
                           {x["id"] for x in next_batch})
@@ -913,6 +953,47 @@ class ThemeEngineTests(unittest.TestCase):
             self.assertEqual(first["errors"], ["offline"])
             self.assertEqual(engine.update_catalog(self.library)["errors"], [])
             fetch.assert_called_once_with(True)
+
+    def test_foot_dual_palettes_apply_and_stage_only_dark_colors(self):
+        import subprocess
+        config = self.home / "config"
+        foot = config / "foot/foot.ini"
+        for relative in ("hypr/themes/iron_forge", "foot/themes/iron_forge.ini"):
+            (config / relative).parent.mkdir(parents=True)
+            shutil.copy2(ROOT / "config" / relative, config / relative)
+        helper = config / "umbriel/awtarchy/scripts/theme-colors.py"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("# No desktop IPC in this test.\n")
+        expected = engine.stock_base("iron_forge", config)[2]
+        base = (ROOT / "config/foot/foot.ini").read_text()
+        header, dark = base.split("[colors-dark]\n")
+        light = "[colors-light]\r\n" + "".join(key + "=123456\r\n" for key in sorted(expected))
+        scripts = ("config/hypr/scripts/quickshell_theme_apply.sh",
+                   "compositors/sway/theme-apply.sh", "compositors/umbriel/theme-apply.sh")
+        env = {key: os.environ[key] for key in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "PATH")}
+        for script in scripts:
+            command = ["bash", str(ROOT / script), "--login-restore", "iron_forge"]
+            for first in (False, True):
+                with self.subTest(script=script, light_first=first):
+                    prefix = header + (light if first else "") + "[colors-dark]\n"
+                    suffix = "" if first else light
+                    foot.write_text(prefix + dark + suffix)
+                    run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    result = foot.read_bytes().decode()
+                    self.assertTrue(result.startswith(prefix + "alpha=0.85\n"))
+                    self.assertTrue(result.endswith(suffix))
+                    self.assertTrue(all(f"{k}={v}" in result.splitlines() for k, v in expected.items()))
+            self.library.set_app("foot", False)
+            self.assertEqual(engine.staged_app_preferences(self.library)["foot_palette"], expected)
+            invalid = header + "[colors-dark]\n" + dark + "background=999999\n" + light
+            foot.write_text(invalid)
+            run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(foot.read_bytes(), invalid.encode())
+            with self.assertRaises(ValueError):
+                engine.staged_app_preferences(self.library)
+            self.library.set_app("foot", True)
 
     def test_application_preferences_are_persistent_and_validated(self):
         defaults = {"foot": True, "micro": True, "gtk": True, "qt": True,
@@ -1137,6 +1218,28 @@ class ThemeEngineTests(unittest.TestCase):
                 engine.prepare_toolkits(self.library, ident)
             self.assertEqual(speed_scheme.read_text(), '{"name":"personal"}')
             self.assertEqual(btop_scheme.read_bytes(), saved)
+
+    def test_nvim_managed_colors_never_follow_a_lua_return(self):
+        ident = self.library.install(entry())["id"]
+        init = self.home / "config/nvim/init.lua"
+        init.parent.mkdir(parents=True)
+        shebang = "#!/usr/bin/env nvim\n"
+        body = 'vim.opt.number = true; return require("personal.config")\n-- end\n'
+        init.write_text(shebang + body)
+        with patch.object(engine.shutil, "which", return_value="/usr/bin/nvim"), \
+                patch.object(engine.subprocess, "run", side_effect=AssertionError("do not run init.lua")):
+            engine.prepare_toolkits(self.library, ident)
+            rendered = init.read_text()
+            self.assertTrue(rendered.startswith(shebang + "-- BEGIN Awtarchy"))
+            self.assertTrue(rendered.endswith(body))
+            self.assertEqual(rendered.count("colorscheme awtarchy-generated"), 1)
+            # An older engine may already have appended the block after return.
+            block = rendered[len(shebang):-len(body)]
+            init.write_text(shebang + body + block)
+            engine.prepare_toolkits(self.library, ident)
+            self.assertEqual(init.read_text(), rendered)
+            engine.prepare_toolkits(self.library, ident)
+            self.assertEqual(init.read_text(), rendered)
 
     def test_editor_adapters_preserve_config_and_load_native_scheme(self):
         import subprocess

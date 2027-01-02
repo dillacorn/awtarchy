@@ -203,16 +203,29 @@ else:
             raise SystemExit(f"invalid Foot theme color for {name}")
         colors[name] = value[1:].lower()
 
-content = path.read_text(encoding="utf-8")
-for name, value in colors.items():
-    content, count = re.subn(
-        rf"(?m)^({re.escape(name)}=)[0-9A-Fa-f]{{6}}$",
-        lambda match, color=value: match.group(1) + color,
-        content,
-    )
-    if count != 1:
-        raise SystemExit(f"missing Foot palette entry: {name}")
-path.write_text(content, encoding="utf-8")
+# Match the live helper's dark palette. Light colors and other sections
+# can legitimately use the same keys and must remain byte-for-byte intact.
+lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
+section = ""
+seen = set()
+for index, line in enumerate(lines):
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        section = stripped[1:-1].strip()
+        continue
+    if section != "colors-dark":
+        continue
+    key, sep, value = line.partition("=")
+    name = key.strip()
+    if not sep or name not in colors:
+        continue
+    if name in seen or not re.fullmatch(r"[0-9a-fA-F]{6}", value.strip()):
+        raise SystemExit(f"invalid or duplicate Foot palette entry: {name}")
+    seen.add(name)
+    lines[index] = key + sep + value.replace(value.strip(), colors[name], 1)
+if seen != set(colors):
+    raise SystemExit("missing Foot colors-dark palette entries")
+path.write_bytes("".join(lines).encode("utf-8"))
 PY
 fi
 

@@ -113,8 +113,6 @@ Usage:
   awtarchy packages
   awtarchy packages --review
   awtarchy kernels [status]
-  awtarchy packages --hyprland-upgrade  # internal, approved update path
-  awtarchy packages --umbriel-stable    # internal, approved install/migration path
   awtarchy nvidia-rollback [--pick | --list | --version <driver-version>]
 
 Without options, opens an installer-style package reconciliation UI.
@@ -141,7 +139,17 @@ available.
 EOF
 }
 
+# A review or diagnostic must never share an invocation with a mutating
+# action. Only the NVIDIA rollback selectors are modifiers of another action.
+package_action=""
 while (( $# )); do
+  case "$1" in
+    --pick|--list|--version|--version=*) ;;
+    *)
+      [[ -z "$package_action" ]] || die "$package_action cannot be combined with $1."
+      package_action="$1"
+      ;;
+  esac
   case "$1" in
     --review)
       REVIEW_ONLY=1
@@ -165,13 +173,11 @@ while (( $# )); do
       UMBRIEL_STABLE_ONLY=1
       ;;
     --kernel-status)
-      [[ -z "$KERNEL_ACTION" ]] || die "Choose one kernel action."
       KERNEL_ACTION=status
       ;;
     --kernel-install)
-      [[ -z "$KERNEL_ACTION" ]] || die "Choose one kernel action."
       shift
-      (( $# )) || die "Kernel target is required."
+      [[ -n ${1:-} && $1 != -* ]] || die "Kernel target is required."
       KERNEL_ACTION=install
       KERNEL_TARGET="$1"
       ;;
@@ -182,11 +188,13 @@ while (( $# )); do
       NVIDIA_ROLLBACK_LIST=1
       ;;
     --version)
+      [[ -z "$NVIDIA_ROLLBACK_VERSION" ]] || die "Choose only one NVIDIA driver version."
       shift
-      (( $# > 0 )) || die "--version requires an NVIDIA driver version."
+      [[ -n ${1:-} ]] || die "--version requires an NVIDIA driver version."
       NVIDIA_ROLLBACK_VERSION="$1"
       ;;
     --version=*)
+      [[ -z "$NVIDIA_ROLLBACK_VERSION" ]] || die "Choose only one NVIDIA driver version."
       NVIDIA_ROLLBACK_VERSION="${1#*=}"
       [[ -n "$NVIDIA_ROLLBACK_VERSION" ]] || die "--version requires an NVIDIA driver version."
       ;;
@@ -202,14 +210,14 @@ while (( $# )); do
     --mirror-repair)
       shift
       (( $# > 0 )) || die "--mirror-repair requires the name of a configured repository."
-      [[ $1 =~ ^[a-zA-Z0-9@._+-]+$ ]] || die "Invalid repository name."
+      [[ $1 != -* && $1 =~ ^[a-zA-Z0-9@._+-]+$ ]] || die "Invalid repository name."
       PACMAN_MIRROR_REPAIR_ONLY=1
       PACMAN_MIRROR_REPAIR_REPO="$1"
       ;;
     --mirror-report-package)
       shift
       (( $# > 0 )) || die "--mirror-report-package needs a pending package name."
-      [[ $1 =~ ^[A-Za-z0-9@._+-]+$ ]] || die "Invalid package name for read-only mirror diagnostic."
+      [[ $1 != -* && $1 =~ ^[A-Za-z0-9@._+-]+$ ]] || die "Invalid package name for read-only mirror diagnostic."
       PACMAN_MIRROR_REPORT_ONLY=1
       PACMAN_MIRROR_REPORT_PACKAGE="$1"
       ;;
@@ -2732,13 +2740,16 @@ ensure_aur_scanner() {
 
 install_selected_aur_packages() {
   local pkg marker="$HOME/.local/state/awtarchy/vaur-advisory.enabled"
-  local -a pending=()
+  local -a pending=() vaur_flags=()
   if [[ -e "$marker" || -L "$marker" ]]; then
+    if (( MIGRATE_REPLACEMENTS_ONLY )) && [[ ${AWTARCHY_MIGRATION_NONINTERACTIVE:-0} == 1 ]]; then
+      vaur_flags+=(--noninteractive)
+    fi
     for pkg in "$@"; do
       aur_package_satisfied "$pkg" || pending+=("$pkg")
     done
     if (( ${#pending[@]} )) &&
-       ! /usr/bin/python3 "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${pending[@]}"; then
+       ! /usr/bin/python3 -I -B "$(dirname -- "${BASH_SOURCE[0]}")/awtarchy-vaur.py" gate "${vaur_flags[@]}" "${pending[@]}"; then
       warn "VAUR advisory deferred the AUR package group; remaining non-AUR actions can continue."
       FAILED_AUR+=("${pending[@]}")
       return 0
@@ -2833,8 +2844,11 @@ apply_cheese_snapshot_replacement() {
 
 apply_bibata_cursor_replacement() {
   array_contains bibata-cursor-theme-bin "${AUR_CATALOG[@]}" || return 0
+  package_installed xcursor-comix || return 0
 
   if ! aur_package_satisfied bibata-cursor-theme-bin; then
+    # The installer already processed the user's AUR selection as that user.
+    [[ ${AWTARCHY_MIGRATION_INSTALLED_ONLY:-0} != 1 ]] || return 0
     if [[ ! -x "$AUR_SCAN_BIN" ]] || ! "$AUR_SCAN_BIN" --version >/dev/null 2>&1; then
       warn "Bibata cursor migration requires a usable aur-scan; leaving the existing cursor package untouched."
       return 0
@@ -3646,12 +3660,6 @@ kernel_install() {
 }
 
 if [[ -n "$KERNEL_ACTION" ]]; then
-  (( UMBRIEL_STABLE_ONLY == 0 && HYPRLAND_UPGRADE_ONLY == 0 && NVIDIA_ROLLBACK_ONLY == 0
-    && REVIEW_ONLY == 0 && NEEDS_ACTION_ONLY == 0 && MIGRATE_REPLACEMENTS_ONLY == 0
-    && MIGRATE_LOCKSCREEN_RETIREMENT_ONLY == 0 && PACMAN_RECOVERY_CHECK_ONLY == 0
-    && PACMAN_RECOVERY_RUN_ONLY == 0 && PACMAN_MIRROR_CHECK_ONLY == 0
-    && PACMAN_MIRROR_REPORT_ONLY == 0 && PACMAN_MIRROR_REPAIR_ONLY == 0 )) ||
-      die "Kernel actions cannot be combined with other package actions."
   if [[ "$KERNEL_ACTION" == status ]]; then
     kernel_status
   else
@@ -3661,12 +3669,6 @@ if [[ -n "$KERNEL_ACTION" ]]; then
 fi
 
 if (( UMBRIEL_STABLE_ONLY == 1 )); then
-  (( HYPRLAND_UPGRADE_ONLY == 0 && NVIDIA_ROLLBACK_ONLY == 0 && REVIEW_ONLY == 0 && NEEDS_ACTION_ONLY == 0
-    && MIGRATE_REPLACEMENTS_ONLY == 0 && MIGRATE_LOCKSCREEN_RETIREMENT_ONLY == 0
-    && PACMAN_RECOVERY_CHECK_ONLY == 0 && PACMAN_RECOVERY_RUN_ONLY == 0
-    && PACMAN_MIRROR_CHECK_ONLY == 0 && PACMAN_MIRROR_REPORT_ONLY == 0
-    && PACMAN_MIRROR_REPAIR_ONLY == 0 )) ||
-    die "--umbriel-stable cannot be combined with other package actions."
   install_umbriel_stable
   exit 0
 fi
@@ -3674,12 +3676,6 @@ fi
 # Only the updater invokes this explicit, already-approved full-upgrade mode.
 # Keep the same NVIDIA/kernel rollback policy used by package reconciliation.
 if (( HYPRLAND_UPGRADE_ONLY == 1 )); then
-  (( NVIDIA_ROLLBACK_ONLY == 0 && REVIEW_ONLY == 0 && NEEDS_ACTION_ONLY == 0
-    && MIGRATE_REPLACEMENTS_ONLY == 0 && MIGRATE_LOCKSCREEN_RETIREMENT_ONLY == 0
-    && PACMAN_RECOVERY_CHECK_ONLY == 0 && PACMAN_RECOVERY_RUN_ONLY == 0
-    && PACMAN_MIRROR_CHECK_ONLY == 0 && PACMAN_MIRROR_REPORT_ONLY == 0
-    && PACMAN_MIRROR_REPAIR_ONLY == 0 )) ||
-    die "--hyprland-upgrade cannot be combined with other package actions."
   [[ -r /dev/tty && -w /dev/tty && -t 0 && -t 1 ]] ||
     die "Hyprland full system upgrade requires an interactive terminal."
   pacman -Qq hyprland >/dev/null 2>&1 ||

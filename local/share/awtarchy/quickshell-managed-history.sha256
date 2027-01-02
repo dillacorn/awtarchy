@@ -2114,3 +2114,7 @@ c31ccd445cd1e11ab2fe633ca975275e1224159cb35e2736e356f6f23a76140d	.config/awtarch
 # 2026-12-30 #127, #128, #131: hardened scheduler and USB helpers.
 b57e82ec5d786f1adb9df413d046da5f8c9c1bd6e2bfdcaa1e8a0e88cc87f114	.config/hypr/scripts/hypr_quicksettings_core.sh
 87ac3d90882b85263f848e9f8affda5a783118b8957e3c222c60a519300646a3	.config/hypr/scripts/usb_refresh_fixer.sh
+
+# 2027-01-01: preserve theme sources, Lua startup and separate Foot palettes.
+d5cf904ce0933362edf9d5ebe2c329e8541bf63c3d05a990492c5f9e5e9573bd	.config/awtarchy/scripts/theme_engine.py
+9cff96b0eb92cb639e1a8ef5285fd9cb9ad53811b7fd7e7db382554de7bb943f	.config/hypr/scripts/quickshell_theme_apply.sh

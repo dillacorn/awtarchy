@@ -386,8 +386,11 @@ _awtarchy_run_aur_helper() {
     return $?
   fi
 
-  case "${1:-}" in
-    "") _awtarchy_aur_upgrade "$helper" -Syu ;;
+  if (( $# == 0 )); then
+    _awtarchy_aur_upgrade "$helper" -Syu
+    return $?
+  fi
+  case "$1" in
     -S|--sync) shift; _awtarchy_aur_named_install "$helper" "$@" ;;
     -Su|-Syu|-Suy|-Syyu|-Sua|-Sau)
       local operation="$1"

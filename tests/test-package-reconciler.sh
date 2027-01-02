@@ -79,6 +79,9 @@ EOF_RUNTIME
 cat >"$fakebin/pacman" <<'EOF_PACMAN'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ -n ${AWTARCHY_TEST_PACMAN_LOG:-} ]]; then
+  printf '%s\n' "$*" >>"$AWTARCHY_TEST_PACMAN_LOG"
+fi
 installed=(quickshell wl-clipboard upower playerctl hyprland-qt-support polkit python-gobject jq waybar mako)
 case "${1:-}" in
   -Qq)
@@ -119,6 +122,29 @@ fi
 exit 0
 EOF_FLATPAK
 chmod +x "$fakebin/flatpak"
+
+# Conflicting modes must be rejected before inspecting installed packages or
+# entering a pacman recovery path, independent of their order.
+reject_modes() {
+  local error
+  if error="$(PATH="$fakebin:/usr/bin:/bin" HOME="$home" AWTARCHY_RUNTIME="$runtime" \
+    AWTARCHY_MANAGED_PACKAGES_FILE="$managed" AWTARCHY_PACMAN_RECOVERY_TEST_MODE=1 \
+    AWTARCHY_TEST_PACMAN_LOG="$TMP/mixed.log" "$RECONCILER" "$@" 2>&1)"; then
+    fail "accepted conflicting package actions: $*"
+  fi
+  [[ $error == *'cannot be combined'* ]] || fail "late or unexpected failure for $*: $error"
+  [[ ! -s "$TMP/mixed.log" ]] || fail "conflicting modes reached pacman: $*"
+}
+reject_modes --review --migrate-replacements
+reject_modes --migrate-replacements --review
+reject_modes --review --migrate-lockscreen-retirement
+reject_modes --needs-action --review
+reject_modes --mirror-report --mirror-repair extra
+reject_modes --review --pacman-recovery-run -- -Syu
+reject_modes --nvidia-rollback --list --review
+reject_modes --kernel-status --migrate-replacements
+reject_modes --hyprland-upgrade --mirror-check
+reject_modes --umbriel-stable --pacman-recovery-check
 
 output="$({
   PATH="$fakebin:/usr/bin:/bin" \

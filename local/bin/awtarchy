@@ -1754,9 +1754,21 @@ single_select_menu() {
         wait_seconds=$((live_deadline - SECONDS))
         if (( wait_seconds <= 0 )); then key=redraw; break; fi
       fi
+      # Bash can defer a trapped signal if it arrives just as read enters
+      # its blocking syscall. Bound mouse-enabled reads so the owner gets
+      # back to its traps even without another keypress. Idle timeouts must
+      # not redraw the frame or discard a pending mouse press.
+      if (( menu_mouse_active )) && [[ -z $wait_seconds || $wait_seconds -gt 1 ]]; then
+        wait_seconds=1
+      fi
       read_rc=0
       read_key menu_key "$wait_seconds" || read_rc=$?
-      if (( read_rc == 2 )); then key=redraw; break; fi
+      if (( read_rc == 2 )); then
+        if [[ ${MENU_LIVE_TITLE:-} == ai_thermal_live_title ]] && (( SECONDS >= live_deadline )); then
+          key=redraw; break
+        fi
+        continue
+      fi
       (( read_rc == 0 )) || return 1
       key="$menu_key"
       if [[ $key == invalid-mouse ]]; then pressed=""; continue; fi
@@ -6867,10 +6879,7 @@ ai_thermal_backends() {
   llama_state="$(ai_llama_state_from_row "$llama_row")"
   work="$(mktemp -d)" || return 1
   strata_json="$work/strata.json"
-  printf '%s\n' '{"state":"not-installed","serving":null,"launches":[],"reason":"CLI not installed"}' > "$strata_json"
-  if have strata; then
-    ai_bar_strata_status "$strata_json" || true
-  fi
+  ai_bar_strata_status "$strata_json" || : > "$strata_json"
   AI_TB_OLLAMA="$ollama_service" AI_TB_LLAMA="$llama_state" AI_TB_STRATA="$(cat -- "$strata_json")" python3 - <<'PY'
 import json
 import os
@@ -6933,6 +6942,10 @@ def strata_state():
         value = json.loads(os.environ.get("AI_TB_STRATA", ""))
     except ValueError:
         return "Unknown"
+    # An absent optional CLI is not a failed backend probe. A direct
+    # workload process is still counted independently of its CLI status.
+    if isinstance(value, dict) and value.get("state") == "not-installed":
+        return "Not installed"
     if not isinstance(value, dict) or value.get("state") != "ok":
         return "Unknown"
     if value.get("serving") is True:
@@ -9997,16 +10010,30 @@ def direct_fan_write(operation, directory, channel, original=None):
         return {"ok": False, "error": "fan write failed"}
 
 
-def fan_apply(operation, directory, channel, identity="", original=None):
+def fan_requires_helper(directory, channel, record=None):
+    # A newly writable hwmon node cannot supersede a root journal. Older
+    # records without this flag retain the existing permissions check.
+    if record and record.get("privileged") is True:
+        return True
+    pwm = os.path.join(directory, "pwm%d" % channel)
+    return not (os.access(pwm, os.W_OK) and os.access(pwm + "_enable", os.W_OK))
+
+
+def fan_apply(operation, directory, channel, identity="", original=None, require_helper=False):
     # Apply one fan operation. The unprivileged path uses the user-owned record
     # values directly. The privileged path passes only the stable PCI identity
     # to the root-owned helper: it never receives caller-supplied PWM or control
     # mode values, and it restores only from its own recovery journal. This is
     # one non-interactive sudo call per fan event; never a prompt loop and
     # never a timestamp keep-alive.
-    pwm = os.path.join(directory, "pwm%d" % channel)
-    enable = os.path.join(directory, "pwm%d_enable" % channel)
-    if os.access(pwm, os.W_OK) and os.access(enable, os.W_OK):
+    if not require_helper and not fan_requires_helper(directory, channel):
+        # Re-check immediately before a direct write. The directory may
+        # have been reassigned during backend probes or ownership retries.
+        device = os.path.join(directory, "device")
+        live = os.path.basename(os.path.realpath(device)) if os.path.islink(device) else "-"
+        if (read_text(os.path.join(directory, "name"), 64) not in FAN_CONTROL_DRIVERS
+                or normalize_pci(live) != normalize_pci(identity or "-")):
+            return {"ok": False, "error": "fan target identity changed"}
         return direct_fan_write(operation, directory, channel, original)
     helper = fan_helper()
     if not HWMON_FIXTURE and not os.path.exists(helper):
@@ -10164,26 +10191,35 @@ def restore_record(record, known, external):
     original_enable = record.get("original_enable")
     target = record.get("target_pwm")
     identity = record_identity(record)
-    if (not isinstance(channel, int) or not 1 <= channel <= 8
-            or not isinstance(original_pwm, int)
-            or not isinstance(original_enable, int) or not isinstance(target, int)
+    if (type(channel) is not int or not 1 <= channel <= 8
+            or type(original_pwm) is not int
+            or type(original_enable) is not int or type(target) is not int
             or not 0 <= original_pwm <= 255 or original_enable not in (0, 1, 2)
             or not 0 <= target <= 255):
         record["status"] = "unresolved"
         return ("a recorded fan channel failed validation; its recovery record was preserved")
-    gpu = known.get(directory)
-    if gpu is None:
-        record["status"] = "unresolved"
-        return ("the fan channel for %s is no longer detected; its recovery record was preserved"
-                % identity)
-    # The hwmon directory number alone is not a stable identity: re-verify that
-    # the directory still belongs to the same PCI GPU before any recovery.
+    # hwmon ids can be recycled. Resolve a recorded PCI identity uniquely
+    # across live devices, never falling back to the old directory on error.
+    # Directory-only records stay bound to their original non-PCI device.
     recorded_pci = normalize_pci(record.get("pci"))
-    detected_pci = normalize_pci(gpu.get("pci"))
-    if PCI_ID.match(recorded_pci) and detected_pci and recorded_pci != detected_pci:
+    gpu = None
+    if PCI_ID.fullmatch(recorded_pci):
+        matches = [item for item in known.values()
+                   if normalize_pci(item.get("pci")) == recorded_pci]
+        if len(matches) == 1:
+            gpu = matches[0]
+    elif record.get("pci") in (None, "", "-") and isinstance(directory, str):
+        candidate = known.get(directory)
+        if candidate and candidate.get("pci") == "-":
+            gpu = candidate
+    if (gpu is None or gpu["driver"] not in FAN_CONTROL_DRIVERS
+            or not any(fan["channel"] == channel for fan in gpu["fans"])):
         record["status"] = "unresolved"
-        return ("the recorded fan channel no longer matches its GPU identity "
-                "(the hwmon directory was reassigned); its recovery record was preserved")
+        return ("the GPU identity and fan channel for %s could not be uniquely verified; "
+                "its recovery record was preserved" % identity)
+    directory = gpu["directory"]
+    record["directory"] = directory
+    record["gpu_id"] = gpu["id"]
     current_pwm = read_int(os.path.join(directory, "pwm%d" % channel))
     current_enable = read_int(os.path.join(directory, "pwm%d_enable" % channel))
     if current_pwm is None or current_enable is None:
@@ -10191,7 +10227,7 @@ def restore_record(record, known, external):
         return ("fan state is unreadable; recovery was not attempted and the record was preserved")
     pwm_path = os.path.join(directory, "pwm%d" % channel)
     enable_path = os.path.join(directory, "pwm%d_enable" % channel)
-    privileged = not (os.access(pwm_path, os.W_OK) and os.access(enable_path, os.W_OK))
+    privileged = fan_requires_helper(directory, channel, record)
     dead_boot_record = record_from_dead_boot(record)
     if dead_boot_record:
         # The recorded hold belongs to a dead boot: the restart normally
@@ -10267,7 +10303,7 @@ def restore_record(record, known, external):
         # released without overwriting). A privileged record is therefore never
         # settled on the user side alone; the journal remains authoritative.
         result = fan_apply("restore", directory, channel, record.get("pci", ""),
-                           (original_pwm, original_enable))
+                           (original_pwm, original_enable), require_helper=privileged)
         if result.get("superseded") is True:
             # The authoritative journal settled the record as superseded (the
             # hold predates the current boot): nothing is owned or pending,
@@ -11073,6 +11109,8 @@ def action_fan_selftest(args):
                 print("Fan self-test: %s" % result.get("status", "unknown"))
                 for detail in result.get("details") or []:
                     print("  %s" % detail)
+                if result.get("status") != "passed":
+                    raise SystemExit(1)
                 return
             time.sleep(0.5)
         fail("the fan self-test did not report a result in time; inspect the thermal status and the user journal", 2)
@@ -11264,6 +11302,7 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
     for item in ((state.get("intervention") or {}).get("channels") or []):
         if (isinstance(item, dict)
                 and item.get("status") in (None, "latched", "unresolved")
+                and normalize_pci(item.get("pci") or "-") == normalize_pci(gpu.get("pci"))
                 and item.get("directory") == gpu["directory"]):
             if record_from_dead_boot(item):
                 # A dead boot's recovery record is still actionable: its hold
@@ -11302,6 +11341,7 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
             original_enable = prior["original_enable"]
         new_records.append({"pci": gpu.get("pci", "-"), "gpu_id": gpu["id"],
                             "directory": gpu["directory"], "channel": fan["channel"],
+                            "privileged": not fan["writable"] or (prior or {}).get("privileged") is True,
                             "original_enable": original_enable, "original_pwm": original_pwm,
                             "target_pwm": maximum, "status": "latched", "source": source,
                             "boot": boot_id(),
@@ -11324,13 +11364,11 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
     channels = [item for item in intervention.get("channels", []) if isinstance(item, dict)]
     acquired_channels = {record.get("channel") for record in new_records}
     verified_pci = normalize_pci(gpu.get("pci"))
-    has_verified_pci = bool(PCI_ID.match(verified_pci))
     channels = [item for item in channels
                 if not (item.get("directory") == gpu["directory"]
                         and item.get("channel") in acquired_channels
                         and item.get("status") in (None, "latched", "unresolved")
-                        and (not has_verified_pci
-                             or normalize_pci(item.get("pci")) == verified_pci))]
+                        and normalize_pci(item.get("pci") or "-") == verified_pci)]
     settled = []
     actionable = []
     for item in channels:
@@ -11353,7 +11391,8 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
         directory = record["directory"]
         channel = record["channel"]
         pci = record.get("pci", "")
-        applied = fan_apply("write-max", directory, channel, pci)
+        applied = fan_apply("write-max", directory, channel, pci,
+                            require_helper=record["privileged"])
         if isinstance(applied, dict) and applied.get("superseded_boot") is True:
             # The authoritative helper discarded a recovery record from a dead
             # boot and acquired the channel fresh from the current live
@@ -11412,9 +11451,8 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
         current_pwm = read_int(os.path.join(directory, "pwm%d" % channel))
         if (isinstance(applied, dict) and applied.get("ok") is True
                 and current_enable == 1 and current_pwm == record["target_pwm"]):
-            pwm_path = os.path.join(directory, "pwm%d" % channel)
-            enable_path = os.path.join(directory, "pwm%d_enable" % channel)
-            if not (os.access(pwm_path, os.W_OK) and os.access(enable_path, os.W_OK)):
+            if fan_requires_helper(directory, channel, record):
+                record["privileged"] = True
                 # Privileged acquisition: the authoritative helper response
                 # carries the journal's original and target values (carried
                 # forward from an owned record, or read from the live settings
@@ -11453,13 +11491,10 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
         original_pwm = record.get("original_pwm")
         original_enable = record.get("original_enable")
         if current_pwm == original_pwm and current_enable == original_enable:
-            pwm_path = os.path.join(directory, "pwm%d" % channel)
-            enable_path = os.path.join(directory, "pwm%d_enable" % channel)
             record_pci = record.get("pci", "")
             reconciled_error = None
             if (isinstance(record_pci, str) and PCI_ID.match(record_pci)
-                    and not (os.access(pwm_path, os.W_OK)
-                             and os.access(enable_path, os.W_OK))):
+                    and fan_requires_helper(directory, channel, record)):
                 # Privileged channel with a verified identity: write-max may
                 # have recorded an owned recovery record in the root journal
                 # before the failed write. Settle it through the authoritative
@@ -11468,7 +11503,7 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
                 # journal. Without a verified identity write-max could not have
                 # journaled, so there is nothing to reconcile.
                 reconciled = fan_apply("restore", directory, channel, record_pci,
-                                       (original_pwm, original_enable))
+                                       (original_pwm, original_enable), require_helper=True)
                 if (reconciled.get("ok") is not True
                         and reconciled.get("released") is not True
                         and reconciled.get("settled") is not True):
@@ -11519,7 +11554,7 @@ def intervene(gpu, state, notes, external_map, source="auto", failures=None):
             # outcome cannot be confirmed. The privileged helper restores only
             # from its journal; the unprivileged path uses the recorded values.
             undone = fan_apply("restore", directory, channel, pci,
-                               (original_pwm, original_enable))
+                               (original_pwm, original_enable), require_helper=record["privileged"])
             if undone.get("released") is True:
                 # The authoritative helper detected external fan ownership and
                 # released the journal entry without overwriting. Mirror that
@@ -11617,6 +11652,8 @@ def run_selftest(chosen, detection, state, notes, external, privilege_unavailabl
             result["details"].append("fan write privilege is unavailable; the authorized helper could not be reached")
         else:
             result["gpu"] = gpu_identity(target)
+            expected = {fan["channel"] for fan in target["fans"]
+                        if fan["channel"] not in external_channels}
             records = intervene(target, state, notes, external, source="selftest")
             if not records:
                 result["details"].append("the fan channels could not be raised to the documented maximum; see the notes for details")
@@ -11650,13 +11687,25 @@ def run_selftest(chosen, detection, state, notes, external, privilege_unavailabl
                 # Restore regardless of the hold outcome; external ownership is
                 # never fought and unconfirmable restorations stay unresolved.
                 state["external_ownership"] = external
-                notes.extend(restore_owned(state, detection))
+                # Re-detect after the hold: a driver reload can renumber hwmon.
+                recovery = restore_owned(state)
+                notes.extend(recovery)
+                restored = all(record.get("status") == "restored" for record in records)
+                complete = {record["channel"] for record in records} == expected
                 if interrupted:
                     result["status"] = "interrupted"
-                    result["details"].append("the self-test was interrupted; the fans were restored to their previous settings")
+                    result["details"].append("the self-test was interrupted")
+                elif not complete:
+                    result["details"].append("not all selected fan channels reached the documented maximum")
                 elif not verified:
-                    result["status"] = "failed"
-                    result["details"].append("fan readback did not confirm the documented maximum; previous settings were restored where possible")
+                    result["details"].append("fan readback did not confirm the documented maximum")
+                if interrupted or not complete or not verified or not restored:
+                    # Include actual per-channel outcomes, including external
+                    # releases. Never claim success on an unconfirmed restore.
+                    result["details"].extend(recovery)
+                    if any(item.get("status") == "unresolved"
+                           for item in state["intervention"]["channels"]):
+                        result["details"].append("fan recovery is pending; inspect thermal status")
                 else:
                     result["status"] = "passed"
                     result["rpm_verified"] = rpm_seen
@@ -12058,10 +12107,7 @@ def action_monitor(args):
                         if current_enable != 1 or current_pwm != record["target_pwm"]:
                             # External ownership: release this channel and do
                             # not reacquire it until protection is re-enabled.
-                            pwm_path = os.path.join(gpu["directory"], "pwm%d" % channel)
-                            enable_path = os.path.join(gpu["directory"], "pwm%d_enable" % channel)
-                            if not (os.access(pwm_path, os.W_OK)
-                                    and os.access(enable_path, os.W_OK)):
+                            if fan_requires_helper(gpu["directory"], channel, record):
                                 # Privileged channel: the authoritative root
                                 # journal must settle this, not the user-side
                                 # record. Route through the helper's restore,
@@ -12073,7 +12119,8 @@ def action_monitor(args):
                                 result = fan_apply("restore", gpu["directory"], channel,
                                                    gpu.get("pci", "-"),
                                                    (record.get("original_pwm"),
-                                                    record.get("original_enable")))
+                                                    record.get("original_enable")),
+                                                   require_helper=True)
                                 if (result.get("ok") is not True
                                         and result.get("released") is not True
                                         and result.get("settled") is not True):
@@ -12552,7 +12599,7 @@ def action_monitor(args):
                          if isinstance(item, dict)]
         if final_intervention.get("active") is True or any(
                 item.get("status") in (None, "latched", "unresolved") for item in final_records):
-            notes_out = restore_owned(final_state, detection)
+            notes_out = restore_owned(final_state)
             finish_intervention(final_state, notes_out)
         try:
             if monitor_pid() == os.getpid():
@@ -18203,6 +18250,15 @@ main() {
       self_update_safely
       ;;
     packages)
+      # Reject mixed actions before refreshing or checking mirrors, even
+      # when Git testing would delegate to an older reconciler.
+      if (( $# > 1 )); then
+        (( $# == 2 )) || die "Usage: awtarchy packages [--review]"
+        case "$2" in
+          --review|-h|--help|help) ;;
+          *) die "Usage: awtarchy packages [--review]" ;;
+        esac
+      fi
       ensure_latest_updater "$@"
       if [[ ${2:-} != --review ]]; then
         check_package_mirrors_once

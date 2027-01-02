@@ -277,7 +277,8 @@ migrate_cheese_to_snapshot_stage() {
 
   AWTARCHY_RUNTIME="$runtime_source" \
     AWTARCHY_MANAGED_PACKAGES_FILE="$managed_file" \
-    bash "$reconciler" --migrate-replacements
+    AWTARCHY_MIGRATION_NONINTERACTIVE="${ASSUME_YES:-0}" \
+  bash "$reconciler" --migrate-replacements
 }
 
 runtime_catalog_has_exact_package() {
@@ -3774,9 +3775,9 @@ migrate_awtarchy_polkit_autostart() {
     [[ "$item" == "$rel" ]] && already_changed=1
   done
   if (( already_changed == 0 )); then
-    snapshot_for_rollback "$rel" "$file"
+    snapshot_for_rollback "$rel" "$file" || return 1
+    make_persistent_backup "$file" || return 1
     ROLLBACK_PATHS+=("$rel")
-    make_persistent_backup "$file"
     CHANGED+=("$rel")
   fi
   if ! validate_candidate "$tmp" "$rel" || ! atomic_copy "$tmp" "$file"; then
@@ -3818,9 +3819,9 @@ migrate_qalc_hyprland() {
     [[ "$item" == "$rel" ]] && already_changed=1
   done
   if (( already_changed == 0 )); then
-    snapshot_for_rollback "$rel" "$live"
+    snapshot_for_rollback "$rel" "$live" || return 1
+    make_persistent_backup "$live" || return 1
     ROLLBACK_PATHS+=("$rel")
-    make_persistent_backup "$live"
     CHANGED+=("$rel")
   fi
   atomic_copy "$candidate" "$live" || return 1
@@ -3856,9 +3857,9 @@ migrate_default_apps_hyprland() {
     [[ "$item" == "$rel" ]] && already_changed=1
   done
   if (( already_changed == 0 )); then
-    snapshot_for_rollback "$rel" "$live"
+    snapshot_for_rollback "$rel" "$live" || return 1
+    make_persistent_backup "$live" || return 1
     ROLLBACK_PATHS+=("$rel")
-    make_persistent_backup "$live"
     CHANGED+=("$rel")
   fi
   atomic_copy "$candidate" "$live" || return 1
@@ -3893,9 +3894,9 @@ migrate_opencode_hyprland() {
     [[ "$item" == "$rel" ]] && already_changed=1
   done
   if (( already_changed == 0 )); then
-    snapshot_for_rollback "$rel" "$live"
+    snapshot_for_rollback "$rel" "$live" || return 1
+    make_persistent_backup "$live" || return 1
     ROLLBACK_PATHS+=("$rel")
-    make_persistent_backup "$live"
     CHANGED+=("$rel")
   fi
   atomic_copy "$candidate" "$live" || return 1
@@ -4031,9 +4032,9 @@ PY_FOOT_HYPRLAND_FALLBACK
     [[ "$item" == "$rel" ]] && already_changed=1
   done
   if (( already_changed == 0 )); then
-    snapshot_for_rollback "$rel" "$live"
+    snapshot_for_rollback "$rel" "$live" || return 1
+    make_persistent_backup "$live" || return 1
     ROLLBACK_PATHS+=("$rel")
-    make_persistent_backup "$live"
     CHANGED+=("$rel")
   fi
   if ! atomic_copy "$candidate" "$live"; then
@@ -4891,13 +4892,14 @@ run_install() {
       warn "VAUR preference could not be recorded. Local aur-scanner remains mandatory."
     }
   fi
-  migrate_cheese_to_snapshot_stage \
-    "${REPO_DIR}/local/share/awtarchy/awtarchy-package-reconcile.sh" \
-    "${BASH_SOURCE[0]}"
   if [[ "$IS_LAPTOP" == true && "$IS_VM" == false ]]; then
     reconcile_power_profile_backend "$REPO_DIR"
   fi
   install_aur_repo_apps_stage
+  # Fresh installs must honor the AUR picker, including a declined cursor package.
+  AWTARCHY_MIGRATION_INSTALLED_ONLY=1 migrate_cheese_to_snapshot_stage \
+    "${REPO_DIR}/local/share/awtarchy/awtarchy-package-reconcile.sh" \
+    "${BASH_SOURCE[0]}"
   install_flatpak_apps_stage
   if [[ "$INSTALL_GPU" == 1 && "$IS_VM" == false ]]; then
     install_gpu_dependencies_main
@@ -6408,13 +6410,24 @@ init_target_user() {
   [[ -n "$HOME_DIR" && -d "$HOME_DIR" ]] || die "Could not resolve HOME for user: ${TARGET_USER}"
 
   STATE_DIR="${HOME_DIR}/.local/state/awtarchy"
-  QUICKSHELL_UPDATE_RECOVERY_MARKER="${STATE_DIR}/quickshell-update-stopped"
   BASELINE_HOME="${STATE_DIR}/baseline/home"
   MANIFEST_FILE="${STATE_DIR}/baseline/manifest.paths"
   HARDWARE_FILE="${STATE_DIR}/hardware-state"
   ACTIVE_THEME_FILE="${STATE_DIR}/active-theme"
   GIT_TESTING_FILE="${STATE_DIR}/git-testing"
   mkdir -p -- "${STATE_DIR}/logs"
+  # A losing contender must never touch another updater's baseline or
+  # consume its Quickshell recovery marker through the EXIT trap.
+  acquire_lock
+  if (( REVIEW_ONLY )); then
+    local pending
+    for pending in baseline.new baseline.old quickshell-update-stopped; do
+      [[ ! -e "$STATE_DIR/$pending" && ! -L "$STATE_DIR/$pending" ]] ||
+        die "Interrupted update requires recovery. Run Update configs before reviewing a new plan."
+    done
+    return 0
+  fi
+  QUICKSHELL_UPDATE_RECOVERY_MARKER="${STATE_DIR}/quickshell-update-stopped"
   AUDIT_LOG="${STATE_DIR}/logs/update-$(stamp).log"
   if [[ "${EUID}" -eq 0 ]]; then
     chown -R "${TARGET_USER}:${TARGET_USER}" "$STATE_DIR" 2>/dev/null || true
@@ -7099,7 +7112,7 @@ if theme_path is not None:
 
 foot_ini = home / ".config/foot/foot.ini"
 if foot_ini.is_file():
-    content = foot_ini.read_text(encoding="utf-8")
+    content = foot_ini.read_bytes().decode("utf-8")
     # Match the full ANSI palette of the previously selected Alacritty theme.
     foot_palette = Path(sys.argv[4]) if sys.argv[4] else home / ".config/foot/themes" / (theme_name + ".ini")
     foot_keys = ("background", "foreground", *(f"regular{i}" for i in range(8)), *(f"bright{i}" for i in range(8)))
@@ -7133,14 +7146,28 @@ if foot_ini.is_file():
         for role, value in stock_overrides.items():
             if role.startswith("foot."):
                 palette_options[role[5:]] = value[1:]
-    for key, value in palette_options.items():
-        content, count = re.subn(
-            rf"(?m)^({re.escape(key)}=)[0-9A-Fa-f]{{6}}$",
-            lambda match, value=value: match.group(1) + value,
-            content,
-        )
-        if count != 1:
-            raise SystemExit(f"Foot configuration missing exact {key} palette entry")
+    if palette_options:
+        lines = content.splitlines(keepends=True)
+        section = ""
+        seen = set()
+        for index, line in enumerate(lines):
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                section = stripped[1:-1].strip()
+                continue
+            if section != "colors-dark":
+                continue
+            key, sep, value = line.partition("=")
+            name = key.strip()
+            if not sep or name not in palette_options:
+                continue
+            if name in seen or not re.fullmatch(r"[0-9a-fA-F]{6}", value.strip()):
+                raise SystemExit(f"invalid or duplicate Foot palette entry: {name}")
+            seen.add(name)
+            lines[index] = key + sep + value.replace(value.strip(), palette_options[name], 1)
+        if seen != set(palette_options):
+            raise SystemExit("missing Foot colors-dark palette entries")
+        content = "".join(lines)
     if foot_fonts:
         lines = content.splitlines(keepends=True)
         section = "main"
@@ -7162,7 +7189,7 @@ if foot_ini.is_file():
         if seen != set(foot_fonts):
             raise SystemExit("incomplete staged Foot font keys")
         content = "".join(lines)
-    foot_ini.write_text(content, encoding="utf-8")
+    foot_ini.write_bytes(content.encode("utf-8"))
 
 # Qt exclusions preserve only the two selected palette keys. The local
 # generated scheme itself is not in the release manifest and is not replaced.
@@ -7692,9 +7719,9 @@ PY
     [[ "$item" == "$rel" ]] && already_changed=1
   done
   if (( already_changed == 0 )); then
-    snapshot_for_rollback "$rel" "$file"
+    snapshot_for_rollback "$rel" "$file" || return 1
+    make_persistent_backup "$file" || return 1
     ROLLBACK_PATHS+=("$rel")
-    make_persistent_backup "$file"
     CHANGED+=("$rel")
   fi
   if ! validate_candidate "$tmp" "$rel" || ! atomic_copy "$tmp" "$file"; then
@@ -8738,14 +8765,17 @@ make_persistent_backup() {
   [[ -e "$dest" || -L "$dest" ]] || return 0
   local backup="${dest}.backup"
   [[ -e "$backup" || -L "$backup" ]] && backup="${dest}.backup.$(stamp)"
-  cp -a -- "$dest" "$backup"
+  [[ ! -e "$backup" && ! -L "$backup" ]] || { warn "Backup already exists: $backup"; return 1; }
+  cp -a -- "$dest" "$backup" || { warn "Could not create backup: $backup"; return 1; }
   BACKUPS+=("$backup")
 }
 
 snapshot_for_rollback() {
   local rel="$1" dest="$2"
   local root="${TMPD}/rollback/home/${rel}"
-  mkdir -p -- "$(dirname "$root")"
+  mkdir -p -- "$(dirname "$root")" || return 1
+  # A legacy directory snapshot can already include this managed child.
+  [[ ! -e "$root" && ! -L "$root" ]] || return 0
   if [[ -e "$dest" || -L "$dest" ]]; then
     cp -a -- "$dest" "$root"
   else
@@ -8755,27 +8785,43 @@ snapshot_for_rollback() {
 
 rollback_changes() {
   warn "Rolling back changed user files."
-  local rel dest saved
+  local rel dest saved failed=0
   for rel in "${ROLLBACK_PATHS[@]}"; do
     dest="${HOME_DIR}/${rel}"
     saved="${TMPD}/rollback/home/${rel}"
-    rm -rf -- "$dest" 2>/dev/null || true
     if [[ -e "$saved" || -L "$saved" ]]; then
-      mkdir -p -- "$(dirname "$dest")"
-      cp -a -- "$saved" "$dest"
+      if [[ -d "$saved" && ! -L "$saved" ]] || [[ -d "$dest" && ! -L "$dest" ]]; then
+        if mkdir -p -- "$(dirname "$dest")" && rm -rf -- "$dest" && cp -a -- "$saved" "$dest"; then
+          continue
+        fi
+      elif atomic_copy "$saved" "$dest"; then
+        continue
+      fi
+    elif [[ -f "${saved}.awtarchy-absent" ]] && rm -rf -- "$dest"; then
+      continue
     fi
+    warn "Could not restore $dest"
+    failed=1
   done
+  if (( failed )); then
+    local recovery="$TMPD"
+    TMPD=""  # Keep the only good snapshots out of EXIT cleanup.
+    die "Rollback incomplete. Recovery files retained in $recovery/rollback/home"
+  fi
 }
 
 atomic_copy() {
   local src="$1" dest="$2" tmp
   [[ -e "$src" || -L "$src" ]] || return 1
-  mkdir -p -- "$(dirname "$dest")"
-  tmp="$(mktemp --tmpdir="$(dirname "$dest")" '.awtarchy.tmp.XXXXXX')"
-  rm -f -- "$tmp"
-  cp -a --no-preserve=ownership -- "$src" "$tmp"
-  [[ "${EUID}" -eq 0 ]] && chown -h "${TARGET_USER}:${TARGET_USER}" "$tmp" 2>/dev/null || true
-  mv -Tf -- "$tmp" "$dest"
+  mkdir -p -- "$(dirname "$dest")" || return 1
+  tmp="$(mktemp --tmpdir="$(dirname "$dest")" '.awtarchy.tmp.XXXXXX')" || return 1
+  # A failed copy can leave a partial file. Never rename it into place.
+  if ! cp -aT --remove-destination --no-preserve=ownership -- "$src" "$tmp" ||
+     { (( EUID == 0 )) && ! chown -h "${TARGET_USER}:${TARGET_USER}" "$tmp"; } ||
+     ! mv -Tf -- "$tmp" "$dest"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
 }
 
 validate_candidate() {
@@ -8827,28 +8873,29 @@ install_live_file() {
     FAILED+=("$rel")
     return 1
   fi
-  snapshot_for_rollback "$rel" "$local_file"
-  ROLLBACK_PATHS+=("$rel")
-  (( persistent_backup == 1 )) && make_persistent_backup "$local_file"
+  snapshot_for_rollback "$rel" "$local_file" || return 1
+  if (( persistent_backup == 1 )); then make_persistent_backup "$local_file" || return 1; fi
+  local replaced_dir=0
   if [[ -d "$local_file" && ! -L "$local_file" ]]; then
-    rm -rf -- "$local_file"
+    ROLLBACK_PATHS+=("$rel")
+    replaced_dir=1
+    rm -rf -- "$local_file" || return 1
   fi
   if ! atomic_copy "$target_file" "$local_file"; then
     FAILED+=("$rel")
-    rollback_changes
     return 1
   fi
+  (( replaced_dir )) || ROLLBACK_PATHS+=("$rel")
   CHANGED+=("$rel")
 }
 
 remove_live_file() {
   local rel="$1" local_file="$2" persistent_backup="${3:-0}"
-  snapshot_for_rollback "$rel" "$local_file"
+  snapshot_for_rollback "$rel" "$local_file" || return 1
+  if (( persistent_backup == 1 )); then make_persistent_backup "$local_file" || return 1; fi
   ROLLBACK_PATHS+=("$rel")
-  (( persistent_backup == 1 )) && make_persistent_backup "$local_file"
   if ! rm -rf -- "$local_file"; then
     FAILED+=("$rel")
-    rollback_changes
     return 1
   fi
   CHANGED+=("$rel")
@@ -8885,7 +8932,7 @@ apply_plan() {
   while IFS=$'\t' read -r class rel local_file target_file baseline_file; do
     [[ -n "$class" ]] || continue
     validate_plan_row "$class" "$rel" "$local_file" "$target_file" "$baseline_file" \
-      || { FAILED+=("${rel:-unsafe-plan-row}"); rollback_changes; return 1; }
+      || { FAILED+=("${rel:-unsafe-plan-row}"); return 1; }
     # Retired workspace mixing is no longer managed. Keep installed copies
     # even in reset mode: a preserved personal Hyprland config or helper may
     # still reference them. The new baseline excludes the retired source.
@@ -8977,7 +9024,6 @@ apply_plan() {
               abort)
                 FAILED+=("$rel")
                 warn "Explicit conflict policy aborted on Hyprland merge conflict: $rel"
-                rollback_changes
                 return 1
                 ;;
               prompt|keep-local)
@@ -8987,7 +9033,6 @@ apply_plan() {
               *)
                 FAILED+=("$rel")
                 warn "Unsupported merge conflict policy: $CONFLICT_POLICY"
-                rollback_changes
                 return 1
                 ;;
             esac
@@ -11136,7 +11181,7 @@ snapshot_quickshell_update_legacy_paths() {
   while IFS= read -r rel; do
     [[ -n "$rel" ]] || continue
     dest="${HOME_DIR}/${rel}"
-    snapshot_for_rollback "$rel" "$dest"
+    snapshot_for_rollback "$rel" "$dest" || die "Could not snapshot legacy path: $rel"
     ROLLBACK_PATHS+=("$rel")
   done <"$QUICKSHELL_UPDATE_LEGACY_SNAPSHOT"
 }
@@ -11698,7 +11743,6 @@ main() {
 
   init_target_user
   awtarchy_polkit_recover_session_environment || true
-  acquire_lock
   recover_interrupted_quickshell_update \
     || die "Could not recover Quickshell from the previous interrupted update."
   curl_headers
@@ -11985,11 +12029,11 @@ main() {
   # and only when the exact selected release ships the shared adapter.
   if [[ -f "$repo_dir/compositors/desktop-tools.py" && ! -L "$repo_dir/compositors/desktop-tools.py" ]] &&
      { { pacman -Qq sway >/dev/null 2>&1 &&
-         [[ -f "$target_home/.local/state/awtarchy/sway-managed-baseline.json" &&
-            ! -L "$target_home/.local/state/awtarchy/sway-managed-baseline.json" ]]; } ||
+         [[ -f "$HOME_DIR/.local/state/awtarchy/sway-managed-baseline.json" &&
+            ! -L "$HOME_DIR/.local/state/awtarchy/sway-managed-baseline.json" ]]; } ||
        { { pacman -Qq umbriel >/dev/null 2>&1 || pacman -Qq umbriel-git >/dev/null 2>&1; } &&
-         [[ -f "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" &&
-            ! -L "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" ]]; }; }; then
+         [[ -f "$HOME_DIR/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+            ! -L "$HOME_DIR/.local/state/awtarchy/umbriel-managed-baseline.json" ]]; }; }; then
     local tool_pkg
     for tool_pkg in hyprpicker zbar wf-recorder ffmpeg gammastep; do
       pacman -Qq "$tool_pkg" >/dev/null 2>&1 && continue
@@ -12006,10 +12050,10 @@ main() {
   if [[ -f "$repo_dir/compositors/umbriel/mouse_modifier.py" &&
         ! -L "$repo_dir/compositors/umbriel/mouse_modifier.py" ]] &&
      { pacman -Qq umbriel-git >/dev/null 2>&1 || pacman -Qq umbriel >/dev/null 2>&1; } &&
-     { [[ -f "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" &&
-          ! -L "$target_home/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
-       [[ -f "$target_home/.local/state/awtarchy/umbriel-trial-baseline.json" &&
-          ! -L "$target_home/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; } &&
+     { [[ -f "$HOME_DIR/.local/state/awtarchy/umbriel-managed-baseline.json" &&
+          ! -L "$HOME_DIR/.local/state/awtarchy/umbriel-managed-baseline.json" ]] ||
+       [[ -f "$HOME_DIR/.local/state/awtarchy/umbriel-trial-baseline.json" &&
+          ! -L "$HOME_DIR/.local/state/awtarchy/umbriel-trial-baseline.json" ]]; } &&
      ! pacman -Qq wtype >/dev/null 2>&1; then
     log "Installing Umbriel mouse mode dependency: wtype"
     update_pacman_install_with_404_recovery root /usr/bin/pacman wtype ||
@@ -12065,7 +12109,11 @@ main() {
   stop_quickshell_update_shell \
     || die "Could not stop Quickshell safely before updating managed files."
   log "Applying approved managed-file changes..."
-  apply_plan "$plan_file" || die "Update failed and user files were rolled back."
+  # Handle every failed row here, including validation and backup errors.
+  apply_plan "$plan_file" || {
+    rollback_quickshell_update
+    die "Update failed and user files were rolled back."
+  }
 
   # Preserve mode may keep a personalized Hyprland file unchanged even when
   # the GPU-specific cursor setting needs to change. Apply the same narrowly
@@ -12115,7 +12163,7 @@ main() {
           warn "Leaving polkit-gnome installed as a fallback until live activation is confirmed."
           ;;
         *)
-          rollback_changes
+          rollback_quickshell_update
           die "Awtarchy PolicyKit activation failed; polkit-gnome was restored and managed user files were rolled back."
           ;;
       esac
@@ -12124,7 +12172,7 @@ main() {
       warn "Custom PolicyKit startup was detected; the Awtarchy runtime was installed but that custom startup was not replaced."
       ;;
     *)
-      rollback_changes
+      rollback_quickshell_update
       die "Could not migrate Hyprland PolicyKit startup; managed user files were rolled back."
       ;;
   esac

@@ -33,6 +33,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "local/bin/awtarchy"
@@ -345,6 +346,95 @@ with tempfile.TemporaryDirectory() as temporary:
     launcher_stub = base / "backend-launcher.py"
     launcher_stub.write_text(BACKEND_LAUNCHER)
     launcher_stub.chmod(0o755)
+
+    def bash_function(name):
+        lines = CLI.read_text(encoding="utf-8").splitlines(keepends=True)
+        out = []
+        inside = False
+        for line in lines:
+            if not inside and line.startswith(name + "() {"):
+                inside = True
+            if inside:
+                out.append(line)
+                if line.rstrip("\n") == "}":
+                    break
+        assert out, "bash function not found: " + name
+        return "".join(out)
+
+    # Probe the actual backend classifier with no host CLI/process discovery.
+    # A missing optional CLI can release a latch, a failed probe cannot.
+    backend_bin = base / "backend-bin"
+    backend_bin.mkdir()
+    for tool in ("mktemp", "rm", "cat", "python3", "timeout"):
+        (backend_bin / tool).symlink_to(shutil.which(tool))
+    proc_root = base / "proc"
+    proc_root.mkdir()
+    backend_script = (
+        "have() { command -v \"$1\" >/dev/null 2>&1; }\n"
+        "ai_local_service_state() { echo Stopped; }\n"
+        "ai_llama_detect() { echo STOPPED; }\n"
+        "ai_llama_state_from_row() { echo Stopped; }\n"
+        + bash_function("ai_bar_strata_status") + bash_function("ai_thermal_backends")
+        + "ai_thermal_backends\n")
+
+    def probe_backends():
+        proc = subprocess.run(
+            ["/usr/bin/bash"], input=backend_script,
+            env={"PATH": str(backend_bin), "AWTARCHY_THERMAL_PROC_ROOT": str(proc_root)},
+            text=True, capture_output=True, timeout=10)
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    absent_strata = probe_backends()
+    assert absent_strata["strata"] == "Not installed" and not absent_strata["running"], absent_strata
+    strata_stub = backend_bin / "strata"
+    strata_stub.write_text("#!/bin/sh\nfalse\n")
+    strata_stub.chmod(0o755)
+    failed_strata = probe_backends()
+    assert failed_strata["strata"] == "Unknown" and not failed_strata["running"], failed_strata
+
+    # Recover only the unique verified amdgpu channel after hwmon renumbering.
+    # The old directory now belongs to a different GPU with the same PWM.
+    moved_root = base / "moved"
+    moved_state = moved_root / "state"
+    moved_state.mkdir(parents=True)
+    moved_env = {"AWTARCHY_THERMAL_HWMON_ROOT": moved_root}
+    moved_pci = "0000:0a:00.0"
+    moved_target = base / "pci" / moved_pci
+    moved_target.mkdir(parents=True)
+    held_fans = {1: {"pwm": 255, "enable": 1}}
+    replaced = make_gpu(moved_root, "hwmon0", "amdgpu", fans=held_fans,
+                        device_target=base / "pci" / "0000:0b:00.0")
+    moved = make_gpu(moved_root, "hwmon2", "amdgpu", fans=held_fans,
+                     device_target=moved_target)
+
+    def restore_moved(pci=moved_pci, channel=1):
+        record = {"pci": pci, "gpu_id": "hwmon0", "directory": str(replaced),
+                  "channel": channel, "original_enable": 1, "original_pwm": 82,
+                  "target_pwm": 255, "status": "latched"}
+        (moved_state / "state.json").write_text(json.dumps({
+            "intervention": {"active": True, "channels": [record]}}))
+        proc = thermal(moved_state, launcher_stub, "restore-owned", env=moved_env)
+        assert proc.returncode == 0, proc.stderr
+        assert read_fan(replaced, 1) == (255, 1)
+        return intervention_channels(moved_state)[0]["status"]
+
+    assert restore_moved() == "restored"
+    assert read_fan(moved, 1) == (82, 1)
+    set_fan(moved, 1, 125, 1)
+    assert restore_moved() == "external"
+    assert read_fan(moved, 1) == (125, 1)
+    set_fan(moved, 1, 255, 1)
+    assert restore_moved(channel=2) == "unresolved"
+    assert restore_moved(pci="malformed") == "unresolved"
+    assert restore_moved(pci="0000:0c:00.0") == "unresolved"
+    (moved / "name").write_text("nvidia\n")
+    assert restore_moved() == "unresolved"
+    (moved / "name").write_text("amdgpu\n")
+    duplicate = make_gpu(moved_root, "hwmon3", "amdgpu", fans=held_fans,
+                         device_target=moved_target)
+    assert restore_moved() == "unresolved"
+    assert read_fan(moved, 1) == read_fan(duplicate, 1) == (255, 1)
 
     # ------------------------------------------------------------------
     # Detection: amdgpu fan control with PCI/card identity, NVIDIA
@@ -695,8 +785,11 @@ with tempfile.TemporaryDirectory() as temporary:
         assert latched, "phase-2 latch failed"
         assert read_fan(live2_gpu, 1) == (255, 1)
 
-        # All verified backends stop: the intervention releases and restores.
-        (live2_dir / "backends.json").write_text(json.dumps(running_backends()))
+        # A failed Strata query alone keeps the latch. An absent CLI does not.
+        (live2_dir / "backends.json").write_text(json.dumps(failed_strata))
+        assert wait_until(lambda: (read_state(live2_state) or {}).get("backends") == failed_strata)
+        assert read_fan(live2_gpu, 1) == (255, 1)
+        (live2_dir / "backends.json").write_text(json.dumps(absent_strata))
         stopped = wait_until(lambda: any("workloads stopped" in note
                                          for note in (read_state(live2_state) or {}).get("notes", [])))
         assert stopped, "backend-stop release missing"
@@ -1347,6 +1440,21 @@ with tempfile.TemporaryDirectory() as temporary:
                for item in journal_data["entries"]), journal_data["entries"]
     channels = intervention_channels(priv_state)
     assert len(channels) == 1 and channels[0]["status"] == "restored", channels
+
+    # A driver reload may change both numbering and access. The journal
+    # is still authoritative even if the new sysfs files are now writable.
+    process = start_monitor(priv_state, launcher_stub, env=priv_env)
+    try:
+        assert wait_until(lambda: fan_latch_confirmed(priv_state, priv_gpu, (1,)))
+        priv_gpu = priv_gpu.rename(priv_hwmon / "hwmon9")
+        (priv_gpu / "pwm1").chmod(0o644)
+        (priv_gpu / "pwm1_enable").chmod(0o644)
+    finally:
+        stop_monitor(process)
+    assert read_fan(priv_gpu, 1) == (255, 2)
+    journal_data = json.loads((priv_journal / "recovery.json").read_text())
+    assert journal_data["entries"][0]["status"] == "restored", journal_data
+    assert "%s restore %s 1 0000:03:00.0" % (priv_helper, priv_gpu) in sudo_log.read_text()
 
     # A helper that reports success without changing the hardware fails the
     # independent sysfs readback verification instead of claiming protection.
@@ -2044,6 +2152,8 @@ with tempfile.TemporaryDirectory() as temporary:
                        "directory": str(pf_gpu), "channel": 1,
                        "original_enable": 2, "original_pwm": 87,
                        "target_pwm": 255, "status": "unresolved", "since": 1}]}}))
+    # The authoritative journal keys on PCI/channel even if hwmon moved.
+    pf_gpu = pf_gpu.rename(pf_hwmon / "hwmon7")
     result = thermal(pf_state, launcher_stub, "restore-owned", env=pf_env)
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert read_fan(pf_gpu, 1) == (87, 2), "partial fingerprint was not restored"
@@ -2296,7 +2406,9 @@ with tempfile.TemporaryDirectory() as temporary:
         sys.argv = saved_argv
     rr_real_read_int = rr_mon.read_int
     rr_pwm_path = str(rr_gpu / "pwm1")
-    rr_known = {str(rr_gpu): {"pci": "0000:03:00.0", "directory": str(rr_gpu)}}
+    (rr_gpu / "device").symlink_to(pci_card)
+    with patch.dict(os.environ, AWTARCHY_THERMAL_HWMON_ROOT=str(rr_hwmon)):
+        rr_known = {gpu["directory"]: gpu for gpu in rr_mon.detect()["gpus"]}
 
     def rr_record():
         return {"pci": "0000:03:00.0", "gpu_id": "hwmon0",
@@ -2346,6 +2458,36 @@ with tempfile.TemporaryDirectory() as temporary:
         assert read_fan(rr_gpu, 1) == (255, 2), "owned restore did not resume firmware control"
     finally:
         rr_mon.read_int = rr_real_read_int
+
+    # Fail just the second channel's restore after both readbacks succeed.
+    # The result must reflect recovery, even if a stop interrupted the hold.
+    test_root = base / "selftest-recovery"
+    test_gpu = make_gpu(test_root, "hwmon1", "amdgpu",
+                        fans={1: {"pwm": 87, "enable": 2},
+                              2: {"pwm": 91, "enable": 2}})
+    real_apply = rr_mon.fan_apply
+
+    def fail_second_restore(operation, directory, channel, *args, **kwargs):
+        if operation == "restore" and channel == 2:
+            return {"ok": False, "error": "injected restore failure"}
+        return real_apply(operation, directory, channel, *args, **kwargs)
+
+    with patch.dict(os.environ, AWTARCHY_THERMAL_HWMON_ROOT=str(test_root)), \
+            patch.object(rr_mon, "SELFTEST_HOLD_SECONDS", 0), \
+            patch.object(rr_mon, "fan_apply", fail_second_restore):
+        for interrupted in (False, True):
+            set_fan(test_gpu, 2, 91, 2)
+            detected = rr_mon.detect()
+            state = {}
+            rr_mon.run_selftest(detected["gpus"], detected, state, [], {}, False,
+                                {"flag": interrupted})
+            result = state["selftest"]
+            assert result["status"] == ("interrupted" if interrupted else "failed"), result
+            assert "pending" in " ".join(result["details"]), result
+            assert [r["status"] for r in state["intervention"]["channels"]] == [
+                "restored", "unresolved"]
+            assert read_fan(test_gpu, 1) == (255, 2)
+            assert read_fan(test_gpu, 2) == (255, 1)
 
     # Privileged external-ownership detection settles the authoritative journal
     # (released, without overwriting) and only then mirrors the settlement on
@@ -3432,20 +3574,6 @@ with tempfile.TemporaryDirectory() as temporary:
     # The menu label itself is exercised as the installed command runs it:
     # the real bash label function driving the real embedded program against
     # fixture state, not a source-text assertion.
-    def bash_function(name):
-        lines = CLI.read_text(encoding="utf-8").splitlines(keepends=True)
-        out = []
-        inside = False
-        for line in lines:
-            if not inside and line.startswith(name + "() {"):
-                inside = True
-            if inside:
-                out.append(line)
-                if line.rstrip("\n") == "}":
-                    break
-        assert out, "bash function not found: " + name
-        return "".join(out)
-
     label_script = base / "label-harness.sh"
     label_script.write_text(
         "set -u\n"

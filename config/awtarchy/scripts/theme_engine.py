@@ -1287,12 +1287,20 @@ def staged_app_preferences(library):
         snapshot = safe_target(path)
         if snapshot:
             colors = {}
+            section = ""
             for line in snapshot[0].decode().splitlines():
-                match = re.fullmatch(r"\s*([a-z]+[0-9]?)\s*=\s*([0-9a-fA-F]{6})\s*", line)
-                if match and match.group(1) in FOOT_KEYS:
-                    if match.group(1) in colors:
-                        raise ValueError("Ambiguous excluded Foot palette; cannot stage safely")
-                    colors[match.group(1)] = match.group(2).lower()
+                line = line.strip()
+                if line.startswith("[") and line.endswith("]"):
+                    section = line[1:-1].strip()
+                    continue
+                if section != "colors-dark" or "=" not in line:
+                    continue
+                key, value = (part.strip() for part in line.split("=", 1))
+                if key not in FOOT_KEYS:
+                    continue
+                if key in colors or not re.fullmatch(r"[0-9a-fA-F]{6}", value):
+                    raise ValueError("Invalid or duplicate excluded Foot palette entry; cannot stage safely")
+                colors[key] = value.lower()
             if set(colors) != FOOT_KEYS:
                 raise ValueError("Incomplete excluded Foot palette; cannot stage safely")
             result["foot_palette"] = colors
@@ -1578,6 +1586,8 @@ class Library:
             raise ValueError("Theme is not installed")
         if old and old.get("kind") != "community":
             raise ValueError("Cannot replace a personal theme")
+        if automatic and old and ("slug" in old) != ("slug" in entry):
+            raise ValueError("Theme update source changed during update check; retry")
         if ident in legacy_ids():
             raise ValueError("Theme identifier conflicts with an existing local theme")
         if len(data["themes"]) >= 1000 and not old:
@@ -1718,6 +1728,10 @@ class Library:
             ident = community_id(entry["source"])
             item = data["themes"].get(ident)
             if not item or item["kind"] != "community" or item["commit"] == commit_id(entry["commit"]):
+                continue
+            # Matching repositories can have different registry and GitHub
+            # revisions. Only a stored slug opts into registry updates.
+            if ("slug" in item) != ("slug" in entry):
                 continue
             policy = ("manual" if item.get("overrides") else
                       "active-transaction" if ident in active else "automatic")
@@ -2253,11 +2267,22 @@ def render_editor_target(path, text, colors):
     content = ('vim.opt.termguicolors = true\nvim.cmd("colorscheme awtarchy-generated")\n'
                if lua else "if has('termguicolors')\n  set termguicolors\nendif\ncolorscheme awtarchy-generated\n")
     block = start + content + end
-    if start.strip() not in text and end.strip() not in text:
-        return text + ("" if not text or text.endswith("\n") else "\n") + block
-    if text.count(start) != 1 or text.count(end) != 1 or text.index(start) > text.index(end):
-        raise ValueError("Ambiguous managed editor colors")
-    return text[:text.index(start)] + block + text[text.index(end) + len(end):]
+    before, after = text, ""
+    managed = start.strip() in text or end.strip() in text
+    if managed:
+        if text.count(start) != 1 or text.count(end) != 1 or text.index(start) > text.index(end):
+            raise ValueError("Ambiguous managed editor colors")
+        before, after = text[:text.index(start)], text[text.index(end) + len(end):]
+    # A chunk-level return must be the final statement. Avoid interpreting
+    # personal Lua and repair blocks already appended after a possible return.
+    if lua:
+        header = re.match(r"\ufeff?(?:#![^\n]*(?:\n|$))?", before)[0]
+        body = before[len(header):]
+        if re.search(r"\breturn\b", body, re.ASCII):
+            return header + block + body + after
+    if not managed and before and not before.endswith("\n"):
+        before += "\n"
+    return before + block + after
 
 
 # Source-trusted registry only. Imported theme data cannot register adapters,
@@ -2928,15 +2953,14 @@ def remove_session(name, fallback, library):
     return result
 
 
-def check_url_sources(library, registry, root, now, *, force=False):
-    """Check non-registry repositories in small, persisted daily batches.
+def check_url_sources(library, root, now, *, force=False):
+    """Check URL installations in small, persisted daily batches.
 
     Only freshly fetched, pinned palettes are eligible for automatic writes.
     Cached metadata is for update indicators and never applied as a palette.
     """
-    known = {community_id(entry["source"]) for entry in registry}
     items = {ident: item for ident, item in library.load()["themes"].items()
-             if item["kind"] == "community" and ident not in known}
+             if item["kind"] == "community" and "slug" not in item}
     if not items:
         return [], [], []
     path = root / "url-update-checks.json"
@@ -3027,16 +3051,17 @@ def update_catalog(library, *, force=False):
         entries = cached_catalog()
     else:
         return {"updated": [], "available": [], "errors": []}
-    url_entries, url_metadata, errors = check_url_sources(library, entries, root, now, force=force)
+    url_entries, url_metadata, errors = check_url_sources(library, root, now, force=force)
     apply_entries = entries + url_entries
-    by_id = {entry["id"]: entry for entry in apply_entries}
+    by_revision = {(entry["id"], commit_id(entry["commit"])): entry for entry in apply_entries}
     updated = []
     for candidate in library.update_plan(apply_entries):
         if candidate["policy"] == "manual":
             continue
         ident = candidate["id"]
         try:
-            result = apply_session(ident, library, update_entry=by_id[ident], automatic=True,
+            entry = by_revision[ident, candidate["available"]]
+            result = apply_session(ident, library, update_entry=entry, automatic=True,
                                    expected_commit=candidate["current"])
             if result["updated"]:
                 updated.append(ident)

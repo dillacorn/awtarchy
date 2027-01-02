@@ -312,6 +312,9 @@ print(json.dumps(dict(id=item["id"], bundle=engine.legacy_bundle(item))))
     stage = home / "stage"
     stage.mkdir()
     shutil.copytree(ROOT / "config/foot", stage / ".config/foot")
+    light = b"\n[colors-light]\r\nbackground=eeeeee\r\n"
+    with (stage / ".config/foot/foot.ini").open("ab") as output:
+        output.write(light)
     for major in (5, 6):
         shutil.copytree(ROOT / f"config/qt{major}ct", stage / f".config/qt{major}ct")
     (stage / ".config/hypr").mkdir()
@@ -331,6 +334,7 @@ print(json.dumps(dict(id=item["id"], bundle=engine.legacy_bundle(item))))
     assert not (stage / ".config/foot/themes" / (ident + ".ini")).exists()
     assert all(line in (stage / ".config/foot/foot.ini").read_text().splitlines()
                for line in imported_bundle["foot"].splitlines())
+    assert (stage / ".config/foot/foot.ini").read_bytes().endswith(light)
     # Font controls survive compositor restore and staged updater rendering.
     foot_file = cfg / "foot/foot.ini"
     original_font_lines = [line for line in foot_file.read_text().splitlines() if re.match(r"font(?:-bold|-italic|-bold-italic)?=", line)]

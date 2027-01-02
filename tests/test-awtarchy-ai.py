@@ -109,8 +109,36 @@ def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=No
     if body is None:
         body = 'if result=$(single_select_menu "Test menu" 0 --groups "0:First|4:Second|8:Third" "$@"); then printf "\\nRESULT=%s\\n" "$result"; else printf "\\nCANCELLED\\n"; fi'
     cmd = 'source <(sed "\\$d" "$1"); shift; ' + body
+    command = argv if argv is not None else ["bash", "-c", cmd, "_", str(CLI), *menu_items]
+    if interrupt is not None:
+        # Keep the controlling terminal alive independently of the signalled
+        # foreground job, just as a terminal's interactive shell would. If
+        # the session leader dies with the job, the kernel hangs up its tty
+        # before a menu subshell can reliably write its cleanup sequence.
+        # Reap orphaned menu descendants before closing the terminal as well.
+        supervisor = r"""
+import ctypes, os, signal, subprocess, sys
+# Linux PR_SET_CHILD_SUBREAPER: adopt descendants if their shell dies first.
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(36, 1, 0, 0, 0) != 0:
+    raise OSError(ctypes.get_errno(), "could not arrange menu child reaping")
+def foreground():
+    os.setpgid(0, 0)
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    os.tcsetpgrp(0, os.getpgrp())
+    signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+child = subprocess.Popen(sys.argv[1:], preexec_fn=foreground)
+status = child.wait()
+while True:
+    try:
+        os.wait()
+    except ChildProcessError:
+        break
+sys.exit(status if status >= 0 else 128 - status)
+"""
+        command = ["python3", "-c", supervisor, *command]
     process = subprocess.Popen(
-        argv if argv is not None else ["bash", "-c", cmd, "_", str(CLI), *menu_items],
+        command,
         stdin=slave, stdout=slave, stderr=slave, preexec_fn=controlling_tty,
         env={**(fixture_env if fixture_env is not None else os.environ), "TERM": term, "NO_COLOR": "1"})
     os.close(slave)
@@ -137,15 +165,24 @@ def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=No
         for i, key in enumerate(keys):
             previous = output.count(b"q/Esc: back")
             if isinstance(key, tuple):
-                new_rows, new_width, key = key
-                fcntl.ioctl(master, termios.TIOCSWINSZ,
-                            struct.pack("HHHH", new_rows, new_width, 0, 0))
+                if len(key) == 2:
+                    # Hold a mouse press across the selector's idle read
+                    # timeout; the matching release must still select it.
+                    press, key = key
+                    os.write(master, press)
+                    time.sleep(1.25)
+                else:
+                    new_rows, new_width, key = key
+                    fcntl.ioctl(master, termios.TIOCSWINSZ,
+                                struct.pack("HHHH", new_rows, new_width, 0, 0))
             if key is not None:
                 os.write(master, key)
             if i+1 < len(keys):
                 wait_for_prompt(previous)
         if interrupt is not None:
-            os.killpg(process.pid, interrupt)
+            foreground_group = os.tcgetpgrp(master)
+            assert foreground_group > 0 and foreground_group != process.pid
+            os.killpg(foreground_group, interrupt)
         while process.poll() is None and time.monotonic() < deadline:
             read_output()
         try:
@@ -166,10 +203,19 @@ def menu_keys(keys, *, width=120, rows=30, body=None, term="xterm", interrupt=No
         if process.poll() is None:
             # Kill the isolated PTY process group, not only its outer shell.
             import signal
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            groups = {process.pid}
+            if interrupt is not None:
+                try:
+                    foreground_group = os.tcgetpgrp(master)
+                    if foreground_group > 0:
+                        groups.add(foreground_group)
+                except OSError:
+                    pass
+            for group in groups:
+                try:
+                    os.killpg(group, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             process.wait()
         os.close(master)
 
@@ -194,6 +240,7 @@ def assert_mouse_menu(keys, result, **kwargs):
     return view
 
 assert_mouse_menu([menu_click(5)], "RESULT=1")
+assert_mouse_menu([(b"\x1b[<0;8;5M", b"\x1b[<0;8;5m")], "RESULT=1")
 assert_mouse_menu([menu_click(3) + menu_click(8) + menu_click(9) + b"q"], "CANCELLED")
 assert_mouse_menu([menu_click(5, button=2) + b"\x1b[<0;8;4m" + b"q"], "CANCELLED")
 assert_mouse_menu([b"\x1b[<0;8;4M\x1b[<0;8;5m" + b"q"], "CANCELLED")
